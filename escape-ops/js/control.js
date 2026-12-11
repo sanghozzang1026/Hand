@@ -628,7 +628,10 @@
       if (c.videoOk) {
         if (!c.snapForce && c.snapShown) {
           hideSnap(n);
-          c.snapOn = false;
+          if (c.snapOn) {
+            c.snapOn = false;
+            bus.pub('s', { k: 'snapoff', cam: n, target: 'cam' + n });
+          }
           c.snapLogged = false;
           addLog('CAM ' + n + ' 실시간 영상 복구 · 스냅샷 종료', 'good');
         }
@@ -791,7 +794,8 @@
     const n = parseInt(msg.cam, 10);
     if (!n || !msg.d) return;
     const c = camState(n);
-    if (c.videoOk && !c.snapForce) return;   // 실제 영상이 들어오면 스냅샷은 무시
+    if (Date.now() < (c.snapOffUntil || 0)) return;   // 사용자가 스냅샷 모드를 껐다
+    if (c.videoOk && !c.snapForce) return;            // 실제 영상이 들어오면 스냅샷은 무시
     showSnap(n, msg.d);
   }
 

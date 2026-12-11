@@ -192,10 +192,12 @@
       applyFx(msg);
     } else if (msg.k === 'snapreq') {
       if (msg.cam && msg.cam !== st.cam) return;
-      startSnap(!!msg.force);
+      // 관제실이 실제 화면을 못 받아서 요청한 것이므로, 영상이 살아남는 것과 무관하게 계속 보낸다
+      startSnap(true);
     } else if (msg.k === 'snapoff') {
       if (msg.cam && msg.cam !== st.cam) return;
-      stopSnap();
+      // 관제실이 스냅샷 모드를 끄면 20초 동안 자동 재개도 멈춘다
+      stopSnap(20000);
     } else if (msg.k === 'yt_play') {
       if (!targeted(msg.target)) return;
       EO.Yt.play(msg.vid || EO.parseYtId(msg.url || ''));
@@ -262,8 +264,9 @@
 
   function startSnap(force) {
     if (!st.armed) return;
-    if (force) snap.forced = true;
+    if (force) { snap.forced = true; snap.offUntil = 0; }
     if (snap.on) return;
+    if (!force && Date.now() < (snap.offUntil || 0)) return;
     snapCanvas();
     snap.on = true;
     renderSnapBadge();
@@ -271,11 +274,12 @@
     snap.timer = setInterval(sendSnapFrame, 1200);
   }
 
-  function stopSnap() {
+  function stopSnap(offMs) {
     if (snap.timer) clearInterval(snap.timer);
     snap.timer = 0;
     snap.on = false;
     snap.forced = false;
+    snap.offUntil = offMs ? Date.now() + offMs : 0;
     renderSnapBadge();
   }
 
@@ -556,7 +560,7 @@
     if (st.armed) {
       if (st.link === 'live' && !snap.forced) {
         if (snap.on) stopSnap();
-      } else if (st.link !== 'live' && st.offerAt && Date.now() - st.offerAt > 5000 && !snap.on) {
+      } else if (st.link !== 'live' && st.offerAt && Date.now() - st.offerAt > 5000 && !snap.on && Date.now() > (snap.offUntil || 0)) {
         startSnap(false);
       }
     } else if (snap.on) {
