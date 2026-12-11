@@ -263,6 +263,41 @@
     opacity:0;pointer-events:none;transition:opacity .25s, transform .25s;text-align:center}
   .toast.on{opacity:1;transform:translate(-50%,0)}
 
+  /* --- 09 spotify player widget --- */
+  .art--spotify{background:linear-gradient(160deg,#122419 0%,#090c0a 65%,#050706 100%);padding:8%;display:flex;flex-direction:column;justify-content:space-between;color:#f1fff5}
+  .sp-head{display:flex;justify-content:space-between;align-items:center;font-family:var(--mono);font-size:calc(var(--cw)*.032);letter-spacing:.12em;color:#1db954}
+  .sp-now{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;background:rgba(29,185,84,.12);border:1px solid rgba(29,185,84,.35)}
+  .sp-dot{width:8px;height:8px;border-radius:50%;background:#1db954;box-shadow:0 0 8px #1db954;flex:0 0 auto}
+  .sp-title{font-size:calc(var(--cw)*.052);font-weight:700;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .sp-artist{font-family:var(--mono);font-size:calc(var(--cw)*.032);color:#9be7b3}
+  .sp-list{display:flex;flex-direction:column;gap:3px;margin:4px 0}
+  .sp-tr{display:flex;justify-content:space-between;align-items:center;padding:4px 6px;border-radius:6px;font-family:var(--mono);font-size:calc(var(--cw)*.032);color:#b7c7bc;background:rgba(255,255,255,.04);cursor:pointer;border:none;text-align:left;width:100%}
+  .sp-tr.on{background:rgba(29,185,84,.25);color:#fff;border:1px solid rgba(29,185,84,.5)}
+  .sp-foot{display:flex;gap:6px}
+  .sp-btn{flex:1;padding:5px 0;border-radius:7px;font-family:var(--mono);font-size:calc(var(--cw)*.032);font-weight:700;border:none;cursor:pointer;text-align:center;text-decoration:none}
+  .sp-btn.play{background:#1db954;color:#041208}
+  .sp-btn.open{background:rgba(255,255,255,.12);color:#fff}
+
+  /* --- JARVIS Hologram Control Hub --- */
+  .jarvis-wrap{position:fixed;inset:0;z-index:35;display:none;align-items:center;justify-content:center;padding:20px;
+    background:rgba(2,6,12,.72);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+  .jarvis-wrap.open{display:flex}
+  .jarvis-hub{width:100%;max-width:350px;border-radius:20px;padding:20px 18px;text-align:center;color:#e6fbff;
+    background:radial-gradient(circle at 50% 25%, rgba(0,229,255,.16), rgba(6,14,24,.95) 70%);
+    border:1px solid rgba(0,229,255,.45);box-shadow:0 0 40px rgba(0,229,255,.22)}
+  .j-ring{width:68px;height:68px;margin:0 auto 12px;border-radius:50%;border:2px solid #00e5ff;
+    box-shadow:0 0 22px rgba(0,229,255,.65), inset 0 0 16px rgba(0,229,255,.4);
+    display:flex;align-items:center;justify-content:center;font-family:var(--mono);font-size:11px;font-weight:700;letter-spacing:.14em;color:#00e5ff;
+    animation:jpulse 2s ease-in-out infinite}
+  @keyframes jpulse{0%,100%{transform:scale(1);opacity:.9}50%{transform:scale(1.06);opacity:1}}
+  .j-title{font-family:var(--mono);font-size:12px;letter-spacing:.2em;color:#00e5ff;margin-bottom:6px}
+  .j-status{font-size:13px;line-height:1.45;color:#d6f5ff;min-height:38px;margin-bottom:12px}
+  .j-modes{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-bottom:12px}
+  .j-btn{padding:10px 8px;border-radius:10px;border:1px solid rgba(0,229,255,.28);background:rgba(0,229,255,.08);
+    color:#e6fbff;font-size:12.5px;font-weight:600;cursor:pointer}
+  .j-btn:active{transform:scale(.96);background:rgba(0,229,255,.22)}
+  .j-close{width:100%;padding:9px;border-radius:10px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.07);color:#b7c9d4;font-size:12px;cursor:pointer}
+
   /* ---------------- wide ---------------- */
   @media (min-width:720px){
     .cards{padding:0}
@@ -289,6 +324,7 @@
 
   <header class="topbar" id="topbar">
     <button class="chip" data-act="cam"><i class="led"></i>카메라</button>
+    <button class="chip" data-act="jarvis"><i class="led"></i>자비스</button>
     <button class="chip on" data-act="tracking"><i class="led"></i>트래킹</button>
     <button class="chip on" data-act="xray"><i class="led"></i>투과</button>
     <button class="chip" data-act="audio"><i class="led"></i>음악</button>
@@ -328,6 +364,23 @@
     </div>
     <div class="sl-note">iOS 보안 정책상 실제 전원은 꺼지지 않아요 — 앱 안 슬립 연출이에요.</div>
   </section>
+
+  <div class="jarvis-wrap" id="jarvisWrap">
+    <div class="jarvis-hub" role="dialog" aria-label="J.A.R.V.I.S.">
+      <div class="j-ring">JARVIS</div>
+      <div class="j-title">J.A.R.V.I.S. CONTROL HUB</div>
+      <div class="j-status" id="jarvisStatus">명령을 말씀해 주세요. ("앨범", "캘린더", "시계", "스포티파이", "카메라 켜", "음악 틀어줘")</div>
+      <div class="j-modes">
+        <button class="j-btn" data-jmode="blond">💿 앨범 커버</button>
+        <button class="j-btn" data-jmode="calendar">📅 캘린더</button>
+        <button class="j-btn" data-jmode="clock">⏱️ 라이브 시계</button>
+        <button class="j-btn" data-jmode="spotify">🎧 스포티파이</button>
+        <button class="j-btn" data-jact="cam">📷 카메라 전환</button>
+        <button class="j-btn" data-jact="audio">🎵 배경음악 ON/OFF</button>
+      </div>
+      <button class="j-close" id="jarvisClose">허브 닫기</button>
+    </div>
+  </div>
 
   <div class="sheet-wrap" id="sheetWrap">
     <div class="sheet" role="dialog" aria-label="도움말">
@@ -561,6 +614,26 @@ var ART = {
       '<div class="clk-mid"><div class="clk-time" id="hvClkHm">'+hh+':'+mm+'</div><div class="clk-sec" id="hvClkSec">:'+ss+' SEC</div></div>' +
       '<div class="clk-bot"><span>PINCH TO ZOOM</span><span>HV-008</span></div>' +
     '</div>';
+  },
+  spotify: function(){
+    var tracks = [
+      {title:'Nights', artist:'Frank Ocean', uri:'https://open.spotify.com/search/Frank%20Ocean%20Nights', genre:'warm'},
+      {title:'UhUh', artist:'RESCENE (리센느)', uri:'https://open.spotify.com/search/RESCENE%20UhUh', genre:'neon'},
+      {title:'Die For You', artist:'VALORANT · Grabbitz', uri:'https://open.spotify.com/search/VALORANT%20Die%20For%20You', genre:'neon'},
+      {title:'Kyoto Midnight Lo-Fi', artist:'HAND//VISION MIX', uri:'https://open.spotify.com/search/lofi%20kyoto', genre:'warm'}
+    ];
+    window.__spTracks = tracks;
+    var cur = window.__spIdx || 0;
+    var rows = '';
+    for(var i=0;i<tracks.length;i++){
+      rows += '<button class="sp-tr'+(i===cur?' on':'')+'" onclick="window.__pickSp('+i+')"><span>'+(i+1)+'. '+tracks[i].title+'</span><span>'+tracks[i].artist+'</span></button>';
+    }
+    return '<div class="art art--spotify">' +
+      '<div class="sp-head"><span>● SPOTIFY LINK</span><span>HV-009</span></div>' +
+      '<div class="sp-now"><span class="sp-dot"></span><div style="min-width:0"><div class="sp-title" id="spCurTitle">'+tracks[cur].title+'</div><div class="sp-artist" id="spCurArt">'+tracks[cur].artist+'</div></div></div>' +
+      '<div class="sp-list" id="spList">'+rows+'</div>' +
+      '<div class="sp-foot"><button class="sp-btn play" onclick="window.__toggleSpPlay()">▶ 재생/정지</button><a class="sp-btn open" id="spOpenLink" href="'+tracks[cur].uri+'" target="_blank" rel="noopener">Spotify 열기 ↗</a></div>' +
+    '</div>';
   }
 };
 
@@ -575,6 +648,7 @@ var BASE_CARDS = [
   {id:'blond',    kind:'blond',    title:'blond',        accent:'#c9302c', genre:'warm'},
   {id:'calendar', kind:'calendar', title:'CALENDAR',     accent:'#39ff14', genre:'neon'},
   {id:'clock',    kind:'clock',    title:'LIVE CLOCK',   accent:'#39ff14', genre:'neon'},
+  {id:'spotify',  kind:'spotify',  title:'SPOTIFY',      accent:'#1db954', genre:'neon'},
   {id:'violet',   kind:'violet',   title:'VIOLET HOURS', accent:'#6c53d6', genre:'warm'},
   {id:'kyoto',    kind:'kyoto',    title:'KYOTO 2AM',    accent:'#ff4f9a', genre:'warm'},
   {id:'red',      kind:'red',      title:'RED ROOM',     accent:'#8f1414', genre:'warm'},
@@ -1743,7 +1817,7 @@ function applyGesture(g, now){
     if(g.open && Gesture.openHold > 0.45) wakeUp();
     return;
   }
-  if(g.clap){ sleepNow(); return; }
+  /* 실수로 화면이 꺼지지 않도록 박수 제스처 자동 슬립은 비활성화 (버튼/음성으로만 슬립) */
   if(g.swipe) nextCard(g.swipe > 0 ? -1 : 1);
   if(g.fist){ setAudio(!state.audio); }
 
@@ -1943,6 +2017,7 @@ function bindUI(){
         if(state.cam === 'live'){ Vision.stop(); startDemoHand(); toast('카메라를 껐어요 · 데모 손으로 계속돼요', 2200); }
         else { stopDemoHand(); Vision.start(); }
       }
+      else if(act === 'jarvis'){ Jarvis.toggleVoice(); }
       else if(act === 'tracking'){ setTracking(!state.tracking); }
       else if(act === 'xray'){ setXray(!state.xray); }
       else if(act === 'audio'){ toggleAudio(); }
@@ -2111,7 +2186,173 @@ function init(){
       sc.textContent = ':' + String(d.getSeconds()).padStart(2,'0') + ' SEC';
     }
   }, 1000);
+
+  /* 화면 꺼짐 방지 (iOS Safari WakeLock) */
+  function keepAwake(){
+    if(navigator.wakeLock && navigator.wakeLock.request){
+      navigator.wakeLock.request('screen').catch(function(){});
+    }
+  }
+  keepAwake();
+  document.addEventListener('visibilitychange', function(){
+    if(document.visibilityState === 'visible') keepAwake();
+  });
+  document.addEventListener('touchstart', keepAwake, {once:true, passive:true});
 }
+
+/* =========================================================
+   16. SPOTIFY TRACK HELPER & J.A.R.V.I.S. VOICE HUB
+   ========================================================= */
+window.__spIdx = 0;
+window.__pickSp = function(idx){
+  var tracks = window.__spTracks || [];
+  if(!tracks[idx]) return;
+  window.__spIdx = idx;
+  var t = tracks[idx];
+  var titleEl = document.getElementById('spCurTitle');
+  var artEl = document.getElementById('spCurArt');
+  var linkEl = document.getElementById('spOpenLink');
+  if(titleEl) titleEl.textContent = t.title;
+  if(artEl) artEl.textContent = t.artist;
+  if(linkEl) linkEl.href = t.uri;
+  var btns = document.querySelectorAll('#spList .sp-tr');
+  btns.forEach(function(b, bi){ b.classList.toggle('on', bi === idx); });
+  Audio_.play(t.genre || 'neon');
+  state.audio = true;
+  document.querySelector('[data-act="audio"]').classList.add('on');
+  toast('🎧 ' + t.title + ' — ' + t.artist, 2200);
+};
+window.__toggleSpPlay = function(){
+  setAudio(!state.audio);
+};
+
+var Jarvis = {
+  rec: null,
+  listening: false,
+  open: false,
+  speak: function(text){
+    var st = document.getElementById('jarvisStatus');
+    if(st) st.textContent = text;
+    if('speechSynthesis' in window){
+      try{
+        window.speechSynthesis.cancel();
+        var u = new SpeechSynthesisUtterance(text);
+        u.lang = 'ko-KR';
+        u.rate = 1.04;
+        window.speechSynthesis.speak(u);
+      }catch(e){}
+    }
+  },
+  showHub: function(sayText){
+    this.open = true;
+    var w = document.getElementById('jarvisWrap');
+    if(w) w.classList.add('open');
+    if(sayText) this.speak(sayText);
+  },
+  hideHub: function(){
+    this.open = false;
+    var w = document.getElementById('jarvisWrap');
+    if(w) w.classList.remove('open');
+  },
+  jumpTo: function(id){
+    for(var i=0;i<state.cards.length;i++){
+      if(state.cards[i].def.id === id){ setIndex(i); return true; }
+    }
+    return false;
+  },
+  handleCommand: function(raw){
+    var txt = (raw || '').trim();
+    if(!txt) return;
+    if(txt.indexOf('자비스') !== -1){
+      this.showHub('네, 부르셨나요? 무엇을 열어드릴까요?');
+    }
+    if(txt.indexOf('캘린더') !== -1 || txt.indexOf('달력') !== -1){
+      this.jumpTo('calendar');
+      this.speak('캘린더를 열었습니다.');
+    } else if(txt.indexOf('시계') !== -1 || txt.indexOf('시간') !== -1){
+      this.jumpTo('clock');
+      this.speak('실시간 시계를 표시합니다.');
+    } else if(txt.indexOf('스포티파이') !== -1 || txt.indexOf('노래') !== -1 || txt.indexOf('음악') !== -1){
+      this.jumpTo('spotify');
+      setAudio(true);
+      this.speak('스포티파이 플레이어를 열고 음악을 재생합니다.');
+    } else if(txt.indexOf('앨범') !== -1 || txt.indexOf('커버') !== -1){
+      this.jumpTo('blond');
+      this.speak('앨범 커버 모드로 전환했습니다.');
+    } else if(txt.indexOf('다음') !== -1){
+      nextCard(1);
+      this.speak('다음 카드로 넘겼습니다.');
+    } else if(txt.indexOf('이전') !== -1){
+      nextCard(-1);
+      this.speak('이전 카드로 돌렸습니다.');
+    } else if(txt.indexOf('카메라') !== -1 && (txt.indexOf('켜') !== -1 || txt.indexOf('실행') !== -1)){
+      stopDemoHand(); Vision.start();
+      this.speak('카메라를 켭니다.');
+    } else if(txt.indexOf('닫아') !== -1 || txt.indexOf('종료') !== -1){
+      this.hideHub();
+    } else if(txt.indexOf('슬립') !== -1 || txt.indexOf('꺼') !== -1){
+      this.hideHub();
+      sleepNow();
+    }
+  },
+  toggleVoice: function(){
+    var chip = document.querySelector('[data-act="jarvis"]');
+    if(this.listening){
+      this.listening = false;
+      if(chip) chip.classList.remove('on');
+      if(this.rec){ try{ this.rec.stop(); }catch(e){} }
+      this.showHub('자비스 허브가 열렸습니다. 아래 버튼으로 바로 제어해 보세요!');
+      return;
+    }
+    var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if(!SR){
+      this.showHub('이 브라우저는 음성 인식을 지원하지 않아 터치 허브로 열었습니다.');
+      return;
+    }
+    var self = this;
+    var r = new SR();
+    r.lang = 'ko-KR';
+    r.continuous = true;
+    r.interimResults = false;
+    r.onresult = function(ev){
+      var last = ev.results[ev.results.length - 1];
+      if(last && last[0]) self.handleCommand(last[0].transcript);
+    };
+    r.onend = function(){
+      if(self.listening){ try{ r.start(); }catch(e){} }
+    };
+    try{
+      r.start();
+      this.rec = r;
+      this.listening = true;
+      if(chip) chip.classList.add('on');
+      this.showHub('자비스 음성 대기 중! "자비스, 캘린더 열어"처럼 말씀해 보세요.');
+    }catch(e){
+      this.showHub('마이크 권한을 확인해 주세요.');
+    }
+  }
+};
+
+document.addEventListener('DOMContentLoaded', function(){
+  var jc = document.getElementById('jarvisClose');
+  if(jc) jc.addEventListener('click', function(){ Jarvis.hideHub(); });
+  document.querySelectorAll('[data-jmode]').forEach(function(b){
+    b.addEventListener('click', function(){
+      Jarvis.jumpTo(b.getAttribute('data-jmode'));
+      Jarvis.hideHub();
+    });
+  });
+  document.querySelectorAll('[data-jact]').forEach(function(b){
+    b.addEventListener('click', function(){
+      var a = b.getAttribute('data-jact');
+      if(a === 'cam'){
+        if(state.cam === 'live'){ Vision.stop(); startDemoHand(); }
+        else { stopDemoHand(); Vision.start(); }
+      } else if(a === 'audio'){ setAudio(!state.audio); }
+      Jarvis.hideHub();
+    });
+  });
+});
 
 /* 테스트용 노출 */
 window.__HV__ = {
