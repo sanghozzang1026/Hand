@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#07080c">
+<meta name="description" content="방탈출 통합 원격 관제실 — 아이패드 관제실, 폰 3대 카메라, 학교 TV 실시간 연동">
+<title>ESCAPE OPS · 방탈출 통합 원격 관제실</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Gothic+A1:wght@400;600;800&display=swap">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body class="mode-landing">
+
+<div id="landing" class="landing">
+  <div class="land-bg"></div>
+  <div class="land-inner">
+    <header class="land-head">
+      <div class="brand-xl"><b>ESCAPE</b><i>OPS</i></div>
+      <h1>방탈출 통합 원격 관제실</h1>
+      <p class="land-sub">아이패드 관제실 · 폰 3대 카메라 · 학교 TV — 같은 와이파이에서 실시간 동기화</p>
+    </header>
+
+    <section class="land-room">
+      <label for="roomInput">룸 코드</label>
+      <div class="land-room-row">
+        <input id="roomInput" class="room-input lg" value="ROOM-1026" maxlength="16" spellcheck="false" autocomplete="off" autocapitalize="characters" aria-label="룸 코드">
+        <button class="btn btn-ghost" id="btnRoll" title="무작위 코드">🎲 새 코드</button>
+        <button class="btn btn-blood" id="btnGo">관제실 열기 →</button>
+      </div>
+      <p class="land-room-note">같은 룸 코드를 쓰는 기기끼리만 연결됩니다.</p>
+    </section>
+
+    <section class="land-modes">
+      <article class="mode-card big" data-go="control">
+        <div class="mc-ic">🎛️</div>
+        <h2>아이패드 관제실</h2>
+        <p>타이머 · 6구역 진행 · 카메라 3대 · 원격 사운드 · 힌트 TTS</p>
+        <span class="mc-go">열기 →</span>
+        <div class="mc-preview"><b>10:00</b><span id="prevRoom">ROOM-1026</span></div>
+      </article>
+
+      <article class="mode-card wide" data-go="tv">
+        <div class="mc-ic">📺</div>
+        <h2>학교 TV 디스플레이</h2>
+        <p>대형 타이머 · 현재 구역 · 힌트/경고 연출</p>
+        <button class="mc-copy" data-copy-link="tv" title="링크 복사">링크</button>
+      </article>
+
+      <article class="mode-card" data-go="cam1">
+        <div class="mc-ic">📱</div>
+        <h2>CAM 1</h2>
+        <p>1번 방 폰 · 카메라 송출</p>
+        <button class="mc-copy" data-copy-link="cam1" title="링크 복사">링크</button>
+      </article>
+
+      <article class="mode-card" data-go="cam2">
+        <div class="mc-ic">📱</div>
+        <h2>CAM 2</h2>
+        <p>2번 방 폰 · 카메라 송출</p>
+        <button class="mc-copy" data-copy-link="cam2" title="링크 복사">링크</button>
+      </article>
+
+      <article class="mode-card" data-go="cam3">
+        <div class="mc-ic">📱</div>
+        <h2>CAM 3</h2>
+        <p>3번 방 폰 · 카메라 송출</p>
+        <button class="mc-copy" data-copy-link="cam3" title="링크 복사">링크</button>
+      </article>
+    </section>
+
+    <details class="land-how">
+      <summary>현장 세팅 순서 (3분)</summary>
+      <ol>
+        <li><b>아이패드</b>에서 관제실을 열고 룸 코드를 정합니다. (예: ROOM-1026)</li>
+        <li>관제실 상단 <b>QR · 링크</b> 버튼을 눌러 폰 3대와 TV에 QR로 접속합니다.</li>
+        <li>폰에서 <b>카메라 · 오디오 시작</b>을 한 번 탭하고 방에 거치합니다. (화면 꺼짐 자동 방지)</li>
+        <li>TV는 노트북에서 열고 <b>F</b> 키로 전체화면, <b>사운드 켜기</b>를 한 번 눌러 둡니다.</li>
+        <li>폰은 블루투스 스피커와 페어링해 두면 관제실의 효과음 · TTS가 방에서 재생됩니다.</li>
+      </ol>
+      <p class="land-note">설치 없이 브라우저만으로 동작하며, 서버비가 드는 백엔드 없이 공개 MQTT 브로커로 실시간 연결됩니다.</p>
+      <p class="land-note warn">카메라 화면이 뜨지 않으면 폰과 아이패드를 <b>같은 공유기(또는 아이패드 핫스팟)</b>에 연결해 주세요. 학교 와이파이가 기기 간 통신을 막는 경우가 있습니다.</p>
+    </details>
+
+    <footer class="land-foot">ESCAPE OPS · 방탈출 관제 시스템</footer>
+  </div>
+</div>
+
+<div id="app" hidden></div>
+
+<script src="js/qrcode.js"></script>
+<script src="js/mqtt.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/fx.js"></script>
+<script src="js/bus.js"></script>
+<script src="js/control.js"></script>
+<script src="js/cam.js"></script>
+<script src="js/tv.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

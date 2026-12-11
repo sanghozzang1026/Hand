@@ -1,0 +1,482 @@
+/* ESCAPE OPS — 📱 폰 노드 (카메라 송출 + 원격 연출 수신) */
+(function (global) {
+  'use strict';
+
+  const ICE = {
+    iceServers: [
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:stun1.l.google.com:19302' }
+    ]
+  };
+
+  const st = {
+    room: '',
+    cam: 1,
+    role: 'cam1',
+    armed: false,
+    stream: null,
+    pc: null,
+    queue: [],
+    facing: 'environment',
+    mic: false,
+    volume: 0.85,
+    link: 'idle',      // idle | connecting | live
+    wakeLock: null,
+    stealth: false,
+    timer: null,       // TimerSync
+    step: 1,
+    done: [false, false, false, false, false, false],
+    retryTimer: 0,
+    controlSeen: 0
+  };
+
+  let root = null;
+  let bus = null;
+  let rafId = 0;
+  let uiTimer = 0;
+  let hideTimer = 0;
+
+  const AREA_NAMES = ['칠판', '사물함 12', '교탁 / 책장', '귀신의 관', '폐교 구역', '최종 도어락'];
+
+  function mount(el, ctx) {
+    root = el;
+    st.room = ctx.room;
+    st.cam = ctx.cam || 1;
+    st.role = 'cam' + st.cam;
+    st.armed = false;
+    st.stream = null;
+    st.pc = null;
+    st.link = 'idle';
+    st.stealth = false;
+    st.timer = new EO.TimerSync();
+    st.volume = EO.store.get('vol', 0.85);
+
+    root.innerHTML = template();
+    wire();
+    startBus();
+    tick();
+    uiTimer = setInterval(renderLive, 1000);
+  }
+
+  function template() {
+    const n = st.cam;
+    return '' +
+    '<div class="camnode" id="camNode">' +
+      '<div class="cam-idle" id="idle">' +
+        '<div class="idle-glow"></div>' +
+        '<div class="idle-inner">' +
+          '<div class="idle-cam">CAM <b>' + n + '</b></div>' +
+          '<div class="idle-room" id="idleRoom">ROOM ' + st.room + '</div>' +
+          '<button class="arm-btn" id="btnArm"><span>◉</span> 카메라 · 오디오 시작</button>' +
+          '<p class="idle-note">한 번만 탭하면 관제실로 생중계됩니다.<br>화면 꺼짐 방지 · 힌트·효과음 수신 대기</p>' +
+          '<div class="idle-status"><i class="dot" id="idleDot"></i><span id="idleStatus">연결 중…</span></div>' +
+          '<div class="idle-warn" id="idleWarn" hidden></div>' +
+        '</div>' +
+      '</div>' +
+
+      '<div class="cam-live" id="live" hidden>' +
+        '<video id="selfView" autoplay playsinline muted></video>' +
+        '<div class="live-shade"></div>' +
+        '<div class="live-top">' +
+          '<span class="live-cam">CAM ' + n + '</span>' +
+          '<span class="live-link" id="linkState">대기</span>' +
+          '<span class="live-timer" id="liveTimer">10:00</span>' +
+        '</div>' +
+        '<div class="live-area" id="liveArea">1 · 칠판</div>' +
+        '<div class="live-bottom">' +
+          '<button class="btn btn-sm" id="btnMic">🎙 마이크 끔</button>' +
+          '<button class="btn btn-sm" id="btnFlip">⟲ 전환</button>' +
+          '<button class="btn btn-sm" id="btnStealth">🕰 위장</button>' +
+          '<button class="btn btn-sm btn-ghost" id="btnStop">■ 종료</button>' +
+          '<label class="vol"><span>🔊</span><input type="range" id="vol" min="0" max="100"><span class="vol-v" id="volV">85</span></label>' +
+        '</div>' +
+        '<div class="live-armed" id="armedBadge">수신 대기</div>' +
+      '</div>' +
+
+      '<div class="stealth" id="stealth" hidden>' +
+        '<div class="stealth-clock" id="stealthClock">00:00</div>' +
+        '<div class="stealth-sub" id="stealthSub">CAM ' + n + ' · 송출 중</div>' +
+        '<div class="stealth-tap">탭하면 돌아갑니다</div>' +
+      '</div>' +
+
+      '<div class="fx-layer" id="fxLayer"></div>' +
+    '</div>';
+  }
+
+  function wire() {
+    const $ = EO.$;
+    $('#btnArm').addEventListener('click', arm);
+    $('#btnMic').addEventListener('click', toggleMic);
+    $('#btnFlip').addEventListener('click', flip);
+    $('#btnStealth').addEventListener('click', () => setStealth(true));
+    $('#stealth').addEventListener('click', () => setStealth(false));
+    $('#btnStop').addEventListener('click', stopAll);
+
+    const vol = $('#vol');
+    vol.value = String(Math.round(st.volume * 100));
+    $('#volV').textContent = String(Math.round(st.volume * 100));
+    vol.addEventListener('input', () => {
+      st.volume = parseInt(vol.value, 10) / 100;
+      $('#volV').textContent = vol.value;
+      EO.Sound.setVolume(st.volume);
+      EO.store.set('vol', st.volume);
+    });
+
+    // 화면 터치하면 조작부가 다시 보인다
+    $('#live').addEventListener('pointerdown', reveal);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && st.armed) keepAwake();
+    });
+  }
+
+  function startBus() {
+    bus = EO.Bus;
+    bus.payload = { cam: st.cam };
+    bus.on('status', onBusStatus);
+    bus.on('s', onState);
+    bus.on('p', onPresence);
+    bus.on('sig', onSignal);
+    bus.on('up', () => {
+      bus.pub('s', { k: 'hello', role: st.role });
+      if (st.armed && st.link !== 'live') setTimeout(() => offer(), 800);
+    });
+    bus.start({ room: st.room, role: st.role, prefix: 'cam' + st.cam });
+  }
+
+  function onBusStatus(kind) {
+    const dot = EO.$('#idleDot');
+    const txt = EO.$('#idleStatus');
+    if (!dot || !txt) return;
+    if (kind === 'online') { dot.className = 'dot on'; txt.textContent = '실시간 연결 · 관제실 대기'; }
+    else if (kind === 'connecting') { dot.className = 'dot'; txt.textContent = '연결 중…'; }
+    else { dot.className = 'dot off'; txt.textContent = '연결 끊김 · 자동 재시도'; }
+  }
+
+  /* ---------------- 수신 ---------------- */
+
+  function onState(msg) {
+    if (msg.k === 'timer') {
+      st.timer.apply(msg);
+      renderTimer();
+    } else if (msg.k === 'prog') {
+      st.step = msg.step || 1;
+      st.done = msg.done || st.done;
+      renderArea();
+    } else if (msg.k === 'hint') {
+      if (!targeted(msg.target)) return;
+      if (msg.popup !== false) EO.Visual.hint(EO.$('#fxLayer'), msg.text, 18000);
+      if (msg.tts) {
+        EO.Sound.play('chime');
+        setTimeout(() => EO.Sound.speak(msg.text), 700);
+      }
+      EO.haptic([40, 60, 40]);
+    } else if (msg.k === 'fx') {
+      if (!targeted(msg.target)) return;
+      applyFx(msg);
+    }
+  }
+
+  function onPresence(msg, cid) {
+    if (msg.role === 'control') {
+      st.controlSeen = Date.now();
+      renderLink();
+      // 관제실이 새로 들어왔는데 송출이 없으면 다시 제안
+      if (st.armed && st.link !== 'live' && !st.retryTimer) {
+        st.retryTimer = setTimeout(() => { st.retryTimer = 0; offer(); }, 900);
+      }
+    }
+  }
+
+  function onSignal(msg, kind) {
+    if (kind === 'control/req' && (msg.cam === st.cam || !msg.cam)) {
+      if (!st.armed) return;
+      setTimeout(() => offer(), 150);
+    } else if (kind === st.role + '/answer') {
+      applyAnswer(msg);
+    } else if (kind === 'control/ice') {
+      if (msg.cam && msg.cam !== st.cam) return;
+      addIce(msg.cand);
+    }
+  }
+
+  function targeted(t) {
+    return !t || t === 'all' || t === st.role;
+  }
+
+  function applyFx(msg) {
+    const layer = EO.$('#fxLayer');
+    if (msg.kind === 'sound') EO.Sound.play(msg.sound);
+    else if (msg.kind === 'flash') EO.Visual.flash(layer);
+    else if (msg.kind === 'blackout') EO.Visual.blackout(layer, msg.dur || 4500);
+    else if (msg.kind === 'alert') { EO.Visual.alert(layer, '긴급 경고'); EO.Sound.play('siren'); }
+    else if (msg.kind === 'stop') { EO.Sound.stop(); EO.Visual.clearAll(layer); }
+  }
+
+  /* ---------------- 카메라 ---------------- */
+
+  async function arm() {
+    const warn = EO.$('#idleWarn');
+    warn.hidden = true;
+    try {
+      await EO.Sound.arm();     // 사용자 제스처 안에서 오디오 잠금 해제
+      await ensureMedia();
+    } catch (e) {
+      warn.hidden = false;
+      warn.textContent = '카메라를 열 수 없습니다. 설정 > Safari > 카메라를 허용하고 다시 시도해 주세요. (' + (e && e.name || 'error') + ')';
+      return;
+    }
+    st.armed = true;
+    EO.$('#idle').hidden = true;
+    EO.$('#live').hidden = false;
+    keepAwake();
+    updateMicBtn();
+    await offer();
+    reveal();
+    scheduleHide();
+  }
+
+  async function ensureMedia() {
+    if (st.stream && st.stream.getVideoTracks().some((t) => t.readyState === 'live')) return st.stream;
+    const constraints = {
+      video: {
+        facingMode: { ideal: st.facing },
+        width: { ideal: 1280 },
+        height: { ideal: 720 },
+        frameRate: { ideal: 24, max: 30 }
+      },
+      audio: false
+    };
+    const stream = await navigator.mediaDevices.getUserMedia(constraints);
+    st.stream = stream;
+    const v = EO.$('#selfView');
+    if (v) { v.srcObject = stream; const p = v.play(); if (p && p.catch) p.catch(() => {}); }
+    return stream;
+  }
+
+  async function offer() {
+    if (!st.armed) return;
+    try {
+      await ensureMedia();
+    } catch (e) {
+      return;
+    }
+    closePc();
+    const pc = new RTCPeerConnection(ICE);
+    st.pc = pc;
+    st.queue = [];
+    st.link = 'connecting';
+    renderLink();
+
+    st.stream.getTracks().forEach((t) => pc.addTrack(t, st.stream));
+    if (st.mic && st.audioStream) st.audioStream.getAudioTracks().forEach((t) => pc.addTrack(t, st.audioStream));
+
+    pc.onicecandidate = (e) => {
+      if (e.candidate) bus.pub('sig/' + st.role + '/ice', { cam: st.cam, cand: e.candidate.toJSON() });
+    };
+    pc.onconnectionstatechange = () => {
+      const s = pc.connectionState;
+      if (s === 'connected') { st.link = 'live'; renderLink(); }
+      else if (s === 'failed') {
+        st.link = 'failed';
+        renderLink();
+        setTimeout(() => { if (st.armed) offer(); }, 2500);
+      } else if (s === 'disconnected') { st.link = 'connecting'; renderLink(); }
+    };
+
+    try {
+      const o = await pc.createOffer();
+      await pc.setLocalDescription(o);
+      bus.pub('sig/' + st.role + '/offer', { cam: st.cam, sdp: pc.localDescription.sdp, type: 'offer' });
+    } catch (e) {
+      st.link = 'failed';
+      renderLink();
+    }
+  }
+
+  async function applyAnswer(msg) {
+    const pc = st.pc;
+    if (!pc || !msg.sdp) return;
+    try {
+      if (pc.signalingState !== 'have-local-offer') return;
+      await pc.setRemoteDescription(new RTCSessionDescription({ type: 'answer', sdp: msg.sdp }));
+      flushIce();
+      st.link = 'connecting';
+      renderLink();
+    } catch (e) {
+      console.warn('[escape-ops] answer 실패', e);
+    }
+  }
+
+  function addIce(cand) {
+    if (!cand) return;
+    if (!st.pc || !st.pc.remoteDescription) { st.queue.push(cand); return; }
+    st.pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => { /* 무시 */ });
+  }
+
+  function flushIce() {
+    if (!st.pc) return;
+    st.queue.forEach((c) => st.pc.addIceCandidate(new RTCIceCandidate(c)).catch(() => {}));
+    st.queue = [];
+  }
+
+  function closePc() {
+    if (st.pc) {
+      try { st.pc.close(); } catch (e) { /* 무시 */ }
+      st.pc = null;
+    }
+  }
+
+  async function toggleMic() {
+    if (st.mic) {
+      st.mic = false;
+      if (st.audioStream) {
+        st.audioStream.getTracks().forEach((t) => t.stop());
+        st.audioStream = null;
+      }
+      updateMicBtn();
+      await offer();
+      return;
+    }
+    try {
+      const a = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      st.audioStream = a;
+      st.mic = true;
+      updateMicBtn();
+      await offer();
+    } catch (e) {
+      EO.toast('마이크를 열 수 없어요');
+    }
+  }
+
+  function updateMicBtn() {
+    const b = EO.$('#btnMic');
+    if (!b) return;
+    b.textContent = st.mic ? '🎙 마이크 켬' : '🎙 마이크 끔';
+    b.classList.toggle('btn-on', st.mic);
+  }
+
+  async function flip() {
+    st.facing = st.facing === 'environment' ? 'user' : 'environment';
+    if (st.stream) {
+      st.stream.getTracks().forEach((t) => t.stop());
+      st.stream = null;
+    }
+    try { await ensureMedia(); } catch (e) { /* 무시 */ }
+    if (st.armed) await offer();
+  }
+
+  function stopAll() {
+    st.armed = false;
+    closePc();
+    if (st.stream) { st.stream.getTracks().forEach((t) => t.stop()); st.stream = null; }
+    if (st.audioStream) { st.audioStream.getTracks().forEach((t) => t.stop()); st.audioStream = null; }
+    if (st.wakeLock) { try { st.wakeLock.release(); } catch (e) { /* 무시 */ } st.wakeLock = null; }
+    EO.$('#live').hidden = true;
+    EO.$('#idle').hidden = false;
+    EO.$('#stealth').hidden = true;
+    st.stealth = false;
+    st.link = 'idle';
+    renderLink();
+  }
+
+  async function keepAwake() {
+    try {
+      if (navigator.wakeLock && navigator.wakeLock.request) {
+        st.wakeLock = await navigator.wakeLock.request('screen');
+        st.wakeLock.addEventListener('release', () => { st.wakeLock = null; });
+      }
+    } catch (e) { /* 배터리 절약 모드 등에서 실패 가능 */ }
+  }
+
+  /* ---------------- 표시 ---------------- */
+
+  function setStealth(on) {
+    st.stealth = on;
+    const s = EO.$('#stealth');
+    s.hidden = !on;
+    if (on) renderStealth();
+  }
+
+  function renderStealth() {
+    const c = EO.$('#stealthClock');
+    if (!c) return;
+    const d = new Date();
+    c.textContent = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+    const sub = EO.$('#stealthSub');
+    if (sub) sub.textContent = 'CAM ' + st.cam + ' · ' + (st.link === 'live' ? '송출 중' : '대기');
+  }
+
+  function renderLink() {
+    const el = EO.$('#linkState');
+    if (!el) return;
+    const map = { idle: '대기', connecting: '연결 중', live: '관제실 연결됨', failed: '재연결 중' };
+    el.textContent = map[st.link] || st.link;
+    el.className = 'live-link ' + st.link;
+  }
+
+  function renderTimer() {
+    const t = EO.$('#liveTimer');
+    if (t) {
+      t.textContent = EO.fmt(st.timer.value());
+      t.classList.toggle('warn', st.timer.value() <= 60000);
+    }
+    if (st.stealth) renderStealth();
+  }
+
+  function renderArea() {
+    const a = EO.$('#liveArea');
+    if (!a) return;
+    a.textContent = st.step + ' · ' + (AREA_NAMES[st.step - 1] || '—');
+  }
+
+  function renderLive() {
+    renderTimer();
+    // 15초 이상 "연결 중"이면 다시 제안 (관제실 재접속/네트워크 변경 대비)
+    if (st.armed && st.link === 'connecting') {
+      st.waitSince = st.waitSince || Date.now();
+      const waited = Date.now() - st.waitSince;
+      const el = EO.$('#linkState');
+      if (el && waited > 8000) el.textContent = '관제실 대기 · 와이파이 확인';
+      if (waited > 15000) {
+        st.waitSince = Date.now();
+        offer();
+      }
+    } else {
+      st.waitSince = 0;
+    }
+    if (st.link === 'live') {
+      const b = EO.$('#armedBadge');
+      if (b) b.textContent = '수신 대기 · 힌트/효과음';
+    }
+  }
+
+  function tick() {
+    renderTimer();
+    rafId = requestAnimationFrame(tick);
+  }
+
+  function reveal() {
+    const node = EO.$('#camNode');
+    if (!node) return;
+    EO.Sound.prime();
+    node.classList.remove('ui-hidden');
+    scheduleHide();
+  }
+  function scheduleHide() {
+    clearTimeout(hideTimer);
+    hideTimer = setTimeout(() => {
+      const node = EO.$('#camNode');
+      if (node && st.armed && st.link === 'live') node.classList.add('ui-hidden');
+    }, 9000);
+  }
+
+  function unmount() {
+    cancelAnimationFrame(rafId);
+    clearInterval(uiTimer);
+    clearTimeout(hideTimer);
+    stopAll();
+  }
+
+  global.EO = global.EO || {};
+  global.EO.Cam = { mount, unmount, state: st };
+})(window);
