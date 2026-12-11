@@ -1,0 +1,2037 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#05060a">
+<title>HAND//VISION · 손동작 앨범 커버</title>
+<style>
+  :root{
+    --green:#39ff14;
+    --green-soft:rgba(57,255,20,.55);
+    --green-dim:rgba(57,255,20,.22);
+    --ink:#05060a;
+    --paper:#efeade;
+    --ui:#c6cfc2;
+    --mono:'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    --cond:'Barlow Condensed','Pretendard',system-ui,sans-serif;
+    --disp:'Black Han Sans','Pretendard',system-ui,sans-serif;
+    --cw:260px;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;background:#000;color:var(--ui);
+    font-family:'Pretendard',system-ui,-apple-system,sans-serif;overscroll-behavior:none}
+  body{overflow:hidden;position:fixed;inset:0}
+  button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+
+  /* ---------------- stage ---------------- */
+  .stage{position:absolute;inset:0;overflow:hidden;touch-action:none;
+    background:radial-gradient(130% 80% at 50% 18%, #10151d 0%, #06070b 55%, #000 100%)}
+  #cam{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1);
+    opacity:0;transition:opacity .55s ease;filter:contrast(1.06) saturate(.92) brightness(.82)}
+  .stage.cam-on #cam{opacity:.8}
+  .stage-tint{position:absolute;inset:0;pointer-events:none;
+    background:radial-gradient(75% 55% at 50% 44%, rgba(0,0,0,0) 0%, rgba(0,0,0,.45) 70%, rgba(0,0,0,.78) 100%)}
+  .scan{position:absolute;inset:0;pointer-events:none;opacity:.14;
+    background:repeating-linear-gradient(to bottom, rgba(255,255,255,.14) 0 1px, rgba(0,0,0,0) 1px 3px);
+    mix-blend-mode:overlay;overflow:hidden}
+  .scan::after{content:'';position:absolute;left:-10%;right:-10%;height:26%;top:-30%;
+    background:linear-gradient(to bottom, rgba(57,255,20,0) 0%, rgba(57,255,20,.12) 50%, rgba(57,255,20,0) 100%);
+    animation:sweep 6s linear infinite}
+  @keyframes sweep{0%{top:-30%}100%{top:108%}}
+
+  /* ---------------- cards ---------------- */
+  .cards{position:absolute;inset:0;pointer-events:none;perspective:1400px}
+  .card{position:absolute;left:50%;top:50%;width:var(--cw);height:var(--cw);
+    margin:0;pointer-events:auto;transform-origin:50% 50%;will-change:transform,opacity;
+    transition:transform .62s cubic-bezier(.2,.85,.2,1), opacity .45s ease, filter .45s ease;
+    backface-visibility:hidden}
+  .card.dragging{transition:transform .02s linear, opacity .45s ease, filter .45s ease}
+  .spine{position:absolute;inset:0;z-index:0;background:var(--accent,#39ff14);
+    transform:translate(-11px,10px) rotate(-1.1deg);box-shadow:0 18px 40px rgba(0,0,0,.55);opacity:.94}
+  .sheet{position:absolute;inset:0;z-index:1;overflow:hidden;background:transparent;
+    box-shadow:0 26px 70px rgba(0,0,0,.62)}
+  .card--blond .sheet{background:transparent}
+
+  /* --- 01 blond 오마주 (가운데가 뚫린 액자) --- */
+  .cut{position:absolute;inset:0;width:100%;height:100%;display:block}
+  .blond-title{position:absolute;top:4.2%;left:0;right:0;text-align:center;
+    font-family:'Bodoni Moda',Georgia,serif;font-style:italic;font-weight:600;
+    font-size:calc(var(--cw)*.108);line-height:1;color:#17140f;letter-spacing:-.015em}
+  .blond-sub{position:absolute;top:15.5%;left:0;right:0;text-align:center;
+    font-family:var(--mono);font-size:calc(var(--cw)*.026);letter-spacing:.24em;color:#8e8778}
+  .cutline{position:absolute;left:16%;right:16%;top:24.7%;bottom:12.7%;
+    box-shadow:inset 0 0 0 1px rgba(57,255,20,.85), 0 0 0 1px rgba(0,0,0,.06);
+    pointer-events:none;display:none}
+  .stage.xray-on .card--blond .cutline{display:block}
+  .cutfill{position:absolute;left:16%;right:16%;top:24.7%;bottom:12.7%;
+    background:linear-gradient(160deg,#efeade,#dcd6c7);display:none}
+  .stage.xray-off .card--blond .cutfill{display:block}
+  .holenote{position:absolute;left:17%;right:17%;top:25.7%;bottom:13.7%;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;
+    font-family:var(--mono);font-size:calc(var(--cw)*.028);letter-spacing:.08em;
+    color:rgba(120,150,120,.75);text-align:center;pointer-events:none;opacity:0;transition:opacity .3s}
+  .stage.xray-on .card--blond .holenote{opacity:1}
+  .stage.cam-on .card--blond .holenote{opacity:0}
+  .holenote b{font-weight:400;color:rgba(57,255,20,.55);font-size:calc(var(--cw)*.024)}
+  .blond-foot{position:absolute;left:16%;right:16%;bottom:4%;display:flex;align-items:flex-end;
+    justify-content:space-between;gap:6px}
+  .bc{display:block;height:calc(var(--cw)*.045);width:38%;
+    background:repeating-linear-gradient(90deg,#17140f 0 1px,transparent 1px 3px,#17140f 3px 4px,transparent 4px 7px,#17140f 7px 10px,transparent 10px 11px)}
+  .blond-foot span{font-family:var(--mono);font-size:calc(var(--cw)*.022);color:#5c574c;letter-spacing:.12em;white-space:nowrap}
+
+  /* --- 02 violet --- */
+  .art{position:absolute;inset:0}
+  .art--violet{background:radial-gradient(120% 100% at 18% 8%, #a190f2 0%, #6c53d6 42%, #2e1d68 100%)}
+  .art--violet::after{content:'';position:absolute;inset:0;
+    background:linear-gradient(115deg, rgba(255,255,255,.16), rgba(255,255,255,0) 42%)}
+  .v-top{position:absolute;left:8%;top:8%;font-family:var(--cond);font-weight:700;
+    font-size:calc(var(--cw)*.145);line-height:.86;letter-spacing:.01em;color:#f6f2ff}
+  .v-line{position:absolute;left:8%;top:38%;width:46%;height:1px;background:rgba(246,242,255,.7)}
+  .v-meta{position:absolute;left:8%;bottom:9%;font-family:var(--mono);font-size:calc(var(--cw)*.026);
+    letter-spacing:.18em;color:rgba(246,242,255,.75)}
+  .v-sticker{position:absolute;right:7%;bottom:8%;background:#f6f2ff;padding:calc(var(--cw)*.018) calc(var(--cw)*.022);
+    transform:rotate(-6deg);box-shadow:0 6px 16px rgba(0,0,0,.35)}
+  .v-sticker .bc{width:calc(var(--cw)*.16);height:calc(var(--cw)*.045);background:
+    repeating-linear-gradient(90deg,#241a4d 0 1px,transparent 1px 3px,#241a4d 3px 4px,transparent 4px 6px)}
+  .v-sticker b{display:block;font-family:var(--mono);font-weight:400;font-size:calc(var(--cw)*.02);
+    color:#241a4d;letter-spacing:.14em;margin-top:2px}
+
+  /* --- 03 kyoto --- */
+  .art--kyoto svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+
+  /* --- 04 red --- */
+  .art--red{background:#d81f1f}
+  .art--red .r-panel{position:absolute;inset:0 0 0 auto;width:34%;background:#b81616}
+  .art--red .r-type{position:absolute;left:7%;top:8%;font-family:var(--cond);font-weight:700;
+    font-size:calc(var(--cw)*.19);line-height:.84;color:#fdf3ee;mix-blend-mode:normal}
+  .art--red .r-tag{position:absolute;left:8%;bottom:7%;font-family:var(--mono);
+    font-size:calc(var(--cw)*.026);letter-spacing:.2em;color:rgba(253,243,238,.8)}
+  .art--red .r-dot{position:absolute;right:12%;top:10%;width:calc(var(--cw)*.075);height:calc(var(--cw)*.075);
+    border-radius:50%;background:#fdf3ee;mix-blend-mode:multiply;opacity:.9}
+  .art--red .r-num{position:absolute;right:9%;bottom:8%;font-family:var(--cond);font-size:calc(var(--cw)*.08);
+    color:rgba(253,243,238,.65);letter-spacing:.06em}
+
+  /* --- 05 clutch --- */
+  .art--clutch svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+
+  /* --- 06 orbit --- */
+  .art--orbit svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+
+  /* --- photo --- */
+  .art--photo{background-color:#0d0f14;background-size:cover;background-position:center;
+    background-repeat:no-repeat}
+  .art--photo::after{content:'';position:absolute;inset:6.5%;box-shadow:0 0 0 1px rgba(255,255,255,.85);
+    pointer-events:none}
+  .p-cap{position:absolute;left:0;right:0;bottom:0;padding:calc(var(--cw)*.02) calc(var(--cw)*.035);
+    display:flex;justify-content:space-between;gap:6px;
+    font-family:var(--mono);font-size:calc(var(--cw)*.022);letter-spacing:.1em;
+    color:#f2efe6;background:linear-gradient(to top,rgba(0,0,0,.75),rgba(0,0,0,0))}
+
+  /* ---------------- hud canvas ---------------- */
+  #hud{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:6}
+
+  /* ---------------- top bar ---------------- */
+  .topbar{position:fixed;left:0;right:0;top:0;z-index:20;display:flex;gap:6px;align-items:center;
+    padding:calc(env(safe-area-inset-top) + 8px) 12px 8px;overflow-x:auto;scrollbar-width:none}
+  .topbar::-webkit-scrollbar{display:none}
+  .chip{flex:0 0 auto;display:inline-flex;align-items:center;gap:5px;height:30px;padding:0 10px;
+    border:1px solid rgba(255,255,255,.14);border-radius:999px;background:rgba(10,12,16,.62);
+    backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+    font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;color:#9aa394;white-space:nowrap}
+  .chip .led{width:5px;height:5px;border-radius:50%;background:#4a4f47;transition:background .2s, box-shadow .2s}
+  .chip.on{border-color:rgba(57,255,20,.55);color:#dff6d6;background:rgba(16,32,12,.72)}
+  .chip.on .led{background:var(--green);box-shadow:0 0 8px rgba(57,255,20,.9)}
+  .chip.round{width:30px;padding:0;justify-content:center;font-size:12px}
+  .chip:active{transform:scale(.95)}
+
+  /* ---------------- action row ---------------- */
+  .actions{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom) + 70px);z-index:20;
+    display:flex;gap:6px;justify-content:center;padding:0 14px}
+  .actions .act{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 12px;border-radius:10px;
+    border:1px solid rgba(255,255,255,.13);background:rgba(10,12,16,.66);
+    backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+    font-size:12px;color:#cfd8c8;letter-spacing:-.01em;white-space:nowrap}
+  .actions .act b{font-weight:600}
+  .actions .act.pri{border-color:rgba(57,255,20,.45);color:#dcf8d2}
+  .actions .act.on{background:rgba(57,255,20,.16);border-color:rgba(57,255,20,.55);color:#e6ffdb}
+  .actions .act:active{transform:scale(.96)}
+  .actions .act.rec{color:#ff8a8a;border-color:rgba(255,90,90,.4)}
+
+  /* ---------------- transport ---------------- */
+  .transport{position:fixed;left:0;right:0;bottom:0;z-index:20;
+    padding:6px 10px calc(env(safe-area-inset-bottom) + 10px);
+    background:linear-gradient(to top, rgba(4,5,8,.94), rgba(4,5,8,.55) 70%, rgba(4,5,8,0));
+    font-family:var(--mono);font-size:10px;letter-spacing:.05em;color:#8d968a}
+  .tr-main{display:flex;align-items:center;gap:8px;white-space:nowrap;overflow:hidden}
+  .tr-main .node{color:#cfd8c8;border:1px solid rgba(57,255,20,.35);background:rgba(57,255,20,.08);
+    padding:1px 6px;border-radius:4px;font-size:9.5px;letter-spacing:.1em}
+  .tr-main .tc{color:var(--green);font-size:11px;letter-spacing:.04em;text-shadow:0 0 10px rgba(57,255,20,.5)}
+  .tr-main .fps{color:#8d968a}
+  .tr-main .gest{color:#dfe9d9;background:rgba(255,255,255,.06);padding:1px 6px;border-radius:4px;
+    min-width:58px;text-align:center;transition:background .2s,color .2s}
+  .tr-main .gest.hot{color:#06120a;background:var(--green)}
+  .tr-main .idx{margin-left:auto;color:#dfe9d9}
+  .tr-ticks{display:flex;gap:3px;margin-top:6px;height:6px;align-items:stretch}
+  .tr-ticks i{flex:1;background:rgba(255,255,255,.1);border-radius:1px;transition:background .25s}
+  .tr-ticks i.on{background:var(--green);box-shadow:0 0 8px rgba(57,255,20,.55)}
+  .tr-params{margin-top:5px;display:flex;gap:10px;overflow:hidden;opacity:.62;font-size:9px;
+    white-space:nowrap;letter-spacing:.02em}
+  .bars{display:inline-flex;gap:2px;align-items:flex-end;height:8px;margin-left:auto}
+  .bars i{width:2px;background:var(--green);height:20%;border-radius:1px}
+  .transport.playing .bars i{animation:eq .9s ease-in-out infinite alternate}
+  .transport.playing .bars i:nth-child(2){animation-delay:.12s}
+  .transport.playing .bars i:nth-child(3){animation-delay:.24s}
+  .transport.playing .bars i:nth-child(4){animation-delay:.36s}
+  @keyframes eq{from{height:15%}to{height:100%}}
+
+  /* ---------------- demo caption ---------------- */
+  .hintbar{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom) + 112px);z-index:21;
+    text-align:center;pointer-events:none;padding:0 20px}
+  .hintbar span{display:inline-block;padding:5px 12px;border-radius:999px;
+    background:rgba(6,10,5,.72);border:1px solid rgba(57,255,20,.3);
+    font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;color:#cdf3c0;
+    opacity:0;transform:translateY(6px);transition:opacity .3s, transform .3s}
+  .hintbar.show span{opacity:1;transform:none}
+
+  /* ---------------- sleep ---------------- */
+  .sleep{position:fixed;inset:0;z-index:90;background:#000;opacity:0;pointer-events:none;
+    transition:opacity .5s ease;display:flex;align-items:center;justify-content:center;overflow:hidden}
+  .sleep.on{opacity:1;pointer-events:auto}
+  .sleep .crt{position:absolute;left:0;right:0;top:50%;height:2px;background:var(--green);
+    box-shadow:0 0 30px rgba(57,255,20,.9);opacity:0;transform:scaleY(1)}
+  .sleep.flash .crt{animation:crtOff .55s ease-out}
+  @keyframes crtOff{0%{opacity:.9;transform:scaleY(90)}70%{opacity:.5;transform:scaleY(14)}100%{opacity:0;transform:scaleY(0)}}
+  .sl-inner{text-align:center;transform:translateY(-4%)}
+  .sl-clock{font-family:'DSEG7 Classic',var(--mono);font-size:clamp(58px,19vw,132px);line-height:1;
+    color:#dff5d8;letter-spacing:.03em;opacity:.92;text-shadow:0 0 26px rgba(57,255,20,.16)}
+  .sl-date{margin-top:10px;font-size:13px;color:#5f6a5c;letter-spacing:.12em;font-family:var(--mono)}
+  .sl-tag{margin-top:26px;display:inline-flex;align-items:center;gap:7px;font-family:var(--mono);
+    font-size:9.5px;letter-spacing:.26em;color:#33402f}
+  .sl-tag i{width:5px;height:5px;border-radius:50%;background:var(--green);opacity:.5;
+    animation:breathe 3.4s ease-in-out infinite}
+  @keyframes breathe{0%,100%{opacity:.16}50%{opacity:.75}}
+  .sl-hint{margin-top:16px;font-size:12px;color:#47503f;letter-spacing:.02em}
+  .sl-note{position:absolute;left:24px;right:24px;bottom:calc(env(safe-area-inset-bottom) + 26px);
+    font-size:9.5px;line-height:1.5;color:#2c332a;letter-spacing:.02em;text-align:center}
+
+  /* ---------------- sheet ---------------- */
+  .sheet-wrap{position:fixed;inset:0;z-index:100;display:flex;align-items:flex-end;
+    background:rgba(0,0,0,.55);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);
+    opacity:0;pointer-events:none;transition:opacity .25s}
+  .sheet-wrap.on{opacity:1;pointer-events:auto}
+  .sheet{width:100%;max-height:82%;overflow-y:auto;background:#0b0e12;border-radius:18px 18px 0 0;
+    border-top:1px solid rgba(57,255,20,.25);padding:18px 20px calc(env(safe-area-inset-bottom) + 24px);
+    transform:translateY(18px);transition:transform .3s cubic-bezier(.2,.85,.2,1)}
+  .sheet-wrap.on .sheet{transform:none}
+  .sheet h2{font-family:var(--disp);font-size:19px;margin:0 0 4px;color:#eaf3e4;font-weight:400;letter-spacing:-.01em}
+  .sheet p{font-size:12.5px;line-height:1.65;color:#9fb097;margin:8px 0}
+  .sheet ul{list-style:none;padding:0;margin:12px 0 0}
+  .sheet li{display:flex;gap:10px;padding:9px 0;border-bottom:1px solid rgba(255,255,255,.06);font-size:12.5px;color:#c3cfbb}
+  .sheet li em{font-style:normal;font-family:var(--mono);font-size:10px;color:var(--green);
+    min-width:56px;letter-spacing:.04em;padding-top:2px}
+  .sheet .note{margin-top:14px;padding:11px 12px;border-radius:10px;background:rgba(57,255,20,.06);
+    border:1px solid rgba(57,255,20,.16);font-size:11.5px;line-height:1.6;color:#a9bd9f}
+  .sheet .close{margin-top:16px;width:100%;height:42px;border-radius:12px;background:rgba(57,255,20,.12);
+    border:1px solid rgba(57,255,20,.35);color:#dcf8d2;font-size:13px}
+
+  /* ---------------- toast ---------------- */
+  .toast{position:fixed;left:50%;transform:translate(-50%,10px);bottom:calc(env(safe-area-inset-bottom) + 150px);
+    z-index:110;max-width:86%;padding:9px 14px;border-radius:10px;background:rgba(8,12,6,.94);
+    border:1px solid rgba(57,255,20,.35);color:#dcf6d2;font-size:12px;line-height:1.45;
+    opacity:0;pointer-events:none;transition:opacity .25s, transform .25s;text-align:center}
+  .toast.on{opacity:1;transform:translate(-50%,0)}
+
+  /* ---------------- wide ---------------- */
+  @media (min-width:720px){
+    .cards{padding:0}
+    .topbar{justify-content:center}
+    .actions{bottom:calc(env(safe-area-inset-bottom) + 74px)}
+    .transport{max-width:760px;margin:0 auto;left:50%;transform:translateX(-50%);right:auto;width:100%}
+  }
+  html[data-wide] .cards{padding:0}
+  @media (prefers-reduced-motion:reduce){
+    .scan::after{animation:none}
+    .card{transition:transform .35s ease, opacity .3s ease, filter .3s ease}
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <main class="stage" id="stage">
+    <video id="cam" playsinline muted autoplay></video>
+    <div class="stage-tint"></div>
+    <div class="scan"></div>
+    <div class="cards" id="cards"></div>
+    <canvas id="hud"></canvas>
+  </main>
+
+  <header class="topbar" id="topbar">
+    <button class="chip" data-act="cam"><i class="led"></i>카메라</button>
+    <button class="chip on" data-act="tracking"><i class="led"></i>트래킹</button>
+    <button class="chip on" data-act="xray"><i class="led"></i>투과</button>
+    <button class="chip" data-act="audio"><i class="led"></i>음악</button>
+    <button class="chip round" data-act="help" aria-label="도움말">?</button>
+  </header>
+
+  <div class="hintbar" id="hintbar"><span id="hintText"></span></div>
+
+  <div class="actions">
+    <button class="act pri" id="btnPhoto"><b>+</b>사진 추가</button>
+    <button class="act" id="btnClap">👏 박수 슬립</button>
+    <button class="act rec" id="btnDemo">▶ 제스처 데모</button>
+  </div>
+
+  <footer class="transport" id="transport">
+    <div class="tr-main">
+      <span class="node" id="nodeName">handtrack1</span>
+      <span class="tc" id="tc">00:00:00:00</span>
+      <span class="fps" id="fps">60fps</span>
+      <span class="gest" id="gest">IDLE</span>
+      <span class="idx" id="idx">01/06</span>
+    </div>
+    <div class="tr-ticks" id="ticks"></div>
+    <div class="tr-params" id="params">
+      <span id="p1">geo1 · 1.000</span><span id="p2">null_cnt · 6</span><span id="p3">math · 0.420</span>
+      <span class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+    </div>
+  </footer>
+
+  <section class="sleep" id="sleep" aria-hidden="true">
+    <div class="crt"></div>
+    <div class="sl-inner">
+      <div class="sl-clock" id="slClock">00:00</div>
+      <div class="sl-date" id="slDate">1월 1일 월요일</div>
+      <div class="sl-tag"><i></i>SLEEP MODE · HAND//VISION</div>
+      <div class="sl-hint">손을 펴거나 화면을 탭하면 깨어나요</div>
+    </div>
+    <div class="sl-note">iOS 보안 정책상 실제 전원은 꺼지지 않아요 — 앱 안 슬립 연출이에요.</div>
+  </section>
+
+  <div class="sheet-wrap" id="sheetWrap">
+    <div class="sheet" role="dialog" aria-label="도움말">
+      <h2>손으로 앨범 커버 다루기</h2>
+      <p>TouchDesigner 패치처럼 카메라 앞 손을 초록색으로 트래킹하고, 손동작으로 앨범 커버를 밀고 당겨요.</p>
+      <ul>
+        <li><em>SWIPE</em><span>손바닥을 옆으로 빠르게 → 다음 / 이전 카드 (터치로도 스와이프)</span></li>
+        <li><em>PINCH</em><span>엄지–검지 집기 → 카드 확대·축소, 집은 채로 끌면 이동</span></li>
+        <li><em>FIST</em><span>주먹 쥐기 → lo-fi / 신스 루프 음악 ON·OFF</span></li>
+        <li><em>CLAP</em><span>두 손을 가까이 마주치기 → 슬립 모드 (OLED 풀 블랙 + 시계)</span></li>
+        <li><em>WAKE</em><span>슬립 중 손 펴기 또는 화면 탭 → 다시 켜짐</span></li>
+        <li><em>RESET</em><span>카드를 두 번 탭하면 크기·위치가 원래대로 돌아와요</span></li>
+      </ul>
+      <div class="note">
+        Pickle 앱 화면에서는 iOS 보안 정책으로 카메라가 열리지 않아요. 그래서 앱 안에서는 <b>가상 손(데모) + 터치</b>로 똑같이 조작되고,
+        Safari 같은 브라우저에서 이 페이지를 열어 카메라를 허용하면 실제 손 트래킹(MediaPipe Hands)을 시도해요.
+      </div>
+      <button class="close" id="sheetClose">닫기</button>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+  <input type="file" id="file" accept="image/*" hidden>
+</div>
+
+<script>
+(function(){
+'use strict';
+
+/* =========================================================
+   0. 유틸
+   ========================================================= */
+var $ = function(id){ return document.getElementById(id); };
+function clamp(v,a,b){ return v<a?a:(v>b?b:v); }
+function lerp(a,b,t){ return a+(b-a)*t; }
+function pad2(n){ n = Math.floor(n); return (n<10?'0':'')+n; }
+
+var TC_FPS = 24;
+function timecode(ms){
+  var f = Math.floor(ms/1000*TC_FPS);
+  var ff = f % TC_FPS;
+  var s  = Math.floor(f/TC_FPS) % 60;
+  var m  = Math.floor(f/(TC_FPS*60)) % 60;
+  var h  = Math.floor(f/(TC_FPS*3600));
+  return pad2(h)+':'+pad2(m)+':'+pad2(s)+':'+pad2(ff);
+}
+function rnd(i,s){ s = s||1; var x = Math.sin(i*127.1+311.7)*43758.5453; return (x-Math.floor(x))*s; }
+function esc(t){ return String(t).replace(/[&<>"]/g, function(c){
+  return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+
+/* =========================================================
+   1. 카드 아트 (전부 자체 제작 SVG/CSS — 외부 이미지 없음)
+   ========================================================= */
+function stars(n){
+  var out='';
+  for(var i=0;i<n;i++){
+    out += '<circle cx="'+(rnd(i)*300).toFixed(1)+'" cy="'+(rnd(i+91)*300).toFixed(1)+
+      '" r="'+(0.4+rnd(i+7)*1.2).toFixed(2)+'" fill="#dff1ff" opacity="'+(0.2+rnd(i+31)*0.7).toFixed(2)+'"/>';
+  }
+  return out;
+}
+
+var ART = {
+  blond: function(){
+    return '' +
+    '<svg class="cut" viewBox="0 0 300 300" preserveAspectRatio="none" aria-hidden="true">' +
+      '<defs><linearGradient id="bPaper" x1="0" y1="0" x2="1" y2="1">' +
+        '<stop offset="0" stop-color="#f6f2e8"/><stop offset="0.55" stop-color="#eae4d6"/><stop offset="1" stop-color="#d8d2c1"/>' +
+      '</linearGradient></defs>' +
+      '<path fill="url(#bPaper)" fill-rule="evenodd" d="M0 0 H300 V300 H0 Z M48 74 H252 V262 H48 Z"/>' +
+    '</svg>' +
+    '<div class="cutfill"></div>' +
+    '<div class="cutline"></div>' +
+    '<div class="holenote"><span>NEED CAMERA</span><b>카메라를 켜면 얼굴이 들어가요</b></div>' +
+    '<div class="blond-title">blond</div>' +
+    '<div class="blond-sub">A HAND//VISION PATCH</div>' +
+    '<div class="blond-foot"><span class="bc"></span><span>HV—001 · 33⅓</span></div>';
+  },
+  violet: function(){
+    return '' +
+    '<div class="art art--violet">' +
+      '<div class="v-top">VIOLET<br>HOURS</div>' +
+      '<div class="v-line"></div>' +
+      '<div class="v-meta">04 TRACKS · 2026</div>' +
+      '<div class="v-sticker"><span class="bc"></span><b>HV-002</b></div>' +
+    '</div>';
+  },
+  kyoto: function(){
+    var win='', i;
+    for(i=0;i<26;i++){
+      win += '<rect x="'+(206+rnd(i+5)*54).toFixed(1)+'" y="'+(178+rnd(i+13)*40).toFixed(1)+
+        '" width="'+(2+rnd(i+21)*4).toFixed(1)+'" height="1.6" fill="#ffd28a" opacity="'+(0.25+rnd(i+44)*0.6).toFixed(2)+'"/>';
+    }
+    return '' +
+    '<svg viewBox="0 0 300 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true">' +
+      '<defs>' +
+        '<linearGradient id="kySky" x1="0" y1="0" x2="0" y2="1">' +
+          '<stop offset="0" stop-color="#080f24"/><stop offset="0.5" stop-color="#251a4d"/>' +
+          '<stop offset="0.82" stop-color="#5d2450"/><stop offset="1" stop-color="#8a3550"/>' +
+        '</linearGradient>' +
+        '<linearGradient id="kyStreet" x1="0" y1="0" x2="0" y2="1">' +
+          '<stop offset="0" stop-color="#12081c"/><stop offset="1" stop-color="#05040a"/>' +
+        '</linearGradient>' +
+        '<linearGradient id="kyNeon" x1="0" y1="0" x2="0" y2="1">' +
+          '<stop offset="0" stop-color="#ff4f9a" stop-opacity="0.85"/>' +
+          '<stop offset="1" stop-color="#ff4f9a" stop-opacity="0"/>' +
+        '</linearGradient>' +
+      '</defs>' +
+      '<rect width="300" height="300" fill="url(#kySky)"/>' +
+      '<circle cx="236" cy="62" r="17" fill="#ffeccd" opacity="0.9"/>' +
+      '<circle cx="236" cy="62" r="31" fill="#ffeccd" opacity="0.08"/>' +
+      '<g fill="#0b1224" opacity="0.96">' +
+        '<path d="M0 208 L54 186 L108 204 L164 184 L222 202 L268 190 L300 200 L300 300 L0 300 Z"/>' +
+      '</g>' +
+      '<g fill="#070612">' +
+        '<path d="M96 180 L186 180 L170 166 L112 166 Z"/>' +
+        '<rect x="118" y="166" width="44" height="22"/>' +
+        '<path d="M104 144 L178 144 L166 132 L116 132 Z"/>' +
+        '<rect x="120" y="132" width="40" height="16"/>' +
+        '<path d="M110 112 L172 112 L160 102 L122 102 Z"/>' +
+        '<rect x="124" y="102" width="32" height="12"/>' +
+        '<rect x="146" y="74" width="3" height="30"/>' +
+        '<rect x="206" y="164" width="70" height="40"/>' +
+      '</g>' +
+      win +
+      '<rect x="0" y="206" width="300" height="94" fill="url(#kyStreet)"/>' +
+      '<rect x="66" y="150" width="5" height="56" fill="url(#kyNeon)" opacity="0.9"/>' +
+      '<rect x="196" y="206" width="2" height="52" fill="#ff4f9a" opacity="0.5"/>' +
+      '<rect x="112" y="206" width="1.5" height="38" fill="#7de8ff" opacity="0.45"/>' +
+      '<rect x="150" y="206" width="1.5" height="46" fill="#ffd28a" opacity="0.35"/>' +
+      '<g font-family="JetBrains Mono, monospace" fill="#fff2e2">' +
+        '<text x="16" y="248" font-size="13" letter-spacing="3" opacity="0.92">京都 02:00</text>' +
+        '<text x="16" y="264" font-size="5.6" letter-spacing="2.2" opacity="0.5">KYOTO / NIGHT TAPE</text>' +
+        '<text x="250" y="286" font-size="5.6" letter-spacing="1.6" opacity="0.45" text-anchor="end">HV-003</text>' +
+      '</g>' +
+    '</svg>';
+  },
+  red: function(){
+    return '' +
+    '<div class="art art--red">' +
+      '<div class="r-panel"></div>' +
+      '<div class="r-type">RED<br>ROOM</div>' +
+      '<div class="r-tag">SIDE A · 33⅓ RPM</div>' +
+      '<div class="r-num">04</div>' +
+      '<div class="r-dot"></div>' +
+    '</div>';
+  },
+  clutch: function(){
+    return '' +
+    '<svg viewBox="0 0 300 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true">' +
+      '<defs><linearGradient id="cG" x1="0" y1="0" x2="1" y2="1">' +
+        '<stop offset="0" stop-color="#0a0d12"/><stop offset="1" stop-color="#05070a"/></linearGradient></defs>' +
+      '<rect width="300" height="300" fill="url(#cG)"/>' +
+      '<path d="M0 300 L104 118 L138 300 Z" fill="#ff2d6f" opacity="0.92"/>' +
+      '<path d="M300 0 L214 0 L300 104 Z" fill="#39ff14" opacity="0.9"/>' +
+      '<path d="M206 300 L300 176 L300 300 Z" fill="#1a2230"/>' +
+      '<g stroke="#39ff14" stroke-width="0.8" opacity="0.5">' +
+        '<path d="M40 40 h22 M40 40 v22"/><path d="M260 260 h-22 M260 260 v-22"/>' +
+      '</g>' +
+      '<g transform="translate(150,150)" stroke="#39ff14" opacity="0.9" fill="none">' +
+        '<circle r="52" stroke-width="0.9" stroke-dasharray="3 7"/>' +
+        '<circle r="30" stroke-width="0.6" opacity="0.6"/>' +
+        '<path d="M0 -66 v16 M0 66 v-16 M-66 0 h16 M66 0 h-16" stroke-width="1.2"/>' +
+        '<circle r="2" fill="#39ff14" stroke="none"/>' +
+      '</g>' +
+      '<g font-family="Barlow Condensed, sans-serif" fill="#eef4ea">' +
+        '<text x="18" y="38" font-size="26" font-weight="700" letter-spacing="1">CLUTCH</text>' +
+        '<text x="18" y="56" font-size="9" letter-spacing="4" opacity="0.6">POINT / SIDE B</text>' +
+      '</g>' +
+      '<g font-family="JetBrains Mono, monospace" fill="#39ff14">' +
+        '<text x="18" y="272" font-size="30" letter-spacing="1">1 v 3</text>' +
+        '<text x="18" y="286" font-size="6" letter-spacing="2.4" opacity="0.7">SAGE · HAVEN · 13—11</text>' +
+        '<text x="282" y="286" font-size="6" letter-spacing="1.6" opacity="0.6" text-anchor="end">HV-005</text>' +
+      '</g>' +
+    '</svg>';
+  },
+  orbit: function(){
+    return '' +
+    '<svg viewBox="0 0 300 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true">' +
+      '<defs>' +
+        '<radialGradient id="oBg" cx="50%" cy="18%" r="90%">' +
+          '<stop offset="0" stop-color="#0a1730"/><stop offset="0.6" stop-color="#050a16"/><stop offset="1" stop-color="#020409"/>' +
+        '</radialGradient>' +
+        '<linearGradient id="oPl" x1="0" y1="0" x2="0" y2="1">' +
+          '<stop offset="0" stop-color="#2f6bff"/><stop offset="0.5" stop-color="#123a8a"/><stop offset="1" stop-color="#04091a"/>' +
+        '</linearGradient>' +
+      '</defs>' +
+      '<rect width="300" height="300" fill="url(#oBg)"/>' +
+      stars(46) +
+      '<circle cx="150" cy="352" r="196" fill="url(#oPl)"/>' +
+      '<circle cx="150" cy="352" r="196" fill="none" stroke="#68b2ff" stroke-width="1.4" opacity="0.55"/>' +
+      '<ellipse cx="150" cy="168" rx="128" ry="46" fill="none" stroke="#39ff14" stroke-width="0.8" opacity="0.55" transform="rotate(-16 150 168)" stroke-dasharray="5 5"/>' +
+      '<circle cx="248" cy="120" r="3" fill="#39ff14"/>' +
+      '<g font-family="JetBrains Mono, monospace" fill="#dfe9ff">' +
+        '<text x="18" y="40" font-size="9" letter-spacing="5" opacity="0.7">LEO</text>' +
+        '<text x="18" y="72" font-size="26" letter-spacing="1">ORBIT</text>' +
+        '<text x="18" y="90" font-size="11" letter-spacing="3" fill="#39ff14">400 KM</text>' +
+        '<text x="18" y="284" font-size="5.6" letter-spacing="2" opacity="0.55">DSN · 32.0 GHz DOWNLINK</text>' +
+        '<text x="282" y="284" font-size="5.6" letter-spacing="1.6" opacity="0.5" text-anchor="end">HV-006</text>' +
+      '</g>' +
+    '</svg>';
+  }
+};
+
+function photoArt(card){
+  var t = esc(card.title || '내 사진');
+  return '<div class="art art--photo" style="background-image:url(&quot;'+card.src+'&quot;)">' +
+    '<div class="p-cap"><span>'+t+'</span><span>HV—'+esc(card.num)+'</span></div>' +
+  '</div>';
+}
+
+var BASE_CARDS = [
+  {id:'blond',  kind:'blond',  title:'blond',        accent:'#c9302c', genre:'warm'},
+  {id:'violet', kind:'violet', title:'VIOLET HOURS', accent:'#6c53d6', genre:'warm'},
+  {id:'kyoto',  kind:'kyoto',  title:'KYOTO 2AM',    accent:'#ff4f9a', genre:'warm'},
+  {id:'red',    kind:'red',    title:'RED ROOM',     accent:'#8f1414', genre:'warm'},
+  {id:'clutch', kind:'clutch', title:'CLUTCH POINT', accent:'#39ff14', genre:'neon'},
+  {id:'orbit',  kind:'orbit',  title:'ORBIT 400KM',  accent:'#2f6bff', genre:'neon'}
+];
+
+/* =========================================================
+   2. 상태
+   ========================================================= */
+var state = {
+  index: 0,
+  cards: [],          // {def, el, photo?}
+  cam: 'off',         // off | live | demo | blocked
+  tracking: true,
+  xray: true,
+  audio: false,
+  sleeping: false,
+  demo: false,
+  hands: [],
+  gestureLabel: 'IDLE',
+  card: {tx:0, ty:0, sc:1, rot:0},
+  dirty: true,
+  W: 0, H: 0, CW: 260,
+  started: 0,
+  home: false
+};
+
+var UI = {};
+
+/* =========================================================
+   3. 레이아웃
+   ========================================================= */
+function measure(){
+  var stage = UI.stage;
+  var r = stage.getBoundingClientRect();
+  state.W = Math.max(1, Math.round(r.width));
+  state.H = Math.max(1, Math.round(r.height));
+  var cw = Math.min(state.W*0.72, 338);
+  state.CW = cw;
+  document.documentElement.style.setProperty('--cw', cw.toFixed(1)+'px');
+  if(state.W >= 720) document.documentElement.setAttribute('data-wide','');
+  else document.documentElement.removeAttribute('data-wide');
+
+  var dpr = Math.min(window.devicePixelRatio || 1, 2);
+  UI.hud.width = Math.round(state.W*dpr);
+  UI.hud.height = Math.round(state.H*dpr);
+  UI.hud.style.width = state.W+'px';
+  UI.hud.style.height = state.H+'px';
+  var ctx = UI.hud.getContext('2d');
+  if(ctx) ctx.setTransform(dpr,0,0,dpr,0,0);
+  state.dirty = true;
+}
+
+function applyLayout(){
+  var n = state.cards.length;
+  if(!n) return;
+  for(var i=0;i<n;i++){
+    var c = state.cards[i];
+    var off = i - state.index;
+    if(off > n/2) off -= n;
+    if(off < -n/2) off += n;
+    var a = Math.abs(off);
+    var dir = off<0 ? -1 : 1;
+    var fx = a===0 ? 0 : (a===1 ? 0.47 : (a===2 ? 0.76 : 0.95));
+    var x = a===0 ? 0 : dir*state.CW*fx;
+    var y = a===0 ? 0 : -4*a;
+    var s = a===0 ? 1 : Math.max(0.5, 1 - a*0.145);
+    var rot = a===0 ? 0 : dir*a*3.4;
+    var op = a===0 ? 1 : Math.max(0.26, 0.84 - (a-1)*0.24);
+    var el = c.el;
+    var tx = 0, ty = 0, sc = s;
+    if(a===0){ tx = state.card.tx; ty = state.card.ty; sc = s*state.card.sc; }
+    el.style.zIndex = String(100 - a);
+    el.style.opacity = op.toFixed(3);
+    el.style.filter = a===0 ? 'none' : 'brightness(0.52) saturate(0.85)';
+    var r2 = rot + (a===0 ? state.card.rot : 0);
+    el.style.transform = 'translate(-50%,-50%) translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px) rotate(' +
+      r2.toFixed(2) + 'deg) scale(' + sc.toFixed(3) + ')';
+    el.classList.toggle('is-active', a===0);
+  }
+  state.dirty = false;
+}
+
+/* =========================================================
+   4. 카드 DOM
+   ========================================================= */
+function makeCardEl(def, photo){
+  var el = document.createElement('article');
+  el.className = 'card card--'+def.kind;
+  el.setAttribute('data-id', def.id);
+  el.style.setProperty('--accent', def.accent || '#39ff14');
+  var spine = document.createElement('div');
+  spine.className = 'spine';
+  var sheet = document.createElement('div');
+  sheet.className = 'sheet';
+  sheet.innerHTML = photo ? photoArt(def) : (ART[def.kind] ? ART[def.kind]() : '');
+  el.appendChild(spine);
+  el.appendChild(sheet);
+  return el;
+}
+
+function buildCards(){
+  var wrap = UI.cards;
+  wrap.textContent = '';
+  state.cards = [];
+  var defs = BASE_CARDS.map(function(d){ return {def:d, photo:false}; });
+  photoCards().forEach(function(p){ defs.push({def:p, photo:true}); });
+  defs.forEach(function(item){
+    var el = makeCardEl(item.def, item.photo);
+    wrap.appendChild(el);
+    state.cards.push({def:item.def, el:el});
+  });
+  if(state.index >= state.cards.length) state.index = 0;
+  buildTicks();
+  applyLayout();
+  updateIndexLabel();
+}
+
+function buildTicks(){
+  var t = UI.ticks;
+  t.textContent = '';
+  state.cards.forEach(function(){ 
+    var i = document.createElement('i');
+    t.appendChild(i);
+  });
+  updateTicks();
+}
+function updateTicks(){
+  var kids = UI.ticks.children;
+  for(var i=0;i<kids.length;i++) kids[i].classList.toggle('on', i === state.index);
+}
+function updateIndexLabel(){
+  if(!state.cards.length) return;
+  var d = state.cards[state.index].def;
+  UI.idx.textContent = pad2(state.index+1)+'/'+pad2(state.cards.length);
+  UI.nodeName.textContent = 'handtrack1';
+  UI.nodeName.title = d.title;
+}
+
+/* =========================================================
+   5. 사진 카드 (localStorage 저장)
+   ========================================================= */
+var PHOTO_MAX = 6;
+function photoCards(){
+  var out = [];
+  try{
+    for(var i=0;i<localStorage.length;i++){
+      var k = localStorage.key(i);
+      if(k && k.indexOf('photo:')===0){
+        var raw = localStorage.getItem(k);
+        if(!raw) continue;
+        try{
+          var o = JSON.parse(raw);
+          if(o && o.src) out.push({id:k.slice(6), kind:'photo', title:o.t||'내 사진', src:o.src,
+            num:(out.length+1), accent:'#8b8b8b', genre:'warm'});
+        }catch(e){}
+      }
+    }
+  }catch(e){}
+  out.sort(function(a,b){ return a.id < b.id ? -1 : 1; });
+  if(out.length > PHOTO_MAX) out = out.slice(out.length-PHOTO_MAX);
+  return out;
+}
+
+function addPhotoFile(file, cb){
+  if(!file) return;
+  var reader = new FileReader();
+  reader.onload = function(){
+    var img = new Image();
+    img.onload = function(){
+      try{
+        var max = 820;
+        var sc = Math.min(1, max/Math.max(img.width, img.height));
+        var w = Math.round(img.width*sc), h = Math.round(img.height*sc);
+        var cv = document.createElement('canvas');
+        cv.width = w; cv.height = h;
+        var cx = cv.getContext('2d');
+        cx.drawImage(img, 0, 0, w, h);
+        var data = cv.toDataURL('image/jpeg', 0.82);
+        var id = 'p' + Date.now().toString(36);
+        var n = photoCards().length + 1;
+        var rec = {t:'내 사진 ' + n, src:data};
+        var ok = true;
+        try{ localStorage.setItem('photo:'+id, JSON.stringify(rec)); }
+        catch(err){ ok = false;
+          if(err && err.name === 'QuotaExceededError'){ /* 저장 실패 */ }
+        }
+        cb(ok, id, n);
+      }catch(err){ cb(false); }
+    };
+    img.onerror = function(){ cb(false); };
+    img.src = reader.result;
+  };
+  reader.onerror = function(){ cb(false); };
+  reader.readAsDataURL(file);
+}
+
+/* =========================================================
+   6. HUD 렌더
+   ========================================================= */
+function drawHud(now){
+  var ctx = UI.ctx;
+  if(!ctx) return;
+  var W = state.W, H = state.H;
+  ctx.clearRect(0,0,W,H);
+  if(state.sleeping) return;
+  if(!state.tracking) return;
+
+  ctx.save();
+  ctx.lineJoin = 'round';
+
+  /* 코너 브래킷 */
+  ctx.strokeStyle = 'rgba(57,255,20,.42)';
+  ctx.lineWidth = 1;
+  var topOff = 56;
+  var m = 14, L = 16;
+  [[m,m+topOff,1,1],[W-m,m+topOff,-1,1],[m,H-m,1,-1],[W-m,H-m,-1,-1]].forEach(function(c){
+    ctx.beginPath();
+    ctx.moveTo(c[0]+c[2]*L, c[1]); ctx.lineTo(c[0], c[1]); ctx.lineTo(c[0], c[1]+c[3]*L);
+    ctx.stroke();
+  });
+
+  /* 좌상단 상태 텍스트 */
+  ctx.font = '9px "JetBrains Mono", monospace';
+  ctx.fillStyle = 'rgba(57,255,20,.62)';
+  ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+  var mode = state.cam === 'live' ? 'CAM · MEDIAPIPE' : (state.cam === 'demo' ? 'SIM HAND · DEMO' : (state.cam === 'blocked' ? 'CAM BLOCKED' : 'STANDBY'));
+  ctx.fillText('● ' + mode, m+4, m+topOff+18);
+  ctx.fillStyle = 'rgba(200,220,195,.32)';
+  ctx.fillText(W + '×' + H + ' · ' + state.hands.length + ' HAND' + (state.hands.length===1?'':'S'), m+4, m+topOff+31);
+
+  /* 손이 없을 때 서치 박스 */
+  if(!state.hands.length){
+    var bw = Math.min(W*0.56, 240), bh = bw*0.46;
+    var bx = (W-bw)/2, by = H*0.5 - bh/2;
+    ctx.setLineDash([4,5]);
+    ctx.strokeStyle = 'rgba(57,255,20,.34)';
+    ctx.strokeRect(bx, by, bw, bh);
+    ctx.setLineDash([]);
+    var scanY = by + ((now/1600) % 1) * bh;
+    ctx.strokeStyle = 'rgba(57,255,20,.5)';
+    ctx.beginPath(); ctx.moveTo(bx, scanY); ctx.lineTo(bx+bw, scanY); ctx.stroke();
+    ctx.fillStyle = 'rgba(57,255,20,.45)';
+    ctx.font = '8px "JetBrains Mono", monospace';
+    ctx.fillText('TRACKING…', bx, by-6);
+  }
+
+  /* 손 그리기 */
+  for(var hi=0; hi<state.hands.length; hi++){
+    drawHand(ctx, state.hands[hi], hi);
+  }
+  ctx.restore();
+}
+
+function drawHand(ctx, h, idx){
+  var pts = h.pts;
+  if(!pts || pts.length<21) return;
+  var minX=1e9,minY=1e9,maxX=-1e9,maxY=-1e9, i;
+  for(i=0;i<pts.length;i++){
+    if(pts[i][0]<minX) minX=pts[i][0];
+    if(pts[i][1]<minY) minY=pts[i][1];
+    if(pts[i][0]>maxX) maxX=pts[i][0];
+    if(pts[i][1]>maxY) maxY=pts[i][1];
+  }
+  var p = 14;
+  minX-=p; minY-=p; maxX+=p; maxY+=p;
+
+  /* 바운딩 박스 */
+  ctx.strokeStyle = 'rgba(57,255,20,.88)';
+  ctx.lineWidth = 1.4;
+  ctx.strokeRect(minX, minY, maxX-minX, maxY-minY);
+
+  /* 모서리 틱 */
+  ctx.strokeStyle = 'rgba(57,255,20,1)';
+  ctx.lineWidth = 2.4;
+  var t = 12;
+  [[minX,minY,1,1],[maxX,minY,-1,1],[minX,maxY,1,-1],[maxX,maxY,-1,-1]].forEach(function(c){
+    ctx.beginPath();
+    ctx.moveTo(c[0]+c[2]*t, c[1]); ctx.lineTo(c[0], c[1]); ctx.lineTo(c[0], c[1]+c[3]*t);
+    ctx.stroke();
+  });
+
+  /* 라벨 */
+  ctx.font = '8.5px "JetBrains Mono", monospace';
+  ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+  var label = (h.label||'HAND') + ' ' + (idx===0?'01':'02');
+  var conf = h.conf==null ? '' : ' · ' + h.conf.toFixed(2);
+  ctx.fillStyle = 'rgba(57,255,20,.95)';
+  ctx.fillText(label + conf, minX, minY-6);
+  ctx.fillStyle = 'rgba(57,255,20,.5)';
+  ctx.fillText('x' + h.x.toFixed(2) + ' y' + h.y.toFixed(2), minX, maxY+11);
+
+  /* 스켈레톤 */
+  var conns = HAND_TPL.connections;
+  ctx.strokeStyle = 'rgba(57,255,20,.72)';
+  ctx.lineWidth = 1.3;
+  ctx.beginPath();
+  for(i=0;i<conns.length;i++){
+    var a = pts[conns[i][0]], b = pts[conns[i][1]];
+    ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]);
+  }
+  ctx.stroke();
+
+  /* 관절 */
+  for(i=0;i<pts.length;i++){
+    var s = (i%4===0) ? 2.9 : 1.9;
+    ctx.fillStyle = (i===4||i===8) ? 'rgba(57,255,20,1)' : 'rgba(57,255,20,.85)';
+    ctx.fillRect(pts[i][0]-s/2, pts[i][1]-s/2, s, s);
+  }
+
+  /* 핀치 라인 */
+  var d = Math.hypot(pts[4][0]-pts[8][0], pts[4][1]-pts[8][1]);
+  if(d < 90){
+    ctx.strokeStyle = 'rgba(57,255,20,'+clamp(1 - d/90, .25, .95).toFixed(2)+')';
+    ctx.setLineDash([3,3]);
+    ctx.beginPath(); ctx.moveTo(pts[4][0], pts[4][1]); ctx.lineTo(pts[8][0], pts[8][1]); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = 'rgba(57,255,20,.9)';
+    ctx.font = '8px "JetBrains Mono", monospace';
+    ctx.fillText('PINCH', (pts[4][0]+pts[8][0])/2 + 6, (pts[4][1]+pts[8][1])/2 - 4);
+  }
+
+  /* 팜 크로스헤어 */
+  var cxp = (pts[0][0]+pts[5][0]+pts[9][0]+pts[13][0]+pts[17][0])/5;
+  var cyp = (pts[0][1]+pts[5][1]+pts[9][1]+pts[13][1]+pts[17][1])/5;
+  ctx.strokeStyle = 'rgba(57,255,20,.55)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(cxp-7, cyp); ctx.lineTo(cxp+7, cyp);
+  ctx.moveTo(cxp, cyp-7); ctx.lineTo(cxp, cyp+7);
+  ctx.stroke();
+}
+
+/* =========================================================
+   7. 가상 손 모델 (데모 / 카메라 대체)
+   ========================================================= */
+var HAND_TPL = {
+  points: [
+    [0.50,0.99],
+    [0.36,0.82],[0.26,0.71],[0.17,0.62],[0.09,0.53],
+    [0.41,0.63],[0.41,0.41],[0.41,0.27],[0.41,0.15],
+    [0.50,0.61],[0.50,0.36],[0.50,0.21],[0.50,0.09],
+    [0.59,0.63],[0.59,0.38],[0.59,0.24],[0.59,0.12],
+    [0.68,0.67],[0.68,0.49],[0.68,0.36],[0.68,0.26]
+  ],
+  chains: [
+    {pts:[1,2,3,4], k:0.75},
+    {pts:[5,6,7,8], k:1.0},
+    {pts:[9,10,11,12], k:1.0},
+    {pts:[13,14,15,16], k:1.0},
+    {pts:[17,18,19,20], k:0.9}
+  ],
+  connections: [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],
+    [9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]]
+};
+
+/* 손 포즈 → 픽셀 랜드마크 21개 */
+function poseHand(opt){
+  var W = state.W, H = state.H;
+  var x = opt.x, y = opt.y;
+  var openness = opt.openness==null ? 1 : opt.openness;
+  var pinch = opt.pinch || 0;
+  var size = opt.size || 0.44;            // 화면 높이 대비 손 크기
+  var rot = opt.rot || 0;
+  var handH = size*H;
+  var handW = handH*0.78;
+  var curl = 1 - openness;
+
+  var pts = HAND_TPL.points.map(function(p){ return [p[0], p[1]]; });
+
+  for(var c=0;c<HAND_TPL.chains.length;c++){
+    var ch = HAND_TPL.chains[c];
+    var b = pts[ch.pts[0]];
+    for(var i=1;i<ch.pts.length;i++){
+      var idx = ch.pts[i];
+      var t = curl*ch.k*(i/(ch.pts.length-1));
+      var p = pts[idx];
+      pts[idx] = [
+        p[0] + (b[0]-p[0])*t*0.55,
+        p[1] + (b[1]-p[1])*t*0.78
+      ];
+    }
+  }
+
+  if(pinch > 0){
+    var a4 = pts[4], a8 = pts[8];
+    var mx = (a4[0]+a8[0])/2, my = (a4[1]+a8[1])/2;
+    pts[4] = [lerp(a4[0], mx, pinch), lerp(a4[1], my, pinch)];
+    pts[8] = [lerp(a8[0], mx, pinch), lerp(a8[1], my, pinch)];
+    pts[3] = [lerp(pts[3][0], mx, pinch*0.55), lerp(pts[3][1], my, pinch*0.55)];
+    pts[7] = [lerp(pts[7][0], mx, pinch*0.55), lerp(pts[7][1], my, pinch*0.55)];
+  }
+
+  var cos = Math.cos(rot), sin = Math.sin(rot);
+  var ox = x*W, oy = y*H;
+  var out = [];
+  for(var j=0;j<pts.length;j++){
+    var dx = (pts[j][0]-0.5)*handW;
+    var dy = (pts[j][1]-0.62)*handH;
+    var rx = dx*cos - dy*sin;
+    var ry = dx*sin + dy*cos;
+    out.push([ox + rx, oy + ry]);
+  }
+  return out;
+}
+
+function synthHand(id, label, opt){
+  var pts = poseHand(opt);
+  var size = opt.size || 0.44;
+  return {
+    id: id, label: label, pts: pts,
+    x: opt.x, y: opt.y,
+    openness: opt.openness==null?1:opt.openness,
+    pinch: opt.pinch||0,
+    pinchPx: Math.max(5, size*state.H*0.5*(1-(opt.pinch||0)*0.92)),
+    conf: 0.86 + Math.sin((performance.now||Date.now())/700 + id)*0.03,
+    src: 'sim'
+  };
+}
+
+/* =========================================================
+   8. 제스처 엔진
+   ========================================================= */
+var Gesture = {
+  mem: {},
+  lastSwipe: 0,
+  lastFist: 0,
+  lastClap: 0,
+  fistHold: 0,
+  openHold: 0,
+  prevTwoDist: null,
+  pinchActive: false,
+
+  reset: function(){ this.mem = {}; this.fistHold = 0; this.openHold = 0; this.prevTwoDist = null; this.pinchActive = false; },
+
+  update: function(hands, now, dt){
+    var out = {swipe:0, fist:false, clap:false, open:false, pinching:false,
+      pinchRatio:1, mid:null, wide:0, openness:0, count:hands.length};
+    var i, h, m, key;
+
+    /* 속도 추정 */
+    var seen = {};
+    for(i=0;i<hands.length;i++){
+      h = hands[i];
+      key = String(h.id);
+      seen[key] = 1;
+      m = this.mem[key];
+      if(m){
+        var d = (now - m.t)/1000;
+        if(d > 0.0005){
+          var vx = (h.x - m.x)/d, vy = (h.y - m.y)/d;
+          h.vx = m.vx==null ? vx : lerp(m.vx, vx, 0.5);
+          h.vy = m.vy==null ? vy : lerp(m.vy, vy, 0.5);
+        }
+      } else { h.vx = 0; h.vy = 0; }
+      this.mem[key] = {x:h.x, y:h.y, t:now, vx:h.vx, vy:h.vy};
+    }
+    for(key in this.mem){ if(!seen[key]) delete this.mem[key]; }
+
+    /* 열림/주먹 */
+    var maxOpen = 0, fistHand = false;
+    for(i=0;i<hands.length;i++){
+      if(hands[i].openness > maxOpen) maxOpen = hands[i].openness;
+      /* 핀치 중인 손은 주먹으로 보지 않음 */
+      if(hands[i].openness < 0.42 && (hands[i].pinch||0) < 0.5) fistHand = true;
+    }
+    out.openness = maxOpen;
+    out.open = maxOpen > 0.78;
+
+    if(fistHand) this.fistHold += dt; else this.fistHold = 0;
+    if(this.fistHold > 0.55 && now - this.lastFist > 1800){
+      out.fist = true;
+      this.lastFist = now;
+      this.fistHold = 0;
+    }
+
+    if(out.open) this.openHold += dt; else this.openHold = 0;
+
+    /* 핀치 — 시작은 손가락이 모일 때, 끝은 충분히 벌어질 때 (히스테리시스) */
+    if(hands.length === 1){
+      h = hands[0];
+      out.pinch = h.pinch || 0;
+      if(!this.pinchActive && out.pinch > 0.55) this.pinchActive = true;
+      else if(this.pinchActive && out.pinch < 0.2) this.pinchActive = false;
+      if(this.pinchActive){
+        out.pinching = true;
+        out.mid = {x:h.x, y:h.y};
+        out.pinchPx = Math.max(4, h.pinchPx || (1 - h.pinch)*160);
+      }
+    } else if(hands.length >= 2){
+      this.pinchActive = false;
+      var a = hands[0], b = hands[1];
+      var dx = (a.x-b.x)*state.W, dy = (a.y-b.y)*state.H;
+      var dist = Math.sqrt(dx*dx+dy*dy);
+      out.mid = {x:(a.x+b.x)/2, y:(a.y+b.y)/2};
+      out.wide = dist;
+      out.twoHand = true;
+      if(this.prevTwoDist && dist > 20){
+        out.pinchRatio = dist/this.prevTwoDist;
+      }
+      this.prevTwoDist = dist;
+      /* 박수 — 두 손이 가까이 마주치면 */
+      if(dist < state.W*0.19 && a.openness > 0.55 && b.openness > 0.55 && now - this.lastClap > 1500){
+        out.clap = true;
+        this.lastClap = now;
+      }
+    } else {
+      this.prevTwoDist = null;
+      this.pinchActive = false;
+    }
+
+    /* 스와이프 */
+    if(!out.pinching && now - this.lastSwipe > 620){
+      for(i=0;i<hands.length;i++){
+        h = hands[i];
+        if(h.openness > 0.6 && Math.abs(h.vx) > 0.95 && Math.abs(h.vx) > Math.abs(h.vy)*1.5){
+          out.swipe = h.vx > 0 ? 1 : -1;
+          this.lastSwipe = now;
+          break;
+        }
+      }
+    }
+    return out;
+  }
+};
+
+/* =========================================================
+   9. 액션
+   ========================================================= */
+function setIndex(i){
+  var n = state.cards.length;
+  if(!n) return;
+  state.index = ((i % n) + n) % n;
+  state.card.tx = 0; state.card.ty = 0; state.card.sc = 1; state.card.rot = 0;
+  state.home = false;
+  state.dirty = true;
+  updateIndexLabel();
+  updateTicks();
+  flashGesture('SLIDE');
+  if(state.audio) maybeSwitchTrack();
+}
+function nextCard(dir){ setIndex(state.index + dir); }
+
+var toastTimer = null;
+function toast(msg, ms){
+  UI.toast.textContent = msg;
+  UI.toast.classList.add('on');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(function(){ UI.toast.classList.remove('on'); }, ms || 2600);
+}
+
+var gestureTimer = null;
+function flashGesture(name, hot){
+  UI.gest.textContent = name;
+  UI.gest.classList.add('hot');
+  clearTimeout(gestureTimer);
+  gestureTimer = setTimeout(function(){ UI.gest.classList.remove('hot'); }, 420);
+  state.gestureLabel = name;
+}
+
+/* ---------- 슬립 ---------- */
+var wasPlaying = false, sleepClockTimer = null;
+function sleepNow(reason){
+  if(state.sleeping) return;
+  state.sleeping = true;
+  wasPlaying = state.audio;
+  if(state.audio) setAudio(false, true);
+  UI.sleep.classList.add('on');
+  UI.sleep.classList.remove('flash');
+  void UI.sleep.offsetWidth;
+  UI.sleep.classList.add('flash');
+  UI.sleep.setAttribute('aria-hidden','false');
+  drawHud(performance.now());
+  UI.ctx.clearRect(0,0,state.W,state.H);
+  updateSleepClock();
+  clearInterval(sleepClockTimer);
+  sleepClockTimer = setInterval(updateSleepClock, 10000);
+  flashGesture('SLEEP');
+  UI.hintbar.classList.remove('show');
+}
+function wakeUp(){
+  if(!state.sleeping) return;
+  state.sleeping = false;
+  UI.sleep.classList.remove('on');
+  UI.sleep.setAttribute('aria-hidden','true');
+  clearInterval(sleepClockTimer);
+  if(wasPlaying) setAudio(true, true);
+  flashGesture('WAKE');
+  state.dirty = true;
+  Gesture.reset();
+  toast('다시 켜졌어요 · 손을 펴거나 화면을 탭하면 깨어나요', 2000);
+}
+function updateSleepClock(){
+  var d = new Date();
+  if(UI.slClock) UI.slClock.textContent = pad2(d.getHours())+':'+pad2(d.getMinutes());
+  if(UI.slDate){
+    var days = ['일','월','화','수','목','금','토'];
+    UI.slDate.textContent = (d.getMonth()+1)+'월 '+d.getDate()+'일 '+days[d.getDay()]+'요일';
+  }
+}
+
+/* ---------- 토글 ---------- */
+function setTracking(on){
+  state.tracking = on;
+  document.querySelector('[data-act="tracking"]').classList.toggle('on', on);
+  state.dirty = true;
+}
+function setXray(on){
+  state.xray = on;
+  UI.stage.classList.toggle('xray-on', on);
+  UI.stage.classList.toggle('xray-off', !on);
+  document.querySelector('[data-act="xray"]').classList.toggle('on', on);
+  state.dirty = true;
+}
+
+/* =========================================================
+   10. 오디오 — Web Audio 없이도 iPhone에서 나도록 WAV 생성
+   ========================================================= */
+var Audio_ = {
+  el: null,
+  cache: {},
+  loading: {},
+  genre: null,
+  init: function(){
+    if(this.el) return this.el;
+    var a = document.createElement('audio');
+    a.loop = true;
+    a.volume = 0.55;
+    a.setAttribute('playsinline','');
+    document.body.appendChild(a);
+    this.el = a;
+    return a;
+  },
+  build: function(genre){
+    var sr = 22050;
+    var bpm = genre === 'neon' ? 92 : 74;
+    var beat = 60/bpm;
+    var bars = 4;
+    var dur = beat*4*bars;
+    var n = Math.floor(dur*sr);
+    var buf = new Float32Array(n);
+
+    var progWarm = [[53,57,60,64],[52,55,59,62],[50,53,57,60],[48,52,55,59]];
+    var progNeon = [[57,60,64,67],[53,57,60,64],[55,59,62,65],[52,55,59,62]];
+    var prog = genre === 'neon' ? progNeon : progWarm;
+
+    var i, b, t, k;
+    /* 패드 코드 */
+    for(b=0;b<bars;b++){
+      var chord = prog[b];
+      var start = b*beat*4;
+      for(k=0;k<chord.length;k++){
+        var f = 440*Math.pow(2,(chord[k]-69)/12);
+        var det = 1 + (k%2===0 ? 0.0016 : -0.0014);
+        for(i=Math.floor(start*sr); i<Math.floor((start+beat*4)*sr) && i<n; i++){
+          t = i/sr;
+          var local = t - start;
+          var env = Math.min(1, local/0.9) * Math.min(1, (beat*4-local)/0.5);
+          var vib = 1 + 0.0018*Math.sin(2*Math.PI*0.22*t + k);
+          var ph = 2*Math.PI*f*det*vib*t;
+          buf[i] += (Math.sin(ph) + 0.32*Math.sin(2*ph) + 0.12*Math.sin(3*ph)) * 0.030 * env;
+        }
+      }
+      /* 베이스 */
+      var bf = 440*Math.pow(2,(chord[0]-69)/12)/2;
+      for(i=Math.floor(start*sr); i<Math.floor((start+beat*4)*sr) && i<n; i++){
+        t = i/sr - start;
+        var e = Math.min(1, t/0.05) * Math.exp(-t*0.55);
+        buf[i] += Math.sin(2*Math.PI*bf*t) * 0.13 * e;
+      }
+    }
+
+    /* 드럼 */
+    var kickBeats = [0, 2.5, 4, 6.5, 8, 10.5, 12, 14.5];
+    for(k=0;k<kickBeats.length;k++){
+      var ks = kickBeats[k]*beat;
+      for(i=Math.floor(ks*sr); i<Math.floor((ks+0.3)*sr) && i<n; i++){
+        t = i/sr - ks;
+        var fr = 118*Math.exp(-t*22) + 42;
+        buf[i] += Math.sin(2*Math.PI*fr*t) * 0.24 * Math.exp(-t*9);
+      }
+    }
+    for(b=0;b<bars*4;b++){
+      for(var half=0; half<2; half++){
+        var hs = (b + half*0.5)*beat;
+        for(i=Math.floor(hs*sr); i<Math.floor((hs+0.06)*sr) && i<n; i++){
+          t = i/sr - hs;
+          buf[i] += (Math.random()*2-1) * 0.035 * Math.exp(-t*70);
+        }
+      }
+    }
+    /* 스네어 */
+    [1,3,5,7,9,11,13,15].forEach(function(bt){
+      var ss = bt*beat;
+      for(var i2=Math.floor(ss*sr); i2<Math.floor((ss+0.16)*sr*1.0) && i2<n; i2++){
+        var t2 = i2/sr - ss;
+        buf[i2] += (Math.random()*2-1) * 0.07 * Math.exp(-t2*26) * (1 + 0.4*Math.sin(2*Math.PI*180*t2));
+      }
+    });
+
+    /* 빈티지 노이즈 + 크랙클 */
+    var lp = 0;
+    for(i=0;i<n;i++){
+      lp += ((Math.random()*2-1) - lp) * 0.06;
+      buf[i] += lp * 0.018;
+      if(Math.random() < 0.0009) buf[i] += (Math.random()*2-1)*0.05;
+    }
+
+    /* 전체 로우패스 + 정규화 */
+    var y = 0, cut = genre === 'neon' ? 0.42 : 0.26;
+    for(i=0;i<n;i++){ y += (buf[i]-y)*cut; buf[i] = y; }
+    var peak = 0;
+    for(i=0;i<n;i++){ var av = Math.abs(buf[i]); if(av>peak) peak = av; }
+    var g = peak > 0 ? 0.82/peak : 1;
+    for(i=0;i<n;i++){ buf[i] *= g; }
+
+    /* WAV 인코딩 */
+    var ab = new ArrayBuffer(44 + n*2);
+    var dv = new DataView(ab);
+    function ws(off, str){ for(var q=0;q<str.length;q++) dv.setUint8(off+q, str.charCodeAt(q)); }
+    ws(0,'RIFF'); dv.setUint32(4, 36+n*2, true); ws(8,'WAVE'); ws(12,'fmt ');
+    dv.setUint32(16,16,true); dv.setUint16(20,1,true); dv.setUint16(22,1,true);
+    dv.setUint32(24,sr,true); dv.setUint32(28,sr*2,true); dv.setUint16(32,2,true); dv.setUint16(34,16,true);
+    ws(36,'data'); dv.setUint32(40, n*2, true);
+    for(i=0;i<n;i++){
+      var v = clamp(buf[i], -1, 1);
+      dv.setInt16(44+i*2, v<0 ? v*0x8000 : v*0x7FFF, true);
+    }
+    var blob = new Blob([ab], {type:'audio/wav'});
+    return URL.createObjectURL(blob);
+  },
+  ensure: function(genre){
+    if(this.cache[genre]) return this.cache[genre];
+    this.cache[genre] = this.build(genre);
+    return this.cache[genre];
+  },
+  play: function(genre){
+    var el = this.init();
+    if(!genre) genre = currentGenre();
+    this.genre = genre;
+    try{ el.src = this.ensure(genre); el.currentTime = 0; }catch(e){}
+    var pr = el.play();
+    if(pr && pr.catch){
+      pr.catch(function(){ toast('음악은 버튼을 한 번 눌러야 시작돼요', 2400); });
+    }
+  },
+  stop: function(){
+    if(!this.el) return;
+    try{ this.el.pause(); }catch(e){}
+  }
+};
+
+function currentGenre(){
+  var c = state.cards[state.index];
+  return c && c.def.genre === 'neon' ? 'neon' : 'warm';
+}
+function setAudio(on, silent){
+  state.audio = on;
+  var btn = document.querySelector('[data-act="audio"]');
+  if(btn) btn.classList.toggle('on', on);
+  UI.transport.classList.toggle('playing', on);
+  if(on){
+    Audio_.play(currentGenre());
+    if(!silent) flashGesture('PLAY');
+  } else {
+    Audio_.stop();
+    if(!silent) flashGesture('PAUSE');
+  }
+}
+function toggleAudio(){
+  if(state.sleeping){ toast('슬립 상태예요 · 화면을 탭하면 깨어나요', 2000); return; }
+  setAudio(!state.audio);
+}
+function maybeSwitchTrack(){
+  if(!state.audio) return;
+  var g = currentGenre();
+  if(g !== Audio_.genre){ Audio_.play(g); }
+}
+
+/* =========================================================
+   11. 카메라 / 비전
+   ========================================================= */
+var Vision = {
+  stream: null,
+  landmarker: null,
+  loading: null,
+  lastVideoTime: -1,
+  mode: 'none',        // mediapipe | motion | none
+  motionCanvas: null,
+  motionCtx: null,
+  prevFrame: null,
+
+  start: function(){
+    var self = this;
+    var stage = UI.stage;
+    if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+      state.cam = 'blocked';
+      setCamUI('blocked');
+      toast('이 화면에선 카메라를 쓸 수 없어요 · 데모 손으로 조작할게요', 3200);
+      startDemoHand();
+      return;
+    }
+    navigator.mediaDevices.getUserMedia({
+      video: { facingMode:'user', width:{ideal:960}, height:{ideal:720} },
+      audio: false
+    }).then(function(stream){
+      self.stream = stream;
+      var v = UI.cam;
+      v.srcObject = stream;
+      var p = v.play();
+      if(p && p.catch) p.catch(function(){});
+      state.cam = 'live';
+      stage.classList.add('cam-on');
+      setCamUI('live');
+      stopDemoHand();
+      Gesture.reset();
+      toast('카메라 연결됨 · 손을 화면에 보여줘', 2600);
+      self.prepareTracker();
+    }).catch(function(err){
+      state.cam = 'blocked';
+      setCamUI('blocked');
+      toast('카메라 권한이 없어요 · 가상 손 데모 모드로 갈게요', 3200);
+      startDemoHand();
+    });
+  },
+
+  stop: function(){
+    if(this.stream){
+      try{ this.stream.getTracks().forEach(function(t){ t.stop(); }); }catch(e){}
+      this.stream = null;
+    }
+    UI.cam.srcObject = null;
+    UI.stage.classList.remove('cam-on');
+    state.cam = 'off';
+    setCamUI('off');
+  },
+
+  prepareTracker: function(){
+    var self = this;
+    if(this.loading) return this.loading;
+    this.loading = this.loadMediaPipe().then(function(lm){
+      self.landmarker = lm;
+      self.mode = 'mediapipe';
+      return lm;
+    }).catch(function(){
+      self.mode = 'motion';
+      self.initMotion();
+      return null;
+    });
+    return this.loading;
+  },
+
+  loadMediaPipe: function(){
+    return new Promise(function(resolve, reject){
+      var done = false;
+      var timer = setTimeout(function(){ if(!done){ done = true; reject(new Error('timeout')); } }, 9000);
+      (async function(){
+        try{
+          if(!window.__hvMP){
+            var mod = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs');
+            window.__hvMP = mod;
+          }
+          var mod2 = window.__hvMP;
+          var fileset = await mod2.FilesetResolver.forVisionTasks(
+            'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
+          var lm = await mod2.HandLandmarker.createFromOptions(fileset, {
+            baseOptions: {
+              modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
+              delegate: 'GPU'
+            },
+            runningMode: 'VIDEO',
+            numHands: 2,
+            minHandDetectionConfidence: 0.5,
+            minTrackingConfidence: 0.5
+          });
+          if(done) return;
+          done = true; clearTimeout(timer); resolve(lm);
+        }catch(err){
+          if(done) return;
+          done = true; clearTimeout(timer); reject(err);
+        }
+      })();
+    });
+  },
+
+  initMotion: function(){
+    if(this.motionCanvas) return;
+    var c = document.createElement('canvas');
+    c.width = 96; c.height = 72;
+    this.motionCanvas = c;
+    this.motionCtx = c.getContext('2d', {willReadFrequently:true});
+  },
+
+  /* 카메라 프레임 → 손 목록 */
+  read: function(now){
+    var v = UI.cam;
+    var W = state.W, H = state.H;
+    if(!v || v.readyState < 2 || !v.videoWidth) return [];
+    var vw = v.videoWidth, vh = v.videoHeight;
+    var scale = Math.max(W/vw, H/vh);
+    var offX = (W - vw*scale)/2, offY = (H - vh*scale)/2;
+    function map(lm){
+      var px = W - (offX + lm.x*vw*scale);
+      var py = offY + lm.y*vh*scale;
+      return [px, py];
+    }
+    var hands = [];
+    var i, j;
+
+    if(this.mode === 'mediapipe' && this.landmarker && v.currentTime !== this.lastVideoTime){
+      this.lastVideoTime = v.currentTime;
+      var res;
+      try{ res = this.landmarker.detectForVideo(v, now); }catch(e){ res = null; }
+      if(res && res.landmarks){
+        for(i=0;i<res.landmarks.length && i<2;i++){
+          var lmks = res.landmarks[i];
+          var pts = lmks.map(map);
+          var hand = makeHand('cam'+i, (res.handedness && res.handedness[i] && res.handedness[i][0] && res.handedness[i][0].categoryName) || (i===0?'Left':'Right'), pts);
+          hands.push(hand);
+        }
+      }
+    } else if(this.mode === 'motion'){
+      var mh = this.motionHand(v, vw, vh, scale, offX, offY, W, H);
+      if(mh) hands.push(mh);
+    }
+    return hands;
+  },
+
+  motionHand: function(v, vw, vh, scale, offX, offY, W, H){
+    if(!this.motionCtx) this.initMotion();
+    var MW = 96, MH = 72;
+    try{ this.motionCtx.drawImage(v, 0, 0, MW, MH); }catch(e){ return null; }
+    var data;
+    try{ data = this.motionCtx.getImageData(0,0,MW,MH).data; }catch(e){ return null; }
+    var minX=MW, minY=MH, maxX=0, maxY=0, cnt=0;
+    for(var y=0;y<MH;y+=1){
+      for(var x=0;x<MW;x+=1){
+        var i = (y*MW+x)*4;
+        var r=data[i], g=data[i+1], b=data[i+2];
+        var mx = Math.max(r, Math.max(g,b));
+        var mn = Math.min(r, Math.min(g,b));
+        var skin = r>70 && r>g+8 && g>=b-6 && (mx-mn)>16 && r<250;
+        if(skin){
+          if(x<minX)minX=x; if(x>maxX)maxX=x;
+          if(y<minY)minY=y; if(y>maxY)maxY=y;
+          cnt++;
+        }
+      }
+    }
+    if(cnt < 180 || maxX-minX < 6) return null;
+    var cx = (minX+maxX)/2/MW, cy = (minY+maxY)/2/MH;
+    var hgt = (maxY-minY)/MH;
+    var hand = synthHand('motion', 'MOTION', {
+      x: 1-cx, y: clip01(cy*0.9+0.06),
+      openness: 0.9,
+      pinch: 0,
+      size: clamp(hgt*1.35, 0.22, 0.62),
+      rot: 0
+    });
+    hand.src = 'motion';
+    hand.conf = 0.62;
+    return hand;
+  }
+};
+function clip01(v){ return v<0?0:(v>1?1:v); }
+
+function makeHand(id, label, pts){
+  var minX=1e9,minY=1e9,maxX=-1e9,maxY=-1e9;
+  for(var i=0;i<pts.length;i++){
+    if(pts[i][0]<minX)minX=pts[i][0];
+    if(pts[i][1]<minY)minY=pts[i][1];
+    if(pts[i][0]>maxX)maxX=pts[i][0];
+    if(pts[i][1]>maxY)maxY=pts[i][1];
+  }
+  var palmX = (pts[0][0]+pts[5][0]+pts[9][0]+pts[13][0]+pts[17][0])/5;
+  var palmY = (pts[0][1]+pts[5][1]+pts[9][1]+pts[13][1]+pts[17][1])/5;
+  var span = Math.hypot(pts[0][0]-pts[9][0], pts[0][1]-pts[9][1]) || 1;
+  var tips = [8,12,16,20];
+  var openSum = 0;
+  for(var k=0;k<tips.length;k++){
+    openSum += Math.hypot(pts[tips[k]][0]-palmX, pts[tips[k]][1]-palmY);
+  }
+  var openness = clamp(((openSum/4)/span)/1.75, 0, 1);
+  var pinchPx = Math.hypot(pts[4][0]-pts[8][0], pts[4][1]-pts[8][1]);
+  return {
+    id: id, label: label, pts: pts,
+    x: palmX/state.W, y: palmY/state.H,
+    openness: clamp(openness, 0, 1),
+    pinch: clamp(1 - pinchPx/(span*0.9), 0, 1),
+    pinchPx: pinchPx,
+    conf: 0.9,
+    src: 'cam'
+  };
+}
+
+function setCamUI(mode){
+  var btn = document.querySelector('[data-act="cam"]');
+  if(!btn) return;
+  btn.classList.toggle('on', mode === 'live');
+  var led = btn.querySelector('.led');
+  btn.textContent = '';
+  if(led) btn.appendChild(led); else { led = document.createElement('i'); led.className='led'; btn.appendChild(led); }
+  btn.appendChild(document.createTextNode(mode === 'live' ? '카메라 ON' : (mode === 'blocked' ? '카메라 X' : '카메라')));
+}
+
+/* =========================================================
+   12. 가상 손 (데모 모드)
+   ========================================================= */
+var Demo = {
+  active: false,
+  t0: 0,
+  keys: [
+    {t:0.0,  hands:[[0.88,0.70,1,0]]},
+    {t:0.9,  cap:'가상 손 등장', hands:[[0.72,0.62,1,0]]},
+    {t:1.5,  cap:'SWIPE → 다음 카드', hands:[[0.68,0.60,1,0]]},
+    {t:1.85, hands:[[0.26,0.60,1,0]]},
+    {t:2.7,  cap:'PINCH → 확대', hands:[[0.50,0.62,0.5,0.62]]},
+    {t:3.6,  hands:[[0.50,0.60,0.72,0.05]]},
+    {t:4.3,  cap:'집은 채 끌기 → 이동', hands:[[0.50,0.60,0.62,0.62]]},
+    {t:5.3,  hands:[[0.36,0.40,0.62,0.62]]},
+    {t:6.0,  cap:'FIST → 음악 ON', hands:[[0.62,0.62,0.02,0]]},
+    {t:7.5,  hands:[[0.62,0.62,0.02,0]]},
+    {t:8.2,  cap:'CLAP → 슬립 모드', hands:[[0.40,0.56,1,0],[0.62,0.56,1,0]]},
+    {t:8.45, hands:[[0.465,0.56,0.06,0.92],[0.535,0.56,0.06,0.92]]},
+    {t:9.8,  cap:'손 펴기 → 깨우기', hands:[[0.50,0.55,1,0]]},
+    {t:11.4, hands:[[0.50,0.52,1,0]]},
+    {t:12.2, cap:'데모 끝 · 직접 해봐!', hands:[[0.80,0.70,1,0]]},
+    {t:13.2, hands:[[0.98,0.76,1,0]]}
+  ],
+
+  start: function(){
+    this.active = true;
+    this.t0 = performance.now();
+    stopDemoHandIdle();
+    UI.btnDemo.classList.add('on');
+    UI.btnDemo.textContent = '■ 데모 중지';
+    state.cam = state.cam === 'live' ? 'live' : 'demo';
+    Gesture.reset();
+  },
+  stop: function(){
+    this.active = false;
+    UI.btnDemo.classList.remove('on');
+    UI.btnDemo.textContent = '▶ 제스처 데모';
+    UI.hintbar.classList.remove('show');
+    state.home = true;
+    if(state.cam === 'demo') startDemoHand();
+  },
+  handsAt: function(t){
+    var keys = this.keys, i;
+    if(t <= keys[0].t){
+      return {hands: keys[0].hands, cap: ''};
+    }
+    for(i=0;i<keys.length-1;i++){
+      if(t >= keys[i].t && t < keys[i+1].t){
+        var a = keys[i], b = keys[i+1];
+        var f = (t - a.t) / Math.max(0.001, (b.t - a.t));
+        f = f*f*(3-2*f);
+        var n = a.hands.length;
+        var out = [];
+        for(var j=0;j<n;j++){
+          var pa = a.hands[j] || a.hands[a.hands.length-1];
+          var pb = b.hands[j] || b.hands[b.hands.length-1];
+          out.push([
+            lerp(pa[0], pb[0], f),
+            lerp(pa[1], pb[1], f),
+            lerp(pa[2], pb[2], f),
+            lerp(pa[3], pb[3], f)
+          ]);
+        }
+        return {hands: out, cap: a.cap || ''};
+      }
+    }
+    return {hands: keys[keys.length-1].hands, cap: ''};
+  }
+};
+
+var idleHand = {active:false, x:0.78, y:0.6, t:0, dir:1};
+function startDemoHand(){
+  idleHand.active = true;
+  idleHand.t = performance.now();
+  state.cam = 'demo';
+  setCamUI('demo');
+}
+function stopDemoHand(){ idleHand.active = false; }
+function stopDemoHandIdle(){ idleHand.active = false; }
+
+function demoFrames(now){
+  var hands = [];
+  if(Demo.active){
+    var t = (now - Demo.t0)/1000;
+    var r = Demo.handsAt(t);
+    if(t > 13.4){ Demo.stop(); }
+    for(var i=0;i<r.hands.length;i++){
+      var p = r.hands[i];
+      hands.push(synthHand('demo'+i, i===0?'R':'L', {
+        x:p[0], y:p[1], openness:p[2], pinch:p[3],
+        size: 0.42 + (i===1?0.02:0), rot: 0.12 - i*0.24
+      }));
+    }
+    if(r.cap && r.cap !== lastCap){
+      lastCap = r.cap;
+      showHint(r.cap, 2200);
+    }
+    if(t > 13.4) lastCap = null;
+    return hands;
+  }
+  if(idleHand.active){
+    idleHand.t = now;
+    var tt = now/1000;
+    var x = 0.5 + Math.sin(tt*0.42)*0.2;
+    var y = 0.56 + Math.sin(tt*0.61+1.2)*0.09;
+    hands.push(synthHand('idle', 'DEMO', {
+      x: x, y: y,
+      openness: 0.86 + Math.sin(tt*1.7)*0.1,
+      pinch: 0,
+      size: 0.4,
+      rot: Math.sin(tt*0.5)*0.12
+    }));
+  }
+  return hands;
+}
+var lastCap = null;
+
+var hintTimer = null;
+function showHint(text, ms){
+  UI.hintText.textContent = text;
+  UI.hintbar.classList.add('show');
+  clearTimeout(hintTimer);
+  hintTimer = setTimeout(function(){ UI.hintbar.classList.remove('show'); }, ms || 2400);
+}
+
+/* =========================================================
+   13. 제스처 → 화면 반영
+   ========================================================= */
+var pinchRef = null;
+function applyGesture(g, now){
+  if(state.sleeping){
+    if(g.open && Gesture.openHold > 0.45) wakeUp();
+    return;
+  }
+  if(g.clap){ sleepNow(); return; }
+  if(g.swipe) nextCard(g.swipe > 0 ? -1 : 1);
+  if(g.fist){ setAudio(!state.audio); }
+
+  /* 핀치 / 두 손 */
+  if(g.pinching){
+    if(!pinchRef){
+      pinchRef = {px: state.card.sc, p0: g.pinch || 0, tx: state.card.tx, ty: state.card.ty, mid: g.mid};
+      flashGesture('PINCH');
+    } else {
+      var d = (pinchRef.p0 - (g.pinch || 0));      /* 손가락을 펼수록 커지고, 오므리면 작아짐 */
+      var f = Math.abs(d) < 0.08 ? 0 : (d > 0 ? d-0.08 : d+0.08);   /* 미세 떨림은 무시 */
+      state.card.sc = clamp(pinchRef.px * (1 + f*2.6), 0.6, 1.9);
+      state.card.tx = pinchRef.tx + (g.mid.x - pinchRef.mid.x)*state.W;
+      state.card.ty = pinchRef.ty + (g.mid.y - pinchRef.mid.y)*state.H;
+      state.card.rot = clamp((g.mid.x - 0.5)*14, -7, 7);
+      state.dirty = true;
+    }
+  } else if(g.twoHand && g.wide){
+    if(!pinchRef){
+      pinchRef = {wide: g.wide, px: state.card.sc};
+      flashGesture('SPREAD');
+    } else {
+      state.card.sc = clamp(pinchRef.px * (g.wide/Math.max(1,pinchRef.wide)), 0.6, 1.9);
+      state.dirty = true;
+    }
+  } else {
+    pinchRef = null;
+    if(g.count === 0 && state.card.sc < 0.99){
+      state.card.sc = lerp(state.card.sc, 1, 0.06);
+      state.dirty = true;
+    }
+  }
+
+  /* 라벨 */
+  var label = 'IDLE';
+  if(g.clap) label = 'CLAP';
+  else if(g.count >= 2) label = 'TWO HANDS';
+  else if(g.fist) label = 'FIST';
+  else if(g.pinching) label = 'PINCH';
+  else if(g.open && state.hands.length) label = 'OPEN';
+  else if(state.hands.length) label = 'HAND';
+  if(state.gestureLabel !== label){
+    state.gestureLabel = label;
+    UI.gest.textContent = label;
+  }
+}
+
+/* =========================================================
+   14. 입력 (터치 / 마우스 / 키보드)
+   ========================================================= */
+var ptr = {}, ptrCount = 0, dragStart = null, mode = null, pinchBase = null, lastTap = 0;
+
+function localXY(e){
+  var r = UI.stage.getBoundingClientRect();
+  return {x:e.clientX - r.left, y:e.clientY - r.top};
+}
+function twoDist(){
+  var ids = Object.keys(ptr);
+  if(ids.length < 2) return 1;
+  var a = ptr[ids[0]], b = ptr[ids[1]];
+  return Math.hypot(a.x-b.x, a.y-b.y) || 1;
+}
+function twoMid(){
+  var ids = Object.keys(ptr);
+  var a = ptr[ids[0]], b = ptr[ids[1]];
+  return {x:(a.x+b.x)/2, y:(a.y+b.y)/2};
+}
+
+function bindStage(){
+  var stage = UI.stage;
+
+  stage.addEventListener('pointerdown', function(e){
+    if(state.sleeping){ wakeUp(); return; }
+    state.home = false;
+    ptr[e.pointerId] = localXY(e);
+    ptrCount = Object.keys(ptr).length;
+    try{ stage.setPointerCapture(e.pointerId); }catch(err){}
+
+    if(ptrCount === 1){
+      var cardEl = e.target && e.target.closest ? e.target.closest('.card') : null;
+      dragStart = {x:ptr[e.pointerId].x, y:ptr[e.pointerId].y, t:performance.now(),
+        card:cardEl, tx:state.card.tx, ty:state.card.ty, moved:0};
+      mode = cardEl ? 'drag' : 'swipe';
+      if(cardEl) cardEl.classList.add('dragging');
+    } else if(ptrCount === 2){
+      mode = 'pinch';
+      pinchBase = {dist:twoDist(), mid:twoMid(), sc:state.card.sc, tx:state.card.tx, ty:state.card.ty};
+    }
+  });
+
+  stage.addEventListener('pointermove', function(e){
+    if(!(e.pointerId in ptr)) return;
+    var before = ptr[e.pointerId];
+    var p = localXY(e);
+    ptr[e.pointerId] = p;
+
+    if(dragStart){
+      dragStart.moved = Math.max(dragStart.moved, Math.hypot(p.x-dragStart.x, p.y-dragStart.y));
+    }
+
+    if(mode === 'pinch' && ptrCount >= 2 && pinchBase){
+      var d = twoDist();
+      var m = twoMid();
+      state.card.sc = clamp(pinchBase.sc * (d/pinchBase.dist), 0.6, 1.9);
+      state.card.tx = pinchBase.tx + (m.x - pinchBase.mid.x);
+      state.card.ty = pinchBase.ty + (m.y - pinchBase.mid.y);
+      state.dirty = true;
+      return;
+    }
+    if(mode === 'drag' && dragStart){
+      state.card.tx = dragStart.tx + (p.x - dragStart.x);
+      state.card.ty = dragStart.ty + (p.y - dragStart.y);
+      state.card.rot = clamp((p.x - dragStart.x)*0.03, -9, 9);
+      state.dirty = true;
+      return;
+    }
+  });
+
+  function endPointer(e){
+    var had = (e.pointerId in ptr);
+    var startInfo = dragStart;
+    var p = ptr[e.pointerId];
+    delete ptr[e.pointerId];
+    ptrCount = Object.keys(ptr).length;
+    if(!had) return;
+
+    if(mode === 'pinch'){
+      if(ptrCount < 2){ mode = ptrCount===1 ? 'drag' : null; pinchBase = null; }
+      dragStart = null;
+      return;
+    }
+
+    if(startInfo && p){
+      var dt = performance.now() - startInfo.t;
+      var dx = p.x - startInfo.x, dy = p.y - startInfo.y;
+
+      if(mode === 'drag' && startInfo.card){
+        startInfo.card.classList.remove('dragging');
+        var wasActive = startInfo.card.classList.contains('is-active');
+        if(startInfo.moved < 8 && dt < 320){
+          var nowT = performance.now();
+          if(wasActive && nowT - lastTap < 320){
+            state.card.tx = 0; state.card.ty = 0; state.card.sc = 1; state.card.rot = 0;
+            state.dirty = true;
+            flashGesture('RESET');
+          }
+          lastTap = nowT;
+          if(!wasActive){
+            var id = startInfo.card.getAttribute('data-id');
+            for(var i=0;i<state.cards.length;i++){
+              if(state.cards[i].def.id === id){ setIndex(i); break; }
+            }
+          }
+        }
+      } else if(mode === 'swipe'){
+        if(Math.abs(dx) > 54 && Math.abs(dx) > Math.abs(dy) && dt < 700){
+          nextCard(dx < 0 ? 1 : -1);
+        } else if(startInfo.moved < 10 && dt < 320){
+          if(performance.now() - lastTap < 320) toggleAudio();
+          lastTap = performance.now();
+        }
+      }
+    }
+    if(ptrCount === 0){ mode = null; dragStart = null; pinchBase = null; }
+  }
+  stage.addEventListener('pointerup', endPointer);
+  stage.addEventListener('pointercancel', endPointer);
+
+  stage.addEventListener('wheel', function(e){
+    if(state.sleeping) return;
+    e.preventDefault();
+    state.card.sc = clamp(state.card.sc * (1 - e.deltaY*0.0014), 0.6, 1.9);
+    state.dirty = true;
+  }, {passive:false});
+
+  window.addEventListener('keydown', function(e){
+    var k = e.key;
+    if(k === 'ArrowRight'){ nextCard(1); }
+    else if(k === 'ArrowLeft'){ nextCard(-1); }
+    else if(k === ' '){ e.preventDefault(); toggleAudio(); }
+    else if(k === 'c' || k === 'C'){ if(state.sleeping) wakeUp(); else sleepNow(); }
+    else if(k === 'x' || k === 'X'){ setXray(!state.xray); }
+    else if(k === 't' || k === 'T'){ setTracking(!state.tracking); }
+    else if(k === 'd' || k === 'D'){ Demo.active ? Demo.stop() : Demo.start(); }
+    else if(k === 'Escape'){ wakeUp(); UI.sheetWrap.classList.remove('on'); }
+  });
+}
+
+/* =========================================================
+   15. UI 바인딩
+   ========================================================= */
+function bindUI(){
+  document.querySelectorAll('[data-act]').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      var act = btn.getAttribute('data-act');
+      if(act === 'cam'){
+        if(state.cam === 'live'){ Vision.stop(); startDemoHand(); toast('카메라를 껐어요 · 데모 손으로 계속돼요', 2200); }
+        else { stopDemoHand(); Vision.start(); }
+      }
+      else if(act === 'tracking'){ setTracking(!state.tracking); }
+      else if(act === 'xray'){ setXray(!state.xray); }
+      else if(act === 'audio'){ toggleAudio(); }
+      else if(act === 'help'){ UI.sheetWrap.classList.add('on'); }
+    });
+  });
+
+  UI.btnPhoto.addEventListener('click', function(){ UI.file.click(); });
+  UI.file.addEventListener('change', function(){
+    var f = UI.file.files && UI.file.files[0];
+    if(!f) return;
+    toast('사진 처리 중…', 1200);
+    addPhotoFile(f, function(ok, id, n){
+      if(ok){
+        buildCards();
+        state.index = state.cards.length - 1;
+        state.card = {tx:0, ty:0, sc:1, rot:0};
+        applyLayout();
+        updateIndexLabel();
+        updateTicks();
+        flashGesture('PHOTO +');
+        toast('앨범 커버로 추가됐어! 가운데로 끌어와 봐', 2600);
+      } else {
+        toast('사진을 저장하지 못했어요 (용량 초과일 수 있어요)', 2600);
+      }
+    });
+    UI.file.value = '';
+  });
+
+  UI.sleep.addEventListener('pointerdown', function(e){ e.preventDefault(); wakeUp(); });
+
+  UI.btnClap.addEventListener('click', function(){
+    if(state.sleeping) wakeUp(); else sleepNow('button');
+  });
+  UI.btnDemo.addEventListener('click', function(){
+    if(Demo.active){ Demo.stop(); }
+    else {
+      if(state.sleeping) wakeUp();
+      if(state.cards.length) setIndex(0);
+      Demo.start();
+      showHint('가상 손 데모 시작', 1800);
+    }
+  });
+  $('sheetClose').addEventListener('click', function(){ UI.sheetWrap.classList.remove('on'); });
+  UI.sheetWrap.addEventListener('click', function(e){
+    if(e.target === UI.sheetWrap) UI.sheetWrap.classList.remove('on');
+  });
+}
+
+/* =========================================================
+   16. 루프
+   ========================================================= */
+var lastT = 0, fpsAcc = 0, fpsCnt = 0, fpsT = 0, t0 = 0, paramT = 0, paramI = 0;
+
+function frame(now){
+  requestAnimationFrame(frame);
+  if(!t0) t0 = now;
+  var dt = lastT ? Math.min(0.1, (now-lastT)/1000) : 0.016;
+  lastT = now;
+
+  /* fps */
+  fpsCnt++;
+  if(!fpsT) fpsT = now;
+  if(now - fpsT > 480){
+    var fps = Math.round(fpsCnt*1000/(now-fpsT));
+    UI.fps.textContent = fps + 'fps';
+    fpsCnt = 0; fpsT = now;
+  }
+
+  /* 손 입력 */
+  var hands = [];
+  if(state.cam === 'live') hands = Vision.read(now);
+  if(!hands.length && (Demo.active || (idleHand.active && state.cam !== 'live'))) hands = demoFrames(now);
+  state.hands = hands;
+
+  if(!state.sleeping){
+    var g = Gesture.update(hands, now, dt);
+    applyGesture(g, now);
+    if(state.home){
+      var c = state.card;
+      c.tx = lerp(c.tx, 0, 0.12); c.ty = lerp(c.ty, 0, 0.12);
+      c.sc = lerp(c.sc, 1, 0.12); c.rot = lerp(c.rot, 0, 0.12);
+      state.dirty = true;
+      if(Math.abs(c.sc-1) < 0.012 && Math.abs(c.tx) < 1.2 && Math.abs(c.ty) < 1.2){
+        c.sc = 1; c.tx = 0; c.ty = 0; c.rot = 0; state.home = false;
+      }
+    }
+    if(state.dirty) applyLayout();
+    drawHud(now);
+  } else {
+    var gs = Gesture.update(hands, now, dt);
+    if(gs.open && Gesture.openHold > 0.45) wakeUp();
+    pinchRef = null;
+  }
+
+  /* transport */
+  UI.tc.textContent = timecode(now - t0);
+
+  if(now - paramT > 260){
+    paramT = now;
+    paramI++;
+    var p1 = UI.p1, p2 = UI.p2, p3 = UI.p3;
+    if(p1) p1.textContent = 'geo1 · ' + (0.9 + Math.sin(now/900)*0.08).toFixed(3);
+    if(p2) p2.textContent = 'null_cnt · ' + state.cards.length;
+    if(p3) p3.textContent = 'math · ' + (0.38 + Math.sin(now/1300)*0.06).toFixed(3);
+  }
+}
+
+/* =========================================================
+   17. 시작
+   ========================================================= */
+function init(){
+  UI.stage = $('stage');
+  UI.cam = $('cam');
+  UI.cards = $('cards');
+  UI.hud = $('hud');
+  UI.ctx = UI.hud.getContext('2d');
+  UI.ticks = $('ticks');
+  UI.tc = $('tc');
+  UI.fps = $('fps');
+  UI.gest = $('gest');
+  UI.idx = $('idx');
+  UI.nodeName = $('nodeName');
+  UI.params = $('params');
+  UI.p1 = $('p1'); UI.p2 = $('p2'); UI.p3 = $('p3');
+  UI.transport = $('transport');
+  UI.sleep = $('sleep');
+  UI.slClock = $('slClock');
+  UI.slDate = $('slDate');
+  UI.sheetWrap = $('sheetWrap');
+  UI.toast = $('toast');
+  UI.file = $('file');
+  UI.btnPhoto = $('btnPhoto');
+  UI.btnClap = $('btnClap');
+  UI.btnDemo = $('btnDemo');
+  UI.hintbar = $('hintbar');
+  UI.hintText = $('hintText');
+
+  measure();
+  setXray(true);
+  buildCards();
+  bindStage();
+  bindUI();
+
+  window.addEventListener('resize', function(){ measure(); applyLayout(); });
+  window.addEventListener('orientationchange', function(){ setTimeout(function(){ measure(); applyLayout(); }, 260); });
+
+  startDemoHand();
+  setCamUI('demo');
+  Gesture.reset();
+
+  setTimeout(function(){
+    showHint('카메라는 상단 버튼 · 지금은 가상 손이 움직여요', 3600);
+  }, 900);
+  setTimeout(function(){
+    if(!Demo.active) showHint('카드를 끌거나 두 손가락으로 확대 · ▶ 데모로 전체 제스처 보기', 4200);
+  }, 6200);
+
+  requestAnimationFrame(frame);
+}
+
+/* 테스트용 노출 */
+window.__HV__ = {
+  timecode: timecode, poseHand: poseHand, Gesture: Gesture,
+  state: state, Demo: Demo, clamp: clamp,
+  applyLayout: applyLayout, setIndex: setIndex
+};
+
+if(document.getElementById('stage')) init();
+
+})();
+</script>
+</body>
+</html>
