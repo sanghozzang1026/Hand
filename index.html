@@ -278,25 +278,45 @@
   .sp-btn.play{background:#1db954;color:#041208}
   .sp-btn.open{background:rgba(255,255,255,.12);color:#fff}
 
-  /* --- JARVIS Hologram Control Hub --- */
-  .jarvis-wrap{position:fixed;inset:0;z-index:35;display:none;align-items:center;justify-content:center;padding:20px;
-    background:rgba(2,6,12,.72);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+  /* --- JARVIS Biometric Face-Scan Main HUD --- */
+  .jarvis-wrap{position:fixed;inset:0;z-index:35;display:none;flex-direction:column;align-items:center;justify-content:space-between;
+    padding:calc(env(safe-area-inset-top) + 48px) 18px calc(env(safe-area-inset-bottom) + 22px);
+    background:radial-gradient(circle at 50% 42%, rgba(0,229,255,.08), rgba(2,6,14,.58) 65%, rgba(2,4,10,.88) 100%);
+    pointer-events:auto}
   .jarvis-wrap.open{display:flex}
-  .jarvis-hub{width:100%;max-width:350px;border-radius:20px;padding:20px 18px;text-align:center;color:#e6fbff;
-    background:radial-gradient(circle at 50% 25%, rgba(0,229,255,.16), rgba(6,14,24,.95) 70%);
-    border:1px solid rgba(0,229,255,.45);box-shadow:0 0 40px rgba(0,229,255,.22)}
-  .j-ring{width:68px;height:68px;margin:0 auto 12px;border-radius:50%;border:2px solid #00e5ff;
-    box-shadow:0 0 22px rgba(0,229,255,.65), inset 0 0 16px rgba(0,229,255,.4);
-    display:flex;align-items:center;justify-content:center;font-family:var(--mono);font-size:11px;font-weight:700;letter-spacing:.14em;color:#00e5ff;
-    animation:jpulse 2s ease-in-out infinite}
-  @keyframes jpulse{0%,100%{transform:scale(1);opacity:.9}50%{transform:scale(1.06);opacity:1}}
-  .j-title{font-family:var(--mono);font-size:12px;letter-spacing:.2em;color:#00e5ff;margin-bottom:6px}
-  .j-status{font-size:13px;line-height:1.45;color:#d6f5ff;min-height:38px;margin-bottom:12px}
-  .j-modes{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-bottom:12px}
-  .j-btn{padding:10px 8px;border-radius:10px;border:1px solid rgba(0,229,255,.28);background:rgba(0,229,255,.08);
-    color:#e6fbff;font-size:12.5px;font-weight:600;cursor:pointer}
-  .j-btn:active{transform:scale(.96);background:rgba(0,229,255,.22)}
-  .j-close{width:100%;padding:9px;border-radius:10px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.07);color:#b7c9d4;font-size:12px;cursor:pointer}
+  .j-hud-top{width:100%;max-width:390px;display:flex;justify-content:space-between;align-items:flex-start;
+    font-family:var(--mono);font-size:10px;letter-spacing:.14em;color:#4fe3ff;text-shadow:0 0 8px rgba(0,229,255,.5)}
+  .j-hud-top b{display:block;color:#ffd166;font-size:11px;margin-top:2px}
+  .j-reticle-box{position:relative;width:230px;height:230px;display:flex;align-items:center;justify-content:center;cursor:pointer;user-select:none}
+  .j-ring-outer{position:absolute;inset:0;border-radius:50%;border:1.5px dashed rgba(0,229,255,.55);animation:jspin 16s linear infinite}
+  .j-ring-mid{position:absolute;inset:18px;border-radius:50%;border:2px solid rgba(255,209,102,.48);border-top-color:transparent;border-bottom-color:transparent;animation:jspinRev 9s linear infinite}
+  .j-scan-line{position:absolute;left:24px;right:24px;height:2px;background:linear-gradient(90deg,transparent,#00e5ff,transparent);
+    box-shadow:0 0 12px #00e5ff;animation:jscan 2.4s ease-in-out infinite}
+  @keyframes jspin{to{transform:rotate(360deg)}}
+  @keyframes jspinRev{to{transform:rotate(-360deg)}}
+  @keyframes jscan{0%,100%{top:24%;opacity:.4}50%{top:76%;opacity:1}}
+  .j-ring{width:118px;height:118px;border-radius:50%;border:2px solid #00e5ff;
+    background:radial-gradient(circle, rgba(0,229,255,.22), rgba(4,14,26,.72));
+    box-shadow:0 0 28px rgba(0,229,255,.55), inset 0 0 20px rgba(0,229,255,.35);
+    display:flex;flex-direction:column;align-items:center;justify-content:center;
+    font-family:var(--mono);color:#dffaff;text-align:center;z-index:2;transition:transform .15s, border-color .2s}
+  .j-ring.listening{border-color:#ffd166;box-shadow:0 0 34px rgba(255,209,102,.75), inset 0 0 22px rgba(255,209,102,.4)}
+  .j-ring strong{font-size:13px;letter-spacing:.18em;color:#00e5ff}
+  .j-ring.listening strong{color:#ffd166}
+  .j-ring span{font-size:9.5px;letter-spacing:.08em;color:#a7ecff;margin-top:4px}
+  .jarvis-hub{width:100%;max-width:390px;border-radius:18px;padding:14px 14px 12px;text-align:center;color:#e6fbff;
+    background:rgba(5,12,22,.82);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+    border:1px solid rgba(0,229,255,.38);box-shadow:0 0 30px rgba(0,229,255,.15)}
+  .j-title{font-family:var(--mono);font-size:10.5px;letter-spacing:.2em;color:#00e5ff;margin-bottom:4px}
+  .j-status{font-size:12.5px;line-height:1.45;color:#e4f9ff;min-height:34px;margin-bottom:6px}
+  .j-transcript{font-family:var(--mono);font-size:11px;color:#ffd166;background:rgba(255,209,102,.08);
+    border:1px solid rgba(255,209,102,.25);border-radius:8px;padding:5px 8px;margin-bottom:10px;min-height:24px}
+  .j-modes{display:grid;grid-template-columns:repeat(2,1fr);gap:7px;margin-bottom:8px}
+  .j-btn{padding:9px 8px;border-radius:10px;border:1px solid rgba(0,229,255,.3);background:rgba(0,229,255,.09);
+    color:#e6fbff;font-size:12px;font-weight:600;cursor:pointer}
+  .j-btn:active{transform:scale(.96);background:rgba(0,229,255,.24)}
+  .j-btn.mic{grid-column:1 / -1;background:linear-gradient(90deg,rgba(0,229,255,.22),rgba(255,209,102,.18));border-color:rgba(255,209,102,.55);color:#fff6d6}
+  .j-close{width:100%;padding:7px;border-radius:9px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.06);color:#9fb6c4;font-size:11.5px;cursor:pointer}
 
   /* ---------------- wide ---------------- */
   @media (min-width:720px){
@@ -365,20 +385,34 @@
     <div class="sl-note">iOS 보안 정책상 실제 전원은 꺼지지 않아요 — 앱 안 슬립 연출이에요.</div>
   </section>
 
-  <div class="jarvis-wrap" id="jarvisWrap">
-    <div class="jarvis-hub" role="dialog" aria-label="J.A.R.V.I.S.">
-      <div class="j-ring">JARVIS</div>
-      <div class="j-title">J.A.R.V.I.S. CONTROL HUB</div>
-      <div class="j-status" id="jarvisStatus">명령을 말씀해 주세요. ("앨범", "캘린더", "시계", "스포티파이", "카메라 켜", "음악 틀어줘")</div>
-      <div class="j-modes">
-        <button class="j-btn" data-jmode="blond">💿 앨범 커버</button>
-        <button class="j-btn" data-jmode="calendar">📅 캘린더</button>
-        <button class="j-btn" data-jmode="clock">⏱️ 라이브 시계</button>
-        <button class="j-btn" data-jmode="spotify">🎧 스포티파이</button>
-        <button class="j-btn" data-jact="cam">📷 카메라 전환</button>
-        <button class="j-btn" data-jact="audio">🎵 배경음악 ON/OFF</button>
+  <div class="jarvis-wrap open" id="jarvisWrap">
+    <div class="j-hud-top">
+      <div>FACE SCAN · BIOMETRIC<b id="jScanBadge">SCANNING TARGET...</b></div>
+      <div style="text-align:right">MARK VII · HUD<b id="jSysBadge">ONLINE</b></div>
+    </div>
+    <div class="j-reticle-box" id="jReticleTap" title="터치해서 자비스에게 말하기">
+      <div class="j-ring-outer"></div>
+      <div class="j-ring-mid"></div>
+      <div class="j-scan-line"></div>
+      <div class="j-ring" id="jReactor">
+        <strong>JARVIS</strong>
+        <span id="jReactorSub">터치해서 말하기</span>
       </div>
-      <button class="j-close" id="jarvisClose">허브 닫기</button>
+    </div>
+    <div class="jarvis-hub" role="dialog" aria-label="J.A.R.V.I.S.">
+      <div class="j-title">J.A.R.V.I.S. BIOMETRIC CORE</div>
+      <div class="j-status" id="jarvisStatus">화면을 터치하면 자비스가 부팅 인사를 시작합니다.</div>
+      <div class="j-transcript" id="jTranscript">🎤 대기 중 · 가운데 원(JARVIS)을 눌러 말씀하세요</div>
+      <div class="j-modes">
+        <button class="j-btn mic" id="jMicBtn">🎙️ 자비스에게 말하기 (음성 명령)</button>
+        <button class="j-btn" data-jmode="blond">💿 부기능: 앨범 커버</button>
+        <button class="j-btn" data-jmode="calendar">📅 부기능: 캘린더</button>
+        <button class="j-btn" data-jmode="clock">⏱️ 부기능: 시계</button>
+        <button class="j-btn" data-jmode="spotify">🎧 부기능: 스포티파이</button>
+        <button class="j-btn" data-jact="cam">📷 얼굴 스캔 카메라</button>
+        <button class="j-btn" data-jact="audio">🎵 배경 사운드</button>
+      </div>
+      <button class="j-close" id="jarvisClose">HUD 접기 (부기능 바로 조작)</button>
     </div>
   </div>
 
@@ -2229,7 +2263,26 @@ window.__toggleSpPlay = function(){
 var Jarvis = {
   rec: null,
   listening: false,
-  open: false,
+  open: true,
+  booted: false,
+  playBootTone: function(){
+    try{
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if(!AC) return;
+      var ctx = new AC();
+      var o1 = ctx.createOscillator(), o2 = ctx.createOscillator(), g = ctx.createGain();
+      o1.type = 'sine'; o1.frequency.setValueAtTime(68, ctx.currentTime);
+      o1.frequency.exponentialRampToValueAtTime(110, ctx.currentTime + 0.7);
+      o2.type = 'triangle'; o2.frequency.setValueAtTime(220, ctx.currentTime + 0.15);
+      o2.frequency.exponentialRampToValueAtTime(440, ctx.currentTime + 0.65);
+      g.gain.setValueAtTime(0.001, ctx.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.18, ctx.currentTime + 0.15);
+      g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 1.0);
+      o1.connect(g); o2.connect(g); g.connect(ctx.destination);
+      o1.start(); o2.start(ctx.currentTime + 0.15);
+      o1.stop(ctx.currentTime + 1.05); o2.stop(ctx.currentTime + 1.05);
+    }catch(e){}
+  },
   speak: function(text){
     var st = document.getElementById('jarvisStatus');
     if(st) st.textContent = text;
@@ -2238,15 +2291,38 @@ var Jarvis = {
         window.speechSynthesis.cancel();
         var u = new SpeechSynthesisUtterance(text);
         u.lang = 'ko-KR';
-        u.rate = 1.04;
+        /* 아이언맨 자비스처럼 낮고 침착하며 웅장한 톤 */
+        u.pitch = 0.58;
+        u.rate = 0.88;
+        u.volume = 1.0;
+        var vs = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
+        for(var i=0;i<vs.length;i++){
+          if(vs[i].lang && vs[i].lang.indexOf('ko') !== -1 && /male|minsu|hyun/i.test(vs[i].name)){
+            u.voice = vs[i]; break;
+          }
+        }
         window.speechSynthesis.speak(u);
       }catch(e){}
     }
+  },
+  bootGreet: function(){
+    if(this.booted) return;
+    this.booted = true;
+    this.playBootTone();
+    var badge = document.getElementById('jScanBadge');
+    if(badge) badge.textContent = 'SCANNING FACE...';
+    var self = this;
+    setTimeout(function(){
+      if(badge) badge.textContent = 'TARGET VERIFIED · SANGHO';
+    }, 1800);
+    this.speak('자비스 시스템 가동. 안면 스캔을 시작합니다. 상호 님, 인증되었습니다. 원하시는 부기능을 말씀해 주세요.');
   },
   showHub: function(sayText){
     this.open = true;
     var w = document.getElementById('jarvisWrap');
     if(w) w.classList.add('open');
+    var chip = document.querySelector('[data-act="jarvis"]');
+    if(chip) chip.classList.add('on');
     if(sayText) this.speak(sayText);
   },
   hideHub: function(){
@@ -2262,73 +2338,104 @@ var Jarvis = {
   },
   handleCommand: function(raw){
     var txt = (raw || '').trim();
+    var tr = document.getElementById('jTranscript');
+    if(tr) tr.textContent = '💬 "' + txt + '"';
     if(!txt) return;
-    if(txt.indexOf('자비스') !== -1){
-      this.showHub('네, 부르셨나요? 무엇을 열어드릴까요?');
+    if(txt.indexOf('자비스') !== -1 && txt.length <= 6){
+      this.showHub('네, 말씀하십시오.');
+      return;
     }
     if(txt.indexOf('캘린더') !== -1 || txt.indexOf('달력') !== -1){
-      this.jumpTo('calendar');
-      this.speak('캘린더를 열었습니다.');
+      this.jumpTo('calendar'); this.hideHub();
+      this.speak('캘린더 모드를 실행합니다.');
     } else if(txt.indexOf('시계') !== -1 || txt.indexOf('시간') !== -1){
-      this.jumpTo('clock');
-      this.speak('실시간 시계를 표시합니다.');
+      this.jumpTo('clock'); this.hideHub();
+      this.speak('실시간 시계 HUD를 엽니다.');
     } else if(txt.indexOf('스포티파이') !== -1 || txt.indexOf('노래') !== -1 || txt.indexOf('음악') !== -1){
-      this.jumpTo('spotify');
+      this.jumpTo('spotify'); this.hideHub();
       setAudio(true);
-      this.speak('스포티파이 플레이어를 열고 음악을 재생합니다.');
+      this.speak('스포티파이 플레이어를 가동합니다.');
     } else if(txt.indexOf('앨범') !== -1 || txt.indexOf('커버') !== -1){
-      this.jumpTo('blond');
-      this.speak('앨범 커버 모드로 전환했습니다.');
+      this.jumpTo('blond'); this.hideHub();
+      this.speak('부기능, 앨범 커버 모드로 전환합니다.');
     } else if(txt.indexOf('다음') !== -1){
       nextCard(1);
-      this.speak('다음 카드로 넘겼습니다.');
+      this.speak('다음 항목으로 넘겼습니다.');
     } else if(txt.indexOf('이전') !== -1){
       nextCard(-1);
-      this.speak('이전 카드로 돌렸습니다.');
-    } else if(txt.indexOf('카메라') !== -1 && (txt.indexOf('켜') !== -1 || txt.indexOf('실행') !== -1)){
-      stopDemoHand(); Vision.start();
-      this.speak('카메라를 켭니다.');
-    } else if(txt.indexOf('닫아') !== -1 || txt.indexOf('종료') !== -1){
+      this.speak('이전 항목으로 돌렸습니다.');
+    } else if(txt.indexOf('카메라') !== -1){
+      if(state.cam !== 'live'){ stopDemoHand(); Vision.start(); }
+      this.speak('안면 및 핸드 트래킹 카메라를 가동합니다.');
+    } else if(txt.indexOf('메인') !== -1 || txt.indexOf('홈') !== -1){
+      this.showHub('자비스 메인 제어실입니다.');
+    } else if(txt.indexOf('닫아') !== -1 || txt.indexOf('접어') !== -1){
       this.hideHub();
     } else if(txt.indexOf('슬립') !== -1 || txt.indexOf('꺼') !== -1){
-      this.hideHub();
-      sleepNow();
+      this.hideHub(); sleepNow();
+    } else {
+      this.speak('명령을 다시 말씀해 주세요. 앨범, 캘린더, 시계, 스포티파이 중 선택할 수 있습니다.');
     }
   },
-  toggleVoice: function(){
-    var chip = document.querySelector('[data-act="jarvis"]');
-    if(this.listening){
-      this.listening = false;
-      if(chip) chip.classList.remove('on');
-      if(this.rec){ try{ this.rec.stop(); }catch(e){} }
-      this.showHub('자비스 허브가 열렸습니다. 아래 버튼으로 바로 제어해 보세요!');
-      return;
-    }
+  listenOnce: function(){
+    this.bootGreet();
     var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    var tr = document.getElementById('jTranscript');
+    var ring = document.getElementById('jReactor');
+    var sub = document.getElementById('jReactorSub');
     if(!SR){
-      this.showHub('이 브라우저는 음성 인식을 지원하지 않아 터치 허브로 열었습니다.');
+      if(tr) tr.textContent = '⚠️ 이 브라우저는 음성 인식을 지원하지 않아 버튼으로 제어해 주세요';
       return;
     }
+    if(this.listening && this.rec){
+      try{ this.rec.stop(); }catch(e){}
+      return;
+    }
+    if('speechSynthesis' in window) try{ window.speechSynthesis.cancel(); }catch(e){}
     var self = this;
     var r = new SR();
     r.lang = 'ko-KR';
-    r.continuous = true;
-    r.interimResults = false;
+    /* iOS Safari 안정성: continuous=false + interimResults=true */
+    r.continuous = false;
+    r.interimResults = true;
+    r.maxAlternatives = 1;
+    r.onstart = function(){
+      self.listening = true;
+      if(ring) ring.classList.add('listening');
+      if(sub) sub.textContent = '듣는 중...';
+      if(tr) tr.textContent = '🎤 지금 말씀하세요! (예: "앨범 열어", "캘린더", "스포티파이")';
+    };
     r.onresult = function(ev){
-      var last = ev.results[ev.results.length - 1];
-      if(last && last[0]) self.handleCommand(last[0].transcript);
+      var res = ev.results[ev.results.length - 1];
+      var text = res && res[0] ? res[0].transcript : '';
+      if(tr && text) tr.textContent = '🎤 ' + text;
+      if(res && res.isFinal && text){
+        self.handleCommand(text);
+      }
+    };
+    r.onerror = function(ev){
+      self.listening = false;
+      if(ring) ring.classList.remove('listening');
+      if(sub) sub.textContent = '터치해서 말하기';
+      if(tr) tr.textContent = '⚠️ 마이크 오류 (' + (ev.error || '권한 필요') + ') · 다시 눌러주세요';
     };
     r.onend = function(){
-      if(self.listening){ try{ r.start(); }catch(e){} }
+      self.listening = false;
+      if(ring) ring.classList.remove('listening');
+      if(sub) sub.textContent = '터치해서 말하기';
     };
     try{
-      r.start();
       this.rec = r;
-      this.listening = true;
-      if(chip) chip.classList.add('on');
-      this.showHub('자비스 음성 대기 중! "자비스, 캘린더 열어"처럼 말씀해 보세요.');
+      r.start();
     }catch(e){
-      this.showHub('마이크 권한을 확인해 주세요.');
+      if(tr) tr.textContent = '⚠️ 마이크 시작 실패 · 사파리 마이크 권한을 확인해 주세요';
+    }
+  },
+  toggleVoice: function(){
+    if(!this.open){
+      this.showHub('자비스 호출 확인. 명령을 말씀해 주세요.');
+    } else {
+      this.listenOnce();
     }
   }
 };
@@ -2336,20 +2443,26 @@ var Jarvis = {
 document.addEventListener('DOMContentLoaded', function(){
   var jc = document.getElementById('jarvisClose');
   if(jc) jc.addEventListener('click', function(){ Jarvis.hideHub(); });
+  var ret = document.getElementById('jReticleTap');
+  if(ret) ret.addEventListener('click', function(){ Jarvis.listenOnce(); });
+  var mic = document.getElementById('jMicBtn');
+  if(mic) mic.addEventListener('click', function(){ Jarvis.listenOnce(); });
+  document.getElementById('jarvisWrap').addEventListener('click', function(){ Jarvis.bootGreet(); }, {once:true});
   document.querySelectorAll('[data-jmode]').forEach(function(b){
     b.addEventListener('click', function(){
+      Jarvis.bootGreet();
       Jarvis.jumpTo(b.getAttribute('data-jmode'));
       Jarvis.hideHub();
     });
   });
   document.querySelectorAll('[data-jact]').forEach(function(b){
     b.addEventListener('click', function(){
+      Jarvis.bootGreet();
       var a = b.getAttribute('data-jact');
       if(a === 'cam'){
         if(state.cam === 'live'){ Vision.stop(); startDemoHand(); }
         else { stopDemoHand(); Vision.start(); }
       } else if(a === 'audio'){ setAudio(!state.audio); }
-      Jarvis.hideHub();
     });
   });
 });
