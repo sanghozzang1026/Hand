@@ -12,7 +12,10 @@
     armed: false,
     linked: false,
     lastControl: 0,
-    lastHint: ''
+    lastHint: '',
+    blackout: false,
+    ghostOn: false,
+    ghostTimer: 0
   };
 
   let root = null;
@@ -30,6 +33,7 @@
     document.body.classList.add('tv-body');
     wire();
     EO.Yt.init({ host: '#ytHost', badge: '#ytUnlock' });
+    EO.Wake.auto();
     startBus();
     renderArea();
     renderTimer();
@@ -44,7 +48,9 @@
       '<header class="tv-top">' +
         '<span class="tv-brand"><b>ESCAPE</b> OPS</span>' +
         '<span class="tv-room" id="tvRoom">' + st.room + '</span>' +
-        '<button class="tv-spk" id="tvSpk">🎧 스피커</button>' +
+        EO.speakerPanelHTML({ key: 'tv', armId: 'tvArm', testId: 'tvSpk',
+          armLabel: '🔊 스피커 연결 시작', testLabel: '🔔 스피커 테스트', cls: 'tv-spk-panel' }) +
+        '<button class="tv-blk" id="tvBlackout">🌑 암전 대기</button>' +
         '<span class="tv-link" id="tvLink"><i class="dot"></i>관제실 연결 중</span>' +
       '</header>' +
 
@@ -66,29 +72,78 @@
         '<div class="tv-legend">힌트가 도착하면 화면에 나타납니다</div>' +
       '</footer>' +
 
-      '<button class="tv-arm" id="tvArm">🔊 사운드 켜기</button>' +
       '<div class="yt-host tv-yt" id="ytHost" hidden></div>' +
       '<button class="yt-unlock" id="ytUnlock" hidden>▶ 유튜브 소리 켜기</button>' +
+      '<div class="tv-ghost" id="tvGhost" hidden>' +
+        '<svg id="tvGhostEyes" viewBox="0 0 200 60" aria-hidden="true">' +
+          '<ellipse cx="52" cy="30" rx="26" ry="15" />' +
+          '<ellipse cx="148" cy="30" rx="26" ry="15" />' +
+          '<circle cx="52" cy="30" r="5.5" fill="#000" />' +
+          '<circle cx="148" cy="30" r="5.5" fill="#000" />' +
+        '</svg>' +
+        '<div class="tv-ghost-text" id="tvGhostText"></div>' +
+      '</div>' +
       '<div class="fx-layer" id="fxLayer"></div>' +
     '</div>';
   }
 
   function wire() {
-    EO.$('#tvArm').addEventListener('click', async () => {
-      await EO.Sound.arm();
-      EO.Sound.setVolume(0.9);
-      st.armed = true;
-      EO.$('#tvArm').classList.add('off');
-      EO.Sound.play('chime');
-      EO.Yt.load();
+    EO.bindSpeakerPanel('#tvRoot [data-spk="tv"]', {
+      testText: 'TV 스피커 연결 확인', volume: 0.9,
+      onArm: () => { st.armed = true; EO.Yt.load(); }
     });
-    EO.$('#tvSpk').addEventListener('click', () => EO.Sound.testSpeaker('TV 스피커 연결 확인'));
+    EO.$('#tvBlackout').addEventListener('click', (e) => { e.stopPropagation(); setBlackout(!st.blackout); });
+    EO.$('#tvRoot').addEventListener('click', () => { if (st.blackout || st.ghostOn) setBlackout(false); });
     document.addEventListener('keydown', (e) => {
       if (e.key === 'f' || e.key === 'F') {
         if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
         else document.exitFullscreen().catch(() => {});
+      } else if (e.key === 'b' || e.key === 'B') {
+        setBlackout(!st.blackout);
       }
     });
+  }
+
+  function setBlackout(on) {
+    st.blackout = !!on;
+    const r = EO.$('#tvRoot');
+    if (r) r.classList.toggle('is-black', st.blackout);
+    if (st.blackout) {
+      if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+        document.documentElement.requestFullscreen().catch(() => {});
+      }
+      hideGhost();
+    }
+    global.__EO_TV_BLACKOUT = !!st.blackout;
+  }
+
+  function showGhost(text, showEyes, opacity, durationMs) {
+    const box = EO.$('#tvGhost');
+    if (!box) return;
+    const eyes = EO.$('#tvGhostEyes');
+    const t = EO.$('#tvGhostText');
+    if (t) { t.textContent = text || ''; t.hidden = !text; }
+    if (eyes) eyes.style.display = showEyes === false ? 'none' : 'block';
+    if (!text && showEyes === false) return;
+    box.hidden = false;
+    st.ghostOn = true;
+    const op = Math.max(0.08, Math.min(0.6, Number(opacity) || 0.18));
+    box.style.opacity = '0';
+    // 강제 리플로우 후 지정 투명도로 스르르
+    void box.offsetWidth;
+    box.style.opacity = String(op);
+    global.__EO_TV_GHOST = { text: text || '', opacity: op, at: Date.now(), eyes: showEyes !== false };
+    clearTimeout(st.ghostTimer);
+    st.ghostTimer = setTimeout(() => {
+      box.style.opacity = '0';
+      setTimeout(() => hideGhost(), 1250);
+    }, Math.max(500, Number(durationMs) || 2500));
+  }
+
+  function hideGhost() {
+    const box = EO.$('#tvGhost');
+    if (box) { box.style.opacity = '0'; box.hidden = true; }
+    st.ghostOn = false;
   }
 
   function startBus() {
@@ -143,6 +198,17 @@
     } else if (msg.k === 'yt_stop') {
       if (!(msg.target === 'all' || msg.target === 'tv')) return;
       EO.Yt.stop();
+    } else if (msg.k === 'page_all') {
+      // 🚨 단체 호출 — 대상과 무관하게 모든 기기가 울린다
+      EO.Alarm.fire(msg.from || '전체');
+    } else if (msg.k === 'panic') {
+      // 🛑 비상 정지 — 화면 연출·사운드·유튜브 즉시 종료
+      hideGhost();
+      EO.Panic.fire(msg.from || '전체');
+    } else if (msg.k === 'tv_ghost') {
+      showGhost(msg.text, msg.showEyes, msg.opacity, msg.durationMs);
+    } else if (msg.k === 'tension') {
+      EO.Tension.set(msg.level);
     }
   }
 
@@ -166,6 +232,8 @@
     const layer = EO.$('#fxLayer');
     if (msg.kind === 'sound') { if (st.armed) EO.Sound.play(msg.sound); }
     else if (msg.kind === 'flash') EO.Visual.flash(layer);
+    else if (msg.kind === 'strobe') EO.Visual.strobe(layer, msg.pattern, null);
+    else if (msg.kind === 'glitch') EO.Visual.glitch(layer);
     else if (msg.kind === 'blackout') EO.Visual.blackout(layer, msg.dur || 4500);
     else if (msg.kind === 'alert') { EO.Visual.alert(layer, '긴급 경고'); if (st.armed) EO.Sound.play('siren'); }
     else if (msg.kind === 'stop') { EO.Sound.stop(); EO.Visual.clearAll(layer); }

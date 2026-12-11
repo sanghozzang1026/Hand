@@ -172,9 +172,59 @@
 
   /* ================= 재생 엔진 ================= */
 
+  /* ================= Web Audio 공용 컨텍스트 ================= */
+
+  let sharedCtx = null;
+
+  function audioCtx() {
+    if (sharedCtx) return sharedCtx;
+    const AC = global.AudioContext || global.webkitAudioContext;
+    if (!AC) return null;
+    try { sharedCtx = new AC(); } catch (e) { return null; }
+    return sharedCtx;
+  }
+
+  function resumeCtx(ctx) {
+    if (!ctx) return;
+    if (ctx.state === 'suspended') { try { ctx.resume(); } catch (e) { /* 무시 */ } }
+  }
+
+  // "audio/mp4;codecs=opus" → "audio/mp4"
+  // iOS Safari는 codecs 파라미터가 붙은 data: URL / src를 재생하지 못하는 경우가 있다
+  function pureMime(mime) {
+    const m = String(mime || '').split(';')[0].trim().toLowerCase();
+    return /^audio\/[a-z0-9.+-]+$/.test(m) ? m : 'audio/webm';
+  }
+
+  // base64 → Uint8Array → Blob → ObjectURL (iOS Safari 호환)
+  function base64ToBlobUrl(b64, mime) {
+    try {
+      const bin = atob(String(b64 || ''));
+      const n = bin.length;
+      if (!n) return '';
+      const bytes = new Uint8Array(n);
+      for (let i = 0; i < n; i++) bytes[i] = bin.charCodeAt(i);
+      return URL.createObjectURL(new Blob([bytes], { type: mime }));
+    } catch (e) {
+      return '';
+    }
+  }
+
+  // data: URL → codecs 없는 순수 MIME + base64 본문
+  function cleanDataUrl(data, type) {
+    const s = String(data || '');
+    if (s.indexOf('data:') !== 0) return 'data:' + type + ';base64,' + s;
+    const comma = s.indexOf(',');
+    if (comma < 0) return s;
+    return 'data:' + type + ';base64,' + s.slice(comma + 1);
+  }
+
   const Sound = {
     armed: false,
     blocked: false,
+    radioArmed: false,   // 무전용 <audio>가 사용자 제스처 안에서 열렸는지
+    radioEl: null,
+    radioUrl: '',        // 직전 ObjectURL (정리용)
     volume: 0.85,
     urls: {},
     pool: [],
@@ -195,14 +245,13 @@
     // 반드시 사용자 제스처(탭) 안에서 호출
     async arm() {
       this.build();
-      if (this.armed) return true;
-      const mk = (src, loop) => {
+      if (this.armed) return true;      const mk = (src, loop, vol) => {
         const a = new Audio();
         a.preload = 'auto';
         a.setAttribute('playsinline', '');
         a.loop = !!loop;
         a.src = src;
-        a.volume = this.volume;
+        a.volume = vol === undefined ? this.volume : vol;
         const p = a.play();
         if (p && p.catch) p.catch(() => { this.blocked = true; });
         return a;
@@ -212,8 +261,24 @@
         this.loopEl = mk(this.urls.heart, true);
         this.loopEl.pause();
         this.loopEl.currentTime = 0;
-        // 무전 오디오용 요소도 제스처 안에서 미리 만들어 둔다 (iOS 잠금 해제)
-        this.radioEl = mk(this.silent, false);
+        // 무전 오디오 요소도 반드시 제스처 안에서 미리 열어 둔다.
+        // (효과음 pool만 열면 비동기 수신 시 radioEl.play()가 iOS에서 차단된다)
+        // 무음 WAV를 volume 0으로 재생 → 잠금 해제, 이어 chime을 무음으로 한 번 더 재생
+        this.radioEl = mk(this.silent, false, 0);
+        this.radioEl.loop = false;
+        this.radioEl.volume = 0;
+        if (this.outputId) this.setOutput(this.outputId);
+        try {
+          this.radioEl.src = this.urls.chime;
+          const rp = this.radioEl.play();
+          if (rp && rp.catch) rp.catch(() => { this.blocked = true; });
+        } catch (e) { /* 무시 */ }
+        this.radioArmed = true;
+        global.__EO_RADIO_ARMED = true;
+        // Web Audio 컨텍스트도 함께 깨운다 (텐션·발소리·소음 감지 공용)
+        const wctx = audioCtx();
+        resumeCtx(wctx);
+        Tension.init();
         // TTS 잠금 해제
         if ('speechSynthesis' in window) {
           const u = new SpeechSynthesisUtterance(' ');
@@ -222,10 +287,18 @@
           speechSynthesis.speak(u);
           speechSynthesis.cancel();
         }
-        // 무음 재생 후 정지
+        // 무음 재생 후 정지 (요소는 열린 상태로 유지)
         setTimeout(() => {
           this.pool.forEach((a) => { try { a.pause(); a.currentTime = 0; } catch (e) { /* 무시 */ } });
-        }, 120);
+          try {
+            if (this.radioEl) {
+              this.radioEl.pause();
+              this.radioEl.currentTime = 0;
+              this.radioEl.src = this.silent;
+              this.radioEl.volume = this.volume;
+            }
+          } catch (e) { /* 무시 */ }
+        }, 130);
         this.armed = true;
         return true;
       } catch (e) {
@@ -238,6 +311,46 @@
       this.volume = Math.max(0, Math.min(1, v));
       this.pool.forEach((a) => { a.volume = this.volume; });
       if (this.loopEl) this.loopEl.volume = this.volume * 0.75;
+      if (this.radioEl) this.radioEl.volume = this.volume;
+    },
+
+    /* ---------- 출력 스피커 선택 (setSinkId · 안드로이드 크롬 / PC) ---------- */
+
+    sinkSupported() {
+      try { return typeof HTMLMediaElement !== 'undefined' && 'setSinkId' in HTMLMediaElement.prototype; }
+      catch (e) { return false; }
+    },
+
+    elements() {
+      const list = this.pool.slice();
+      if (this.loopEl) list.push(this.loopEl);
+      if (this.radioEl) list.push(this.radioEl);
+      return list;
+    },
+
+    async listOutputs() {
+      if (!this.sinkSupported()) return [];
+      try {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return [];
+        const devs = await navigator.mediaDevices.enumerateDevices();
+        return devs.filter((d) => d.kind === 'audiooutput')
+          .map((d, i) => ({ id: d.deviceId, label: d.label || ('스피커 ' + (i + 1)) }));
+      } catch (e) { return []; }
+    },
+
+    async setOutput(deviceId) {
+      this.outputId = deviceId || '';
+      if (!this.sinkSupported()) return 0;
+      let ok = 0;
+      const list = this.elements();
+      for (let i = 0; i < list.length; i++) {
+        const el = list[i];
+        if (el && typeof el.setSinkId === 'function') {
+          try { await el.setSinkId(this.outputId); ok++; } catch (e) { /* 무시 */ }
+        }
+      }
+      global.__EO_SINK = { id: this.outputId, els: ok };
+      return ok;
     },
 
     // iOS가 잠금을 다시 걸었을 때를 대비해, 탭할 때마다 유휴 요소를 조용히 깨운다
@@ -300,6 +413,8 @@
     stop() {
       this.pool.forEach((a) => { try { a.pause(); a.currentTime = 0; } catch (e) { /* 무시 */ } });
       if (this.loopEl) { try { this.loopEl.pause(); this.loopEl.currentTime = 0; } catch (e) { /* 무시 */ } }
+      if (this.radioEl) { try { this.radioEl.pause(); } catch (e) { /* 무시 */ } }
+      try { Tension.set(0); } catch (e) { /* 무시 */ }
       if ('speechSynthesis' in window) { try { speechSynthesis.cancel(); } catch (e) { /* 무시 */ } }
       global.__EO_LAST_SOUND = 'stop';
     },
@@ -349,26 +464,336 @@
 
     label(name) { return LABELS[name] || name; },
 
-    // 스태프 무전 음성 재생 (data URL)
+    // 👣 묵직한 발소리 3걸음 (Web Audio)
+    footstep(volume) {
+      const ctx = audioCtx();
+      if (!ctx) return false;
+      resumeCtx(ctx);
+      const v = volume === undefined ? 0.8 : Math.max(0, Math.min(1, Number(volume) || 0));
+      [0, 0.55, 1.1].forEach((start, i) => {
+        const at = ctx.currentTime + start;
+        try {
+          const o = ctx.createOscillator();
+          const g = ctx.createGain();
+          o.type = 'triangle';
+          o.frequency.setValueAtTime(110, at);
+          o.frequency.exponentialRampToValueAtTime(38, at + 0.18);
+          g.gain.setValueAtTime(0.0001, at);
+          g.gain.exponentialRampToValueAtTime(Math.max(0.0002, v * (0.9 - i * 0.12)), at + 0.03);
+          g.gain.exponentialRampToValueAtTime(0.0001, at + 0.3);
+          o.connect(g);
+          g.connect(ctx.destination);
+          o.start(at);
+          o.stop(at + 0.34);
+        } catch (e) { /* 무시 */ }
+      });
+      global.__EO_LAST_FOOTSTEP = { at: Date.now(), volume: v };
+      return true;
+    },
+
+    // 스태프 무전 음성 재생 (base64 / data URL / blob)
+    // iOS Safari 호환: codecs= 제거 + base64 → Blob ObjectURL
     playRadio(src, mime) {
       if (!src) return false;
-      const url = src.indexOf('data:') === 0 ? src : 'data:' + (mime || 'audio/webm') + ';base64,' + src;
-      global.__EO_LAST_RADIO_PLAY = { mime: mime || 'audio/webm', len: String(src).length };
+      this.build();
+      const raw = String(src);
+      let type = pureMime(mime);
+      let url = '';
+      if (raw.indexOf('data:') === 0) {
+        const comma = raw.indexOf(',');
+        const head = comma > 5 ? raw.slice(5, comma) : '';
+        const isB64 = /;base64/i.test(head);
+        const hm = /^[a-z]+\/[a-z0-9.+-]+/i.exec(head);
+        if (hm) type = pureMime(hm[0]);
+        const body = comma >= 0 ? raw.slice(comma + 1) : '';
+        if (isB64 && body) url = base64ToBlobUrl(body, type);
+        else url = raw;
+      } else if (/^(blob:|https?:)/i.test(raw)) {
+        url = raw;
+      } else {
+        url = base64ToBlobUrl(raw, type);
+      }
+      if (!url) url = cleanDataUrl(raw, type);
+      global.__EO_LAST_RADIO_PLAY = { mime: type, len: raw.length, blob: url.indexOf('blob:') === 0 };
       try {
         if (!this.radioEl) {
           this.radioEl = new Audio();
+          this.radioEl.preload = 'auto';
           this.radioEl.setAttribute('playsinline', '');
         }
-        this.radioEl.pause();
+        try { this.radioEl.pause(); } catch (e) { /* 무시 */ }
+        // 직전 ObjectURL 정리
+        if (this.radioUrl) {
+          try { URL.revokeObjectURL(this.radioUrl); } catch (e) { /* 무시 */ }
+          this.radioUrl = '';
+        }
         this.radioEl.src = url;
+        if (url.indexOf('blob:') === 0) this.radioUrl = url;
         this.radioEl.volume = this.volume;
         const p = this.radioEl.play();
-        if (p && p.catch) p.catch(() => { this.blocked = true; });
+        if (p && p.catch) {
+          p.catch(() => {
+            this.blocked = true;
+            global.__EO_RADIO_BLOCKED = (global.__EO_RADIO_BLOCKED || 0) + 1;
+            if (global.EO && typeof global.EO.toast === 'function') {
+              global.EO.toast('🔊 무전 재생을 누르거나 위 소리 켜기를 탭하세요', { tone: 'warn', ms: 4200 });
+            }
+          });
+        }
         return true;
       } catch (e) {
+        this.blocked = true;
         return false;
       }
     }
+  };
+
+  /* ================= 💓 공포 텐션 (0~100%) ================= */
+
+  const Tension = {
+    ctx: null,
+    drone: null,
+    droneGain: null,
+    timer: 0,
+    level: 0,
+    bpm: 0,
+    beats: 0,
+
+    init() {
+      const ctx = audioCtx();
+      if (!ctx) return false;
+      this.ctx = ctx;
+      resumeCtx(ctx);
+      if (!this.drone) this.buildDrone();
+      return true;
+    },
+
+    // 브라운 노이즈 저주파 드론 (180Hz lowpass)
+    buildDrone() {
+      const ctx = this.ctx || audioCtx();
+      if (!ctx) return false;
+      this.ctx = ctx;
+      try {
+        const len = Math.floor(ctx.sampleRate * 2);
+        const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+        const d = buf.getChannelData(0);
+        let last = 0;
+        for (let i = 0; i < len; i++) {
+          const w = Math.random() * 2 - 1;
+          last = (last + 0.02 * w) / 1.02;
+          d[i] = last * 3.2;
+        }
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        src.loop = true;
+        const lp = ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.value = 180;
+        const g = ctx.createGain();
+        g.gain.value = 0;
+        src.connect(lp);
+        lp.connect(g);
+        g.connect(ctx.destination);
+        src.start();
+        this.drone = src;
+        this.droneGain = g;
+        return true;
+      } catch (e) { return false; }
+    },
+
+    // level: 0~100 → 드론 볼륨 + 45~155 BPM 두근거림
+    set(level) {
+      const v = Math.max(0, Math.min(100, Number(level) || 0));
+      this.level = v;
+      global.__EO_TENSION = v;
+      if (v <= 0) {
+        this.stopBeat();
+        this.bpm = 0;
+        if (this.droneGain) { try { this.droneGain.gain.value = 0; } catch (e) { /* 무시 */ } }
+        return 0;
+      }
+      if (!this.ctx) this.init();
+      const ctx = this.ctx || audioCtx();
+      if (!ctx) return 0;
+      resumeCtx(ctx);
+      if (!this.drone) this.buildDrone();
+      if (this.droneGain) { try { this.droneGain.gain.value = 0.02 + (v / 100) * 0.1; } catch (e) { /* 무시 */ } }
+      this.bpm = Math.round(45 + (v / 100) * 110);
+      global.__EO_TENSION_BPM = this.bpm;
+      this.startBeat();
+      return this.bpm;
+    },
+
+    thump(at, f0, f1, amp) {
+      const ctx = this.ctx;
+      if (!ctx) return;
+      try {
+        const o = ctx.createOscillator();
+        const g = ctx.createGain();
+        o.type = 'sine';
+        o.frequency.setValueAtTime(f0, at);
+        o.frequency.exponentialRampToValueAtTime(f1, at + 0.16);
+        g.gain.setValueAtTime(0.0001, at);
+        g.gain.exponentialRampToValueAtTime(Math.max(0.0002, amp), at + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, at + 0.22);
+        o.connect(g);
+        g.connect(ctx.destination);
+        o.start(at);
+        o.stop(at + 0.26);
+      } catch (e) { /* 무시 */ }
+    },
+
+    beat() {
+      const ctx = this.ctx;
+      if (!ctx) return;
+      const t0 = ctx.currentTime + 0.01;
+      const amp = 0.04 + (this.level / 100) * 0.16;
+      this.thump(t0, 65, 32, amp);
+      this.thump(t0 + 0.24, 55, 28, amp * 0.8);
+      this.beats++;
+      global.__EO_TENSION_BEATS = this.beats;
+    },
+
+    startBeat() {
+      if (this.timer) return;
+      const loop = () => {
+        this.beat();
+        const iv = 60000 / Math.max(45, this.bpm || 60);
+        this.timer = setTimeout(loop, iv);
+      };
+      this.timer = setTimeout(loop, 20);
+    },
+
+    stopBeat() {
+      if (this.timer) { clearTimeout(this.timer); this.timer = 0; }
+    }
+  };
+
+  /* ================= 🤫 소음 감지기 ================= */
+
+  const Noise = {
+    ctx: null,
+    analyser: null,
+    data: null,
+    stream: null,
+    raf: 0,
+    enabled: false,
+    threshold: 40,
+    level: 0,
+    lastAlert: 0,
+    cooldown: 6000,
+    onAlert: null,
+    onLevel: null,
+    alerts: 0,
+
+    supported() { return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia); },
+
+    async start(threshold) {
+      if (threshold !== undefined) this.threshold = Math.max(15, Math.min(90, Number(threshold) || 40));
+      if (this.enabled) return true;
+      if (!this.supported()) return false;
+      const ctx = audioCtx();
+      if (!ctx) return false;
+      this.ctx = ctx;
+      resumeCtx(ctx);
+      try {
+        this.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const src = ctx.createMediaStreamSource(this.stream);
+        const an = ctx.createAnalyser();
+        an.fftSize = 1024;
+        src.connect(an);
+        this.analyser = an;
+        this.data = new Uint8Array(an.fftSize);
+        this.enabled = true;
+        global.__EO_NOISE_ON = true;
+        this.loop();
+        return true;
+      } catch (e) {
+        global.__EO_NOISE = 'fail';
+        return false;
+      }
+    },
+
+    stop() {
+      this.enabled = false;
+      global.__EO_NOISE_ON = false;
+      if (this.raf) { cancelAnimationFrame(this.raf); this.raf = 0; }
+      if (this.stream) {
+        try { this.stream.getTracks().forEach((t) => t.stop()); } catch (e) { /* 무시 */ }
+        this.stream = null;
+      }
+      this.analyser = null;
+      this.level = 0;
+    },
+
+    read() {
+      if (!this.analyser || !this.data) return 0;
+      this.analyser.getByteTimeDomainData(this.data);
+      let sum = 0;
+      for (let i = 0; i < this.data.length; i++) {
+        const x = (this.data[i] - 128) / 128;
+        sum += x * x;
+      }
+      const rms = Math.sqrt(sum / this.data.length);
+      return Math.max(0, Math.min(100, Math.round(rms * 320)));
+    },
+
+    loop() {
+      if (!this.enabled) return;
+      const lv = this.read();
+      this.level = lv;
+      global.__EO_NOISE = lv;
+      if (typeof this.onLevel === 'function') { try { this.onLevel(lv); } catch (e) { /* 무시 */ } }
+      if (lv >= this.threshold && Date.now() - this.lastAlert > this.cooldown) {
+        this.lastAlert = Date.now();
+        this.alert(lv);
+      }
+      this.raf = requestAnimationFrame(() => this.loop());
+    },
+
+    // "쉬이이잇..." 속삭임 (bandpass 3200Hz · Q 3.5 · 1.4초)
+    whisper() {
+      const ctx = audioCtx();
+      if (!ctx) return false;
+      resumeCtx(ctx);
+      try {
+        const len = Math.floor(ctx.sampleRate * 1.4);
+        const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+        const d = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) {
+          const t = i / ctx.sampleRate;
+          const env = Math.min(1, t / 0.12) * Math.min(1, (1.4 - t) / 0.5);
+          d[i] = (Math.random() * 2 - 1) * env * (0.5 + 0.5 * Math.sin(2 * Math.PI * 7 * t));
+        }
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.value = 3200;
+        bp.Q.value = 3.5;
+        const g = ctx.createGain();
+        g.gain.value = 1.1;
+        src.connect(bp);
+        bp.connect(g);
+        g.connect(ctx.destination);
+        src.start();
+        global.__EO_NOISE_WHISPER = Date.now();
+        return true;
+      } catch (e) { return false; }
+    },
+
+    alert(volume) {
+      this.alerts++;
+      global.__EO_NOISE_ALERTS = this.alerts;
+      this.whisper();
+      if (typeof this.onAlert === 'function') {
+        try { this.onAlert(volume); } catch (e) { /* 무시 */ }
+      }
+      return true;
+    },
+
+    // 테스트·현장 점검용 강제 트리거
+    simulate(volume) { return this.alert(volume === undefined ? this.threshold + 12 : volume); }
   };
 
   /* ================= 화면 연출 ================= */
@@ -376,6 +801,20 @@
   function clearFx(layer, cls) {
     if (!layer) return;
     layer.querySelectorAll(cls || '.fx').forEach((n) => n.remove());
+  }
+
+  // 안드로이드 크롬 후면 손전등 (미지원 기기는 조용히 무시)
+  function setTorch(stream, on) {
+    if (!stream || !stream.getVideoTracks) return;
+    stream.getVideoTracks().forEach((t) => {
+      try {
+        if (!t.getCapabilities) return;
+        const cap = t.getCapabilities();
+        if (!cap || !cap.torch) return;
+        const p = t.applyConstraints({ advanced: [{ torch: !!on }] });
+        if (p && p.catch) p.catch(() => { /* 무시 */ });
+      } catch (e) { /* 무시 */ }
+    });
   }
 
   const Visual = {
@@ -436,7 +875,258 @@
       global.__EO_LAST_HINT = text;
     },
 
-    clearAll(layer) { clearFx(layer); }
+    clearAll(layer) { clearFx(layer); },
+
+    // ⚡ 번개 / 형광등 섬광 (single · double · flicker) + 지원 기기 손전등
+    strobe(layer, pattern, stream) {
+      const host = layer || document.body;
+      clearFx(host, '.fx-strobe');
+      const n = document.createElement('div');
+      n.className = 'fx fx-strobe';
+      host.appendChild(n);
+      const pat = pattern || 'single';
+      const seq = pat === 'double' ? [[0, 120], [380, 160]]
+        : pat === 'flicker' ? [[0, 80], [150, 60], [400, 90], [900, 120]]
+          : [[0, 100]];
+      const torch = (on) => setTorch(stream, on);
+      seq.forEach((step) => {
+        setTimeout(() => { n.style.opacity = '1'; torch(true); }, step[0]);
+        setTimeout(() => { n.style.opacity = '0'; torch(false); }, step[0] + step[1]);
+      });
+      const last = seq[seq.length - 1];
+      setTimeout(() => {
+        n.style.opacity = '0';
+        torch(false);
+        n.remove();
+      }, last[0] + last[1] + 600);
+      global.__EO_LAST_STROBE = pat;
+      global.__EO_LAST_FX = 'strobe';
+      return true;
+    },
+
+    panicBanner(text) {
+      const prev = document.querySelectorAll('.panic-banner');
+      prev.forEach((n) => n.remove());
+      const n = document.createElement('div');
+      n.className = 'panic-banner';
+      n.textContent = text || '🛑 비상 정지 (PANIC)';
+      document.body.appendChild(n);
+      setTimeout(() => n.classList.add('out'), 2600);
+      setTimeout(() => n.remove(), 3400);
+    },
+
+    // 🛑 비상 정지 때 방 불을 켠 것처럼 화면을 하얗게 밝힌다
+    panicLights(text) {
+      const prev = document.querySelectorAll('.panic-lights');
+      prev.forEach((n) => n.remove());
+      const n = document.createElement('div');
+      n.className = 'panic-lights';
+      const card = document.createElement('div');
+      card.className = 'panic-lights-card';
+      card.textContent = text || '🛑 비상 정지 · 불 켜기';
+      n.appendChild(card);
+      document.body.appendChild(n);
+      setTimeout(() => n.classList.add('out'), 4800);
+      setTimeout(() => n.remove(), 6000);
+    },
+
+    // 📺 지지직거리는 TV 노이즈 / 색수차 글리치
+    glitch(layer) {
+      const host = layer || document.body;
+      clearFx(host, '.fx-glitch');
+      const n = document.createElement('div');
+      n.className = 'fx fx-glitch';
+      n.innerHTML = '<i></i><i></i><i></i><span></span>';
+      n.addEventListener('click', () => n.remove());
+      host.appendChild(n);
+      if (host === document.body) document.body.classList.add('glitching');
+      setTimeout(() => document.body.classList.remove('glitching'), 900);
+      setTimeout(() => n.remove(), 1500);
+      global.__EO_LAST_FX = 'glitch';
+    },
+
+    // 🚨 단체 호출 배너 — 어느 화면(관제실·스태프·폰·TV)에서든 전체 화면 배너 + 플래시
+    pageAll(from) {
+      const who = String(from == null ? '' : from).trim() || '전체';
+      const prev = document.querySelectorAll('.page-all');
+      prev.forEach((n) => n.remove());
+      const n = document.createElement('div');
+      n.className = 'page-all';
+      const card = document.createElement('div');
+      card.className = 'page-all-card';
+      const b = document.createElement('b');
+      b.textContent = '🚨 ' + who + ' 전체 호출!';
+      const s = document.createElement('span');
+      s.textContent = '전 기기 알람 · 탭하면 닫힙니다';
+      card.appendChild(b);
+      card.appendChild(s);
+      n.appendChild(card);
+      n.addEventListener('click', () => n.remove());
+      document.body.appendChild(n);
+      document.body.classList.add('shake');
+      setTimeout(() => document.body.classList.remove('shake'), 600);
+      setTimeout(() => n.remove(), 8000);
+      global.__EO_LAST_FX = 'page_all';
+      return true;
+    }
+  };
+
+  /* ================= 🛑 비상 정지 (PANIC) ================= */
+
+  const Panic = {
+    // 모든 기기에서: 효과음·유튜브·TTS·연출을 즉시 강제 종료 + 상태 배너
+    fire(from) {
+      const who = String(from == null ? '' : from).trim() || '전체';
+      global.__EO_PANIC = { from: who, at: Date.now() };
+      try { Sound.stop(); } catch (e) { /* 무시 */ }
+      try { if (global.EO && global.EO.Yt && global.EO.Yt.stop) global.EO.Yt.stop(); } catch (e) { /* 무시 */ }
+      try { if ('speechSynthesis' in window) speechSynthesis.cancel(); } catch (e) { /* 무시 */ }
+      // 플래시·암전·힌트·단체 호출 배너까지 전부 지운다
+      try { document.querySelectorAll('.fx, .page-all, .panic-banner').forEach((n) => n.remove()); } catch (e) { /* 무시 */ }
+      try { Tension.set(0); } catch (e) { /* 무시 */ }
+      try { Noise.stop(); } catch (e) { /* 무시 */ }
+      Visual.panicBanner('🛑 비상 정지 (PANIC)');
+      Visual.panicLights('🛑 비상 정지 · 불 켜기');
+      if (global.EO && typeof global.EO.haptic === 'function') {
+        try { global.EO.haptic([120, 80, 120]); } catch (e) { /* 무시 */ }
+      }
+      return true;
+    }
+  };
+
+  /* ================= 🔆 화면 꺼짐 방지 (WakeLock) ================= */
+
+  const Wake = {
+    lock: null,
+    autoBound: false,
+
+    async request() {
+      global.__EO_WAKELOCK_TRIES = (global.__EO_WAKELOCK_TRIES || 0) + 1;
+      if (!('wakeLock' in navigator) || !navigator.wakeLock) {
+        global.__EO_WAKELOCK = 'unsupported';
+        return false;
+      }
+      try {
+        if (this.lock && !this.lock.released) return true;
+        this.lock = await navigator.wakeLock.request('screen');
+        global.__EO_WAKELOCK = 'on';
+        this.lock.addEventListener('release', () => { global.__EO_WAKELOCK = 'released'; this.lock = null; });
+        return true;
+      } catch (e) {
+        global.__EO_WAKELOCK = 'fail';
+        return false;
+      }
+    },
+
+    release() {
+      try { if (this.lock) this.lock.release(); } catch (e) { /* 무시 */ }
+      this.lock = null;
+    },
+
+    // 첫 사용자 상호작용 + 화면 복귀 시 자동 재요청
+    auto() {
+      if (this.autoBound) return;
+      this.autoBound = true;
+      const go = () => { this.request(); };
+      document.addEventListener('pointerdown', go, { passive: true });
+      document.addEventListener('keydown', go);
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') this.request();
+      });
+    }
+  };
+
+  /* ================= 🔊 스피커 연결 패널 (공용) ================= */
+
+  function speakerPanelHTML(opts) {
+    opts = opts || {};
+    const arm = opts.armLabel || '🔊 스피커 연결 시작';
+    const test = opts.testLabel || '🔔 스피커 테스트';
+    return '' +
+      '<div class="spk-panel' + (opts.cls ? ' ' + opts.cls : '') + '" data-spk="' + (opts.key || 'spk') + '">' +
+        '<button type="button" class="btn btn-spk spk-arm' + (opts.armCls ? ' ' + opts.armCls : '') + '" id="' + (opts.armId || 'spkArm') + '">' +
+          arm + ' <em>(필수 터치)</em></button>' +
+        '<div class="spk-state-row"><i class="spk-dot"></i><span class="spk-state">대기 중</span></div>' +
+        '<label class="spk-out-wrap" hidden><span class="spk-out-k">출력</span>' +
+          '<select class="spk-out" aria-label="출력 스피커"></select></label>' +
+        '<button type="button" class="btn btn-sm btn-ghost spk-test" id="' + (opts.testId || 'spkTest') + '">' + test + '</button>' +
+      '</div>';
+  }
+
+  function escHtml(s) {
+    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  // root: 셀렉터 또는 요소. opts: { onArm, testText, volume, wakeLock }
+  function bindSpeakerPanel(root, opts) {
+    opts = opts || {};
+    const panel = typeof root === 'string' ? document.querySelector(root) : root;
+    if (!panel || panel.__eoSpk) return panel ? panel.__eoSpk : null;
+    const armBtn = panel.querySelector('.spk-arm');
+    const stateEl = panel.querySelector('.spk-state');
+    const sel = panel.querySelector('.spk-out');
+    const wrap = panel.querySelector('.spk-out-wrap');
+    const testBtn = panel.querySelector('.spk-test');
+
+    function paint(text) {
+      const on = !!Sound.armed;
+      panel.dataset.state = on ? 'on' : 'idle';
+      if (armBtn) armBtn.classList.toggle('done', on);
+      if (stateEl) stateEl.textContent = text || (on ? '✅ 연결 완료 · 원격 재생 대기 중' : '대기 중');
+    }
+
+    async function refreshOutputs() {
+      if (!sel || !wrap) return;
+      if (!Sound.sinkSupported()) { wrap.hidden = true; return; }
+      const list = await Sound.listOutputs();
+      wrap.hidden = false;
+      sel.innerHTML = '<option value="">기본 스피커</option>' +
+        list.map((d) => '<option value="' + escHtml(d.id) + '">' + escHtml(d.label) + '</option>').join('');
+      if (Sound.outputId) sel.value = Sound.outputId;
+    }
+
+    if (armBtn) {
+      armBtn.addEventListener('click', async () => {
+        paint('연결 중…');
+        const ok = await Sound.arm();
+        if (ok && opts.volume !== undefined) Sound.setVolume(opts.volume);
+        if (opts.wakeLock !== false) Wake.request();
+        paint(ok ? '✅ 연결 완료 · 원격 재생 대기 중' : '잠금 해제 실패 · 다시 탭해 주세요');
+        if (typeof opts.onArm === 'function') { try { opts.onArm(ok); } catch (e) { /* 무시 */ } }
+        refreshOutputs();
+      });
+    }
+    if (testBtn) {
+      testBtn.addEventListener('click', () => Sound.testSpeaker(opts.testText || '스피커 테스트'));
+    }
+    if (sel) {
+      sel.addEventListener('change', () => {
+        Sound.setOutput(sel.value);
+        if (global.EO && global.EO.toast) global.EO.toast(sel.value ? '출력 스피커를 바꿨어요' : '기본 스피커로 바꿨어요');
+      });
+    }
+    refreshOutputs();
+    paint();
+    panel.__eoSpk = { paint, refreshOutputs, panel };
+    return panel.__eoSpk;
+  }
+
+  const Alarm = {
+    // 모든 기기(관제실·스태프·폰·TV)에서 동일하게: 사이렌 + 알림음 2회 + 배너 + 진동
+    fire(from) {
+      const who = String(from == null ? '' : from).trim() || '전체';
+      global.__EO_PAGE_ALL = { from: who, at: Date.now() };
+      try {
+        Sound.build();
+        Sound.play('siren', { volume: 1 });
+        setTimeout(() => { try { Sound.play('chime', { volume: 1 }); } catch (e) { /* 무시 */ } }, 1150);
+      } catch (e) { /* 무시 */ }
+      Visual.pageAll(who);
+      if (global.EO && typeof global.EO.haptic === 'function') {
+        try { global.EO.haptic([90, 60, 90, 60, 140]); } catch (e) { /* 무시 */ }
+      }
+      return true;
+    }
   };
 
   /* ================= 유튜브 (IFrame Player API) ================= */
@@ -519,7 +1209,11 @@
 
     load(cb) {
       if (global.YT && global.YT.Player) { this.apiState = 'ready'; if (cb) cb(null); return; }
-      if (this.apiState === 'failed') { if (cb) cb(new Error('api-failed')); return; }
+      if (this.apiState === 'failed') {
+        this.setState('offline');
+        if (cb) cb(new Error('api-failed'));
+        return;
+      }
       if (typeof cb === 'function') this.waiters.push(cb);
       if (this.apiState === 'loading') return;
       this.apiState = 'loading';
@@ -532,18 +1226,26 @@
       const s = document.createElement('script');
       s.src = YT_API_SRC;
       s.async = true;
-      s.onerror = () => { this.apiState = 'failed'; this.flush(new Error('api-failed')); };
+      s.onerror = () => { this.apiState = 'failed'; this.setState('offline'); this.flush(new Error('api-failed')); };
       document.head.appendChild(s);
+      // 6초 안에 API가 준비되지 않으면 offline으로 명확히 알린다
       setTimeout(() => {
         if (this.apiState !== 'loading') return;
         if (global.YT && global.YT.Player) { this.apiState = 'ready'; this.flush(null); }
-        else { this.apiState = 'failed'; this.flush(new Error('api-failed')); }
-      }, 9000);
+        else {
+          this.apiState = 'failed';
+          this.setState('offline');
+          this.flush(new Error('api-failed'));
+        }
+      }, 6000);
     },
 
     ensureHost() {
       if (!this.host) return null;
       this.host.hidden = false;
+      // iOS Safari는 IFrame 플레이어가 화면에 보이는 크기(>200px)로 있어야 초기화된다
+      this.host.style.opacity = '1';
+      this.host.style.pointerEvents = 'auto';
       if (!document.getElementById('ytPlayerHost')) {
         this.host.innerHTML = '';
         const d = document.createElement('div');
@@ -568,9 +1270,10 @@
           events: {
             onReady: () => {
               this.ready = true;
+              this.bufferRetry = false;
               this.applyVolume();
               try { this.player.playVideo(); } catch (e) { /* 무시 */ }
-              this.scheduleCheck();
+              this.scheduleCheck(1500);
             },
             onStateChange: (e) => this.onPlayerState(e && e.data),
             onError: () => this.setState('error')
@@ -590,12 +1293,17 @@
     onPlayerState(d) {
       if (d === 1) this.setState('playing');
       else if (d === 2) this.setState('paused');
-      else if (d === 0) this.setState('stopped');
+      else if (d === 0) {
+        this.setState('stopped');
+        // 영상이 끝나면 미니 플레이어를 닫아 TV/타이머 화면으로 깔끔하게 복귀
+        if (this.host) this.host.hidden = true;
+        if (this.badge) this.badge.hidden = true;
+      }
     },
 
-    scheduleCheck() {
+    scheduleCheck(ms) {
       clearTimeout(this.checkTimer);
-      this.checkTimer = setTimeout(() => this.checkBlocked(), 1600);
+      this.checkTimer = setTimeout(() => this.checkBlocked(), ms || 1600);
     },
 
     playerState() {
@@ -607,6 +1315,13 @@
     checkBlocked() {
       const ps = this.playerState();
       if (ps === 1) { this.setState('playing'); return; }
+      // 버퍼링(3)은 네트워크 지연일 수 있으니 한 번만 더 기다린다
+      if (ps === 3 && !this.bufferRetry) {
+        this.bufferRetry = true;
+        this.scheduleCheck(1500);
+        return;
+      }
+      this.bufferRetry = false;
       if (ps === 2) { this.setState('paused'); return; }
       if (ps === 0) { this.setState('stopped'); return; }
       this.setState('blocked');
@@ -616,7 +1331,10 @@
       id = id || this.videoId;
       if (!id) { EO.toast('유튜브 링크를 먼저 넣어 주세요'); return false; }
       this.videoId = id;
+      this.bufferRetry = false;
       this.calls.push({ fn: 'play', id });
+      // 정지로 숨겨둔 미리보기를 다시 띄운다 (숨겨지면 iOS는 플레이어를 재생하지 않는다)
+      this.ensureHost();
       this.setState('loading');
       this.load((err) => {
         if (err || !global.YT || !global.YT.Player) {
@@ -630,7 +1348,7 @@
         } else {
           this.createPlayer(this.videoId);
         }
-        this.scheduleCheck();
+        this.scheduleCheck(1500);
       });
       return true;
     },
@@ -658,14 +1376,16 @@
     // ▶ 유튜브 소리 켜기 — 탭 한 번으로 자동재생 잠금 해제
     unlock() {
       this.calls.push({ fn: 'unlock' });
+      this.bufferRetry = false;
       if (!this.player) { this.play(this.videoId); return; }
+      this.ensureHost();
       try {
         this.player.unMute();
         this.applyVolume();
         this.player.playVideo();
       } catch (e) { /* 무시 */ }
       this.setState('playing');
-      this.scheduleCheck();
+      this.scheduleCheck(1500);
     }
   };
 
@@ -768,9 +1488,79 @@
     }
   };
 
+  /* ================= 💬 대화방 저장 (localStorage) ================= */
+
+  const Chat = {
+    voice: {},        // 세션 내 음성 재생용 (id → base64). 저장되지 않는다
+
+    key(room) { return 'eo_chat_' + String(room || 'ROOM'); },
+
+    slim(e) { const c = Object.assign({}, e); delete c.data; return c; },
+
+    all(room) {
+      try {
+        const raw = localStorage.getItem(this.key(room));
+        if (!raw) return [];
+        const list = JSON.parse(raw);
+        return Array.isArray(list) ? list : [];
+      } catch (e) { return []; }
+    },
+
+    save(room, list) {
+      const out = (list || []).map((e) => this.slim(e)).slice(-100);
+      try { localStorage.setItem(this.key(room), JSON.stringify(out)); } catch (e) { /* 무시 */ }
+      return out;
+    },
+
+    add(room, entry) {
+      const e = Object.assign({
+        id: 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+        at: Date.now()
+      }, entry || {});
+      if (e.data) this.voice[e.id] = e.data;
+      const list = this.all(room);
+      if (!list.some((x) => x.id === e.id)) list.push(this.slim(e));
+      list.sort((a, b) => (a.at || 0) - (b.at || 0));
+      this.save(room, list);
+      return e;
+    },
+
+    merge(room, items) {
+      if (!items || !items.length) return 0;
+      const list = this.all(room);
+      const seen = {};
+      list.forEach((x) => { if (x && x.id) seen[x.id] = true; });
+      let added = 0;
+      items.forEach((raw) => {
+        if (!raw || !raw.id || seen[raw.id]) return;
+        list.push(this.slim(raw));
+        seen[raw.id] = true;
+        added++;
+      });
+      if (added) {
+        list.sort((a, b) => (a.at || 0) - (b.at || 0));
+        this.save(room, list);
+      }
+      return added;
+    },
+
+    // 최신 n개 (최신이 앞)
+    recent(room, n) { return this.all(room).slice(-(n || 12)).reverse(); },
+
+    clear(room) { try { localStorage.removeItem(this.key(room)); } catch (e) { /* 무시 */ } }
+  };
+
   global.EO = global.EO || {};
   global.EO.Sound = Sound;
   global.EO.Visual = Visual;
+  global.EO.Alarm = Alarm;
+  global.EO.Panic = Panic;
+  global.EO.Wake = Wake;
+  global.EO.Tension = Tension;
+  global.EO.Noise = Noise;
+  global.EO.Chat = Chat;
+  global.EO.speakerPanelHTML = speakerPanelHTML;
+  global.EO.bindSpeakerPanel = bindSpeakerPanel;
   global.EO.Yt = Yt;
   global.EO.Radio = Radio;
   global.EO.parseYtId = parseYtId;

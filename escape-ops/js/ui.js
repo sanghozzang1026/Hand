@@ -108,6 +108,47 @@
   }
 
   /* ---------- QR ---------- */
+  // 기기 접속 QR 모음 (관제실을 거치지 않고 스태프/폰에서도 공유)
+  function shareQr(room, modes) {
+    const list = modes || [
+      { mode: 'cam1', label: 'CAM 1 · 1번 폰' },
+      { mode: 'cam2', label: 'CAM 2 · 2번 폰' },
+      { mode: 'cam3', label: 'CAM 3 · 3번 폰' },
+      { mode: 'staff', label: '📢 스태프 · 무전' },
+      { mode: 'tv', label: 'TV · 노트북/디스플레이' }
+    ];
+    const wrap = document.createElement('div');
+    wrap.className = 'qr-grid';
+    list.forEach((it) => {
+      const url = link(it.mode, room);
+      const cell = document.createElement('div');
+      cell.className = 'qr-cell';
+      const t = document.createElement('div');
+      t.className = 'qr-label';
+      t.textContent = it.label;
+      cell.appendChild(t);
+      cell.appendChild(qrNode(url, 190));
+      const u = document.createElement('div');
+      u.className = 'qr-url';
+      u.textContent = url.replace(/^https?:\/\//, '');
+      cell.appendChild(u);
+      const b = document.createElement('button');
+      b.className = 'btn btn-sm';
+      b.textContent = '링크 복사';
+      b.addEventListener('click', () => {
+        copy(url).then((ok) => toast(ok ? '링크를 복사했어요' : '복사 실패 · 길게 눌러 복사해 주세요'));
+      });
+      cell.appendChild(b);
+      wrap.appendChild(cell);
+    });
+    const m = modal('룸 ' + room + ' · 기기 접속 QR', wrap);
+    const hint = document.createElement('p');
+    hint.className = 'qr-foot';
+    hint.textContent = '같은 와이파이에서 QR을 스캔하면 바로 그 모드로 열립니다.';
+    m.querySelector('.eo-modal-body').appendChild(hint);
+    return m;
+  }
+
   function qrNode(text, size) {
     size = size || 220;
     const box = document.createElement('div');
@@ -189,6 +230,66 @@
     return u;
   }
 
+  function linkClue(room, id) {
+    const params = new URLSearchParams(location.search);
+    const broker = params.get('broker');
+    let u = baseUrl() + '?mode=clue&id=' + encodeURIComponent(id) + '&room=' + encodeURIComponent(room);
+    if (broker) u += '&broker=' + encodeURIComponent(broker);
+    return u;
+  }
+
+  /* ---------- 기본 단서 문서 ---------- */
+  const CLUES = [
+    {
+      id: 1,
+      title: '찢어진 교무실 일지',
+      body: '3반 아이들이 사라진 밤, 교무실 일지의 마지막 장은 찢겨 있었다.\n남은 문장은 하나뿐이다.\n\n"자정이 지나면 복도 끝에서 이름을 부르지 마라."'
+    },
+    {
+      id: 2,
+      title: '보관함 속 녹음기',
+      body: '재생 버튼을 누르자 지지직거리는 잡음 사이로 낮은 목소리가 들린다.\n\n"…열두 번째 사물함은 열리지 않아. 대신 그 옆을 봐."'
+    },
+    {
+      id: 3,
+      title: '마지막 경고',
+      body: '벽에 붉은 글씨로 급하게 적혀 있다.\n\n"빛이 꺼지면 숨을 멈춰.\n그리고 절대로 뒤를 돌아보지 마."'
+    },
+    {
+      id: 4,
+      title: '빛바랜 사진',
+      body: '졸업 사진 속 아이들의 얼굴이 전부 지워져 있다.\n맨 뒷줄 한 명만, 아직 웃고 있다.'
+    },
+    {
+      id: 5,
+      title: '숫자가 적힌 명패',
+      body: '교탁 명패 뒷면에 못으로 꾹꾹 긁어 쓴 숫자가 있다.\n\n4 · 8 · 1 · 6'
+    },
+    {
+      id: 6,
+      title: '잠긴 서랍의 쪽지',
+      body: '"도어락은 네 자리.\n첫 두 자리는 칠판, 나머지 둘은 사물함 12번."'
+    }
+  ];
+
+  function clueById(id) {
+    return CLUES.find((c) => c.id === Number(id)) || CLUES[0];
+  }
+
+  // 관제실에서 수정한 단서(제목/본문)를 반영
+  function clueOf(room, id) {
+    const def = clueById(id);
+    try {
+      const raw = localStorage.getItem('eo_clue_' + room + '_' + def.id);
+      if (raw) return Object.assign({}, def, JSON.parse(raw));
+    } catch (e) { /* 무시 */ }
+    return def;
+  }
+
+  function saveClue(room, id, patch) {
+    try { localStorage.setItem('eo_clue_' + room + '_' + id, JSON.stringify(patch || {})); } catch (e) { /* 무시 */ }
+  }
+
   function normalizeRoom(v) {
     return String(v || '').toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 16);
   }
@@ -208,9 +309,14 @@
   global.EO.copy = copy;
   global.EO.modal = modal;
   global.EO.qrNode = qrNode;
+  global.EO.shareQr = shareQr;
   global.EO.TimerSync = TimerSync;
   global.EO.baseUrl = baseUrl;
   global.EO.link = link;
+  global.EO.linkClue = linkClue;
+  global.EO.CLUES = CLUES;
+  global.EO.clueOf = clueOf;
+  global.EO.saveClue = saveClue;
   global.EO.normalizeRoom = normalizeRoom;
   global.EO.haptic = haptic;
 })(window);

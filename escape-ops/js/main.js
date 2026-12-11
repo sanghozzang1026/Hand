@@ -8,25 +8,106 @@
     cam2: { title: 'CAM 2', fn: () => EO.Cam, cam: 2 },
     cam3: { title: 'CAM 3', fn: () => EO.Cam, cam: 3 },
     tv: { title: 'TV 디스플레이', fn: () => EO.Tv },
-    staff: { title: '스태프 무전', fn: () => EO.Staff }
+    staff: { title: '스태프 무전', fn: () => EO.Staff },
+    clue: { title: '단서 기록', fn: () => EO.Clue },
+    drawer: { title: '서랍 폰', fn: () => EO.Drawer }
   };
 
   const q = new URLSearchParams(location.search);
   const mode = (q.get('mode') || '').toLowerCase();
+  const clueId = Math.max(1, parseInt(q.get('id') || '1', 10) || 1);
   const room = EO.normalizeRoom(q.get('room') || EO.store.get('room', 'ROOM-1026')) || 'ROOM-1026';
   EO.store.set('room', room);
 
   const app = document.getElementById('app');
   const landing = document.getElementById('landing');
 
+  // 관제실 관리자 비밀번호
+  const CTL_PIN = '131026';
+  const AUTH_KEY = 'eo_ctl_auth_';
+
+  function isCtlAuthed(room) {
+    try { return sessionStorage.getItem(AUTH_KEY + room) === '1'; } catch (e) { return false; }
+  }
+
+  function setCtlAuthed(room) {
+    try { sessionStorage.setItem(AUTH_KEY + room, '1'); } catch (e) { /* 무시 */ }
+  }
+
+  // 🔒 관제실 잠금 화면 (PIN 키패드 + 입력창)
+  function mountCtlLock(room) {
+    global.__EO_READY = { mode: 'control', room, locked: true };
+    const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '⌫', '0', '확인'];
+    app.innerHTML = '' +
+      '<div class="ctl-lock">' +
+        '<div class="lock-card" id="lockCard">' +
+          '<div class="lock-brand"><b>ESCAPE</b><i>OPS</i><em>관제실</em></div>' +
+          '<h2>관리자 잠금</h2>' +
+          '<p class="lock-sub">ROOM ' + room + ' · 비밀번호 6자리</p>' +
+          '<input id="ctlPin" class="lock-pin" type="password" inputmode="numeric" pattern="[0-9]*"' +
+            ' maxlength="6" autocomplete="off" spellcheck="false" aria-label="관리자 비밀번호" placeholder="••••••">' +
+          '<div class="lock-msg" id="lockMsg" role="status" aria-live="polite"></div>' +
+          '<div class="lock-pad" id="lockPad">' +
+            keys.map((k) => '<button class="lock-key' + (k === '확인' ? ' ok' : '') + '" data-key="' + k + '">' + k + '</button>').join('') +
+          '</div>' +
+          '<button class="btn btn-blood lock-go" id="ctlPinGo">관제실 열기</button>' +
+          '<a class="lock-back" href="' + EO.baseUrl() + '">← 처음으로</a>' +
+        '</div>' +
+      '</div>';
+
+    const pin = document.getElementById('ctlPin');
+    const msg = document.getElementById('lockMsg');
+    const card = document.getElementById('lockCard');
+
+    function fail() {
+      msg.textContent = '비밀번호가 틀렸어요';
+      msg.className = 'lock-msg bad';
+      pin.value = '';
+      card.classList.add('shake');
+      setTimeout(() => card.classList.remove('shake'), 600);
+      try { pin.focus(); } catch (e) { /* 무시 */ }
+      if (navigator.vibrate) { try { navigator.vibrate([40, 60, 40]); } catch (e) { /* 무시 */ } }
+    }
+
+    function submit() {
+      const v = String(pin.value || '').trim();
+      if (!v) { msg.textContent = '비밀번호를 입력해 주세요'; msg.className = 'lock-msg bad'; return; }
+      if (v !== CTL_PIN) { fail(); return; }
+      setCtlAuthed(room);
+      msg.textContent = '';
+      app.innerHTML = '';
+      EO.Control.mount(app, { room });
+      global.__EO_READY = { mode: 'control', room, locked: false };
+    }
+
+    document.getElementById('ctlPinGo').addEventListener('click', submit);
+    document.getElementById('lockPad').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-key]');
+      if (!b) return;
+      const k = b.dataset.key;
+      if (k === '⌫') { pin.value = pin.value.slice(0, -1); msg.textContent = ''; msg.className = 'lock-msg'; }
+      else if (k === '확인') submit();
+      else if (pin.value.length < 6) { pin.value += k; msg.textContent = ''; msg.className = 'lock-msg'; }
+      try { pin.focus(); } catch (e) { /* 무시 */ }
+    });
+    pin.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); submit(); }
+    });
+    setTimeout(() => { try { pin.focus(); } catch (e) { /* 무시 */ } }, 200);
+  }
+
   if (MODES[mode]) {
     if (landing) landing.hidden = true;
     app.hidden = false;
     document.body.classList.add('mode-' + mode);
     document.title = 'ESCAPE OPS · ' + MODES[mode].title + ' · ' + room;
-    const mod = MODES[mode].fn();
-    mod.mount(app, { room, cam: MODES[mode].cam });
-    global.__EO_READY = { mode, room };
+    if (mode === 'control' && !isCtlAuthed(room)) {
+      mountCtlLock(room);
+    } else {
+      const mod = MODES[mode].fn();
+      mod.mount(app, { room, cam: MODES[mode].cam, clue: clueId });
+      global.__EO_READY = { mode, room, locked: false, clue: clueId };
+    }
   } else {
     initLanding();
     global.__EO_READY = { mode: 'landing', room };

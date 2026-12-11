@@ -27,7 +27,10 @@
     step: 1,
     done: [false, false, false, false, false, false],
     retryTimer: 0,
-    controlSeen: 0
+    controlSeen: 0,
+    speakerOnly: false,
+    chatOpen: false,
+    chatBound: false
   };
 
   let root = null;
@@ -58,7 +61,9 @@
     wire();
     reinforceSelfView();
     EO.Yt.init({ host: '#ytHost', badge: '#ytUnlock' });
+    EO.Wake.auto();
     startBus();
+    watchBattery();
     tick();
     uiTimer = setInterval(renderLive, 1000);
   }
@@ -74,7 +79,10 @@
           '<div class="idle-room" id="idleRoom">ROOM ' + st.room + '</div>' +
           '<button class="arm-btn" id="btnArm"><span>◉</span> 카메라 · 오디오 시작</button>' +
           '<p class="idle-note">한 번만 탭하면 관제실로 생중계됩니다.<br>화면 꺼짐 방지 · 힌트·효과음 수신 대기</p>' +
-          '<button class="btn btn-ghost btn-sm idle-spk" id="btnSpeakerIdle">🎧 스피커 연결 확인</button>' +
+          EO.speakerPanelHTML({ key: 'cam-idle', armId: 'btnSpkArmIdle', testId: 'btnSpeakerIdle',
+            armLabel: '🔊 스피커 연결 시작', testLabel: '🔔 스피커 테스트', cls: 'idle-spk-panel' }) +
+          '<button class="btn btn-sm btn-spk" id="btnSpeakerOnly">🔊 스피커만 연결 (카메라 없이)</button>' +
+          '<button class="btn btn-sm btn-ghost" id="btnQrShare">📱 QR 공유</button>' +
           '<div class="idle-status"><i class="dot" id="idleDot"></i><span id="idleStatus">연결 중…</span></div>' +
           '<div class="idle-warn" id="idleWarn" hidden></div>' +
         '</div>' +
@@ -89,13 +97,20 @@
           '<span class="live-snap" id="liveSnap" hidden>스냅샷 송출</span>' +
           '<span class="live-timer" id="liveTimer">10:00</span>' +
         '</div>' +
+        '<div class="live-spk">' +
+          EO.speakerPanelHTML({ key: 'cam-live', armId: 'btnSpkArmLive', testId: 'btnSpkTestLive',
+            armLabel: '🔊 스피커 연결', testLabel: '🔔 테스트', cls: 'compact' }) +
+        '</div>' +
         '<div class="live-area" id="liveArea">1 · 칠판</div>' +
         '<div class="live-bottom">' +
           '<button class="btn btn-sm" id="btnMic">🎙 마이크 끔</button>' +
           '<button class="btn btn-sm" id="btnFlip">⟲ 전환</button>' +
-          '<button class="btn btn-sm" id="btnSpeaker">🎧 스피커</button>' +
+          '<button class="btn btn-sm btn-spk" id="btnSpeaker">🎧 스피커</button>' +
           '<button class="btn btn-sm" id="btnStealth">🕰 위장</button>' +
           '<button class="btn btn-sm btn-ghost" id="btnStop">■ 종료</button>' +
+          '<button class="btn btn-sm btn-warn" id="btnCamCall">🚨 호출</button>' +
+          '<button class="btn btn-sm btn-spk" id="btnCamChat">💬 무전</button>' +
+          '<button class="btn btn-sm" id="btnNoise">🤫 소음</button>' +
           '<label class="vol"><span>🔊</span><input type="range" id="vol" min="0" max="100"><span class="vol-v" id="volV">85</span></label>' +
         '</div>' +
         '<div class="live-armed" id="armedBadge">수신 대기</div>' +
@@ -103,6 +118,32 @@
 
       '<div class="yt-host" id="ytHost" hidden></div>' +
       '<button class="yt-unlock" id="ytUnlock" hidden>▶ 유튜브 소리 켜기</button>' +
+
+      '<div class="cam-chat" id="camChat" hidden>' +
+        '<div class="cam-chat-head"><span>💬 무전 · 대화방</span>' +
+          '<button id="camChatClose">닫기</button>' +
+        '</div>' +
+        '<ul class="cam-chat-log" id="camChatLog"></ul>' +
+        '<div class="cam-chat-quick" id="camChatQuick">' +
+          ['다음 팀 입장 준비', '방 정리 완료', '잠깐 대기요', '힌트/도움 필요'].map((q) =>
+            '<button class="staff-q" data-chat-quick="' + q + '">' + q + '</button>').join('') +
+        '</div>' +
+        '<div class="cam-chat-row">' +
+          '<input id="camChatText" class="staff-input" placeholder="관제실·스태프에게 메시지" maxlength="80">' +
+          '<button class="btn btn-sm btn-blood" id="camSend">전송</button>' +
+        '</div>' +
+      '</div>' +
+
+      '<div class="noise-card" id="noiseCard" hidden>' +
+        '<div class="noise-head"><span>🤫 소음 감지기</span><b id="noiseVal">0</b></div>' +
+        '<div class="noise-bar"><i id="noiseBar"></i></div>' +
+        '<label class="noise-thr">기준 <input type="range" id="noiseThr" min="15" max="90" step="1" value="40"><b id="noiseThrVal">40</b></label>' +
+        '<div class="noise-btns">' +
+          '<button class="btn btn-xs btn-blood" id="btnNoiseStart">감지 시작</button>' +
+          '<button class="btn btn-xs btn-ghost" id="btnNoiseStop">중지</button>' +
+        '</div>' +
+        '<div class="noise-state" id="noiseState">대기</div>' +
+      '</div>' +
 
       '<div class="stealth" id="stealth" hidden>' +
         '<div class="stealth-clock" id="stealthClock">00:00</div>' +
@@ -126,6 +167,45 @@
     if ($('#btnSpeaker')) $('#btnSpeaker').addEventListener('click', spk);
     if ($('#btnSpeakerIdle')) $('#btnSpeakerIdle').addEventListener('click', spk);
 
+    // 🔊 스피커 연결 패널 (대기 / 생중계) · setSinkId 지원 시 출력 스피커 선택 표시
+    EO.bindSpeakerPanel('#camNode [data-spk="cam-idle"]', {
+      testText: st.cam + '번 폰 스피커 연결 확인', volume: 0.95,
+      onArm: () => { keepAwake(); refreshSpkState(); }
+    });
+    EO.bindSpeakerPanel('#camNode [data-spk="cam-live"]', {
+      testText: st.cam + '번 폰 스피커 연결 확인', volume: 0.95,
+      onArm: () => { keepAwake(); refreshSpkState(); }
+    });
+    const only = $('#btnSpeakerOnly');
+    if (only) {
+      only.addEventListener('click', async () => {
+        st.speakerOnly = true;
+        await EO.Sound.arm();
+        EO.Sound.setVolume(0.95);
+        keepAwake();
+        refreshSpkState();
+        EO.toast('🔊 스피커 전용 모드 · 카메라 없이 효과음·TTS를 받아요', { ms: 3600 });
+      });
+    }
+    const qrBtn = $('#btnQrShare');
+    if (qrBtn) qrBtn.addEventListener('click', () => { EO.shareQr(st.room); global.__EO_CAM_QR = Date.now(); });
+
+    // 🤫 소음 감지기
+    const nz = $('#btnNoise');
+    if (nz) nz.addEventListener('click', () => {
+      const c = $('#noiseCard');
+      if (c) c.hidden = !c.hidden;
+    });
+    const nth = $('#noiseThr');
+    if (nth) nth.addEventListener('input', () => {
+      EO.Noise.threshold = parseInt(nth.value, 10) || 40;
+      $('#noiseThrVal').textContent = nth.value;
+    });
+    const nStart = $('#btnNoiseStart');
+    if (nStart) nStart.addEventListener('click', startNoise);
+    const nStop = $('#btnNoiseStop');
+    if (nStop) nStop.addEventListener('click', stopNoise);
+
     const vol = $('#vol');
     vol.value = String(Math.round(st.volume * 100));
     $('#volV').textContent = String(Math.round(st.volume * 100));
@@ -134,6 +214,23 @@
       $('#volV').textContent = vol.value;
       EO.Sound.setVolume(st.volume);
       EO.store.set('vol', st.volume);
+    });
+
+    // 🚨 호출 · 💬 무전 서랍
+    $('#btnCamCall').addEventListener('click', () => {
+      const from = 'CAM ' + st.cam;
+      EO.Alarm.fire(from);
+      if (bus) bus.pub('s', { k: 'page_all', from: from });
+      EO.haptic([60, 80, 60]);
+    });
+    $('#btnCamChat').addEventListener('click', openChat);
+    $('#camChatClose').addEventListener('click', closeChat);
+    EO.$$('#camChatQuick [data-chat-quick]').forEach((b) => {
+      b.addEventListener('click', () => sendChat(b.dataset.chatQuick));
+    });
+    $('#camSend').addEventListener('click', () => sendChat($('#camChatText').value));
+    $('#camChatText').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); sendChat($('#camChatText').value); }
     });
 
     // 화면 터치하면 조작부가 다시 보인다
@@ -207,6 +304,24 @@
     } else if (msg.k === 'yt_stop') {
       if (!targeted(msg.target)) return;
       EO.Yt.stop();
+    } else if (msg.k === 'page_all') {
+      // 🚨 단체 호출 — 대상과 무관하게 모든 기기가 울린다
+      EO.Alarm.fire(msg.from || '전체');
+    } else if (msg.k === 'chat_sync') {
+      if (EO.Chat.merge(st.room, msg.items) && st.chatOpen) renderChat();
+    } else if (msg.k === 'panic') {
+      // 🛑 비상 정지 — 모든 소리·영상 연출을 즉시 내린다
+      if (EO.Noise) EO.Noise.stop();
+      EO.Panic.fire(msg.from || '전체');
+      if (st.chatOpen) addChat({ kind: 'panic', text: '비상 정지 (PANIC)', from: msg.from || '관제실', at: Date.now(), dir: 'in' });
+    } else if (msg.k === 'tension') {
+      if (!targeted(msg.target)) return;
+      EO.Tension.set(msg.level);
+    } else if (msg.k === 'noise_cfg') {
+      if (!targeted(msg.target)) return;
+      if (msg.threshold) EO.Noise.threshold = msg.threshold;
+      if (msg.enabled) startNoise(msg.threshold);
+      else stopNoise();
     }
   }
 
@@ -246,9 +361,137 @@
     const layer = EO.$('#fxLayer');
     if (msg.kind === 'sound') EO.Sound.play(msg.sound);
     else if (msg.kind === 'flash') EO.Visual.flash(layer);
+    else if (msg.kind === 'footstep') EO.Sound.footstep(msg.volume);
+    else if (msg.kind === 'strobe') EO.Visual.strobe(layer, msg.pattern, st.stream);
+    else if (msg.kind === 'glitch') EO.Visual.glitch(layer);
     else if (msg.kind === 'blackout') EO.Visual.blackout(layer, msg.dur || 4500);
     else if (msg.kind === 'alert') { EO.Visual.alert(layer, '긴급 경고'); EO.Sound.play('siren'); }
     else if (msg.kind === 'stop') { EO.Sound.stop(); EO.Visual.clearAll(layer); }
+  }
+
+  /* ---------------- 🤫 소음 감지기 ---------------- */
+
+  async function startNoise(threshold) {
+    const thr = threshold !== undefined ? threshold : (parseInt((EO.$('#noiseThr') || {}).value, 10) || 40);
+    EO.Noise.onLevel = (lv) => {
+      const bar = EO.$('#noiseBar');
+      if (bar) bar.style.width = Math.min(100, lv) + '%';
+      const v = EO.$('#noiseVal');
+      if (v) v.textContent = String(lv);
+    };
+    EO.Noise.onAlert = (v) => {
+      if (bus) bus.pub('s', { k: 'noise_alert', cam: st.cam, volume: v, time: Date.now() });
+      const s = EO.$('#noiseState');
+      if (s) s.textContent = '⚠ 소음 초과 ' + v;
+    };
+    const ok = await EO.Noise.start(thr);
+    if (!ok) { EO.toast('마이크를 열 수 없어요 · 권한을 확인해 주세요', { tone: 'warn' }); return false; }
+    const s = EO.$('#noiseState');
+    if (s) s.textContent = '감지 중 · 기준 ' + thr;
+    global.__EO_NOISE_STARTED = Date.now();
+    EO.toast('🤫 소음 감지 시작 · 기준 ' + thr, { ms: 3000 });
+    return true;
+  }
+
+  function stopNoise() {
+    EO.Noise.stop();
+    const s = EO.$('#noiseState');
+    if (s) s.textContent = '대기';
+    const bar = EO.$('#noiseBar');
+    if (bar) bar.style.width = '0%';
+    global.__EO_NOISE_STOPPED = Date.now();
+  }
+
+  /* ---------------- 💬 무전 서랍 (스태프·관제실 대화) ---------------- */
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  // 서랍을 열었을 때만 스태프 무전(stf)을 구독한다 — 방 안 플레이어에게 스포일러가 새지 않게
+  function openChat() {
+    const d = EO.$('#camChat');
+    if (!d) return;
+    d.hidden = false;
+    st.chatOpen = true;
+    if (!st.chatBound) {
+      st.chatBound = true;
+      if (bus) {
+        bus.on('stf', onChatRadio);
+        if (bus.joinStaff) bus.joinStaff();
+      }
+    }
+    renderChat();
+    setTimeout(() => { const i = EO.$('#camChatText'); if (i) i.focus(); }, 60);
+    global.__EO_CAM_CHAT = true;
+  }
+
+  function closeChat() {
+    const d = EO.$('#camChat');
+    if (d) d.hidden = true;
+    st.chatOpen = false;
+    global.__EO_CAM_CHAT = false;
+  }
+
+  function addChat(entry) {
+    EO.Chat.add(st.room, entry);
+    renderChat();
+  }
+
+  function renderChat() {
+    const ul = EO.$('#camChatLog');
+    if (!ul) return;
+    const list = EO.Chat.recent(st.room, 20);
+    if (!list.length) {
+      ul.innerHTML = '<li class="cam-chat-item"><span class="txt">아직 대화가 없어요 · 무전을 보내 보세요</span></li>';
+      return;
+    }
+    ul.innerHTML = list.map((r) => {
+      const d = new Date(r.at || Date.now());
+      const time = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+      const body = r.kind === 'voice'
+        ? '🎙 음성 무전 · ' + (Math.round((r.dur || 0) / 100) / 10) + '초'
+        : (r.kind === 'call' ? '🚨 ' + (r.text || '전체 호출')
+          : (r.kind === 'panic' ? '🛑 ' + (r.text || '비상 정지') : (r.text || '')));
+      return '<li class="cam-chat-item' + (r.dir === 'out' ? ' out' : '') + '">' +
+        '<span class="from">' + esc(r.from || '') + '</span>' +
+        '<span class="txt">' + esc(body) + '</span>' +
+        '<time>' + time + '</time>' +
+      '</li>';
+    }).join('');
+  }
+
+  function sendChat(text) {
+    const body = String(text || '').trim();
+    if (!body) { EO.toast('보낼 메시지를 입력하세요'); return; }
+    if (!bus) return;
+    const from = 'CAM ' + st.cam;
+    const id = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    bus.pub('stf', { k: 'radio', kind: 'text', text: body, from: from, role: st.role, target: 'all', id: id });
+    addChat({ id: id, kind: 'text', text: body, from: from, at: Date.now(), dir: 'out' });
+    const i = EO.$('#camChatText');
+    if (i) i.value = '';
+    EO.haptic(10);
+  }
+
+  // 서랍이 열려 있을 때만 무전을 받아 보여 준다
+  function onChatRadio(msg) {
+    if (!msg || msg.k !== 'radio') return;
+    if (!st.chatOpen) return;
+    if (msg.target === 'control') return;
+    const from = msg.from || '무전';
+    if (msg.kind === 'voice' && msg.data) {
+      addChat({ id: msg.id, kind: 'voice', mime: msg.mime, dur: msg.dur, from: from, at: Date.now(), dir: 'in' });
+      if (st.armed) {
+        EO.Sound.play('chime');
+        setTimeout(() => EO.Sound.playRadio(msg.data, msg.mime), 240);
+      }
+      EO.toast('🔊 ' + from + ' 음성 무전', { ms: 3000 });
+    } else if (msg.kind === 'text' && msg.text) {
+      addChat({ id: msg.id, kind: msg.call ? 'call' : 'text', text: msg.text, from: from, at: Date.now(), dir: 'in' });
+      if (st.armed) EO.Sound.play('chime');
+      EO.toast('📢 ' + from + ' · ' + msg.text, { ms: 5000 });
+    }
   }
 
   /* ---------------- 스냅샷 폴백 (WebRTC 막힘 대비) ---------------- */
@@ -491,6 +734,8 @@
 
   function stopAll() {
     st.armed = false;
+    if (EO.Noise) EO.Noise.stop();
+    if (EO.Tension) EO.Tension.set(0);
     closePc();
     stopSnap();
     if (st.stream) { st.stream.getTracks().forEach((t) => t.stop()); st.stream = null; }
@@ -502,6 +747,33 @@
     st.stealth = false;
     st.link = 'idle';
     renderLink();
+  }
+
+  function refreshSpkState() {
+    const badge = EO.$('#armedBadge');
+    if (badge && st.speakerOnly) badge.textContent = '🔊 스피커 전용 · 수신 대기';
+    global.__EO_SPEAKER_ONLY = !!st.speakerOnly;
+  }
+
+  /* ---------------- 🔋 배터리 잔량 (지원 기기만) ---------------- */
+
+  async function watchBattery() {
+    if (!navigator.getBattery) { global.__EO_BATTERY = 'unsupported'; return; }
+    try {
+      const b = await navigator.getBattery();
+      const send = () => {
+        st.battery = { level: Math.round(b.level * 100), charging: !!b.charging };
+        if (bus) bus.payload = Object.assign({}, bus.payload, { bat: st.battery });
+        if (bus && bus.announce) bus.announce();
+        global.__EO_BATTERY = st.battery;
+      };
+      b.addEventListener('levelchange', send);
+      b.addEventListener('chargingchange', send);
+      send();
+      st.batTimer = setInterval(send, 60000);
+    } catch (e) {
+      global.__EO_BATTERY = 'fail';
+    }
   }
 
   async function keepAwake() {

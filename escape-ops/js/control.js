@@ -52,6 +52,12 @@
 
   const STAFF_QUICK = ['다음 팀 입장 준비', '방 정리 완료', '잠깐 대기요', '힌트/도움 필요'];
 
+  const GHOST = ['뒤돌아보지 마', '발밑을 봐', '아직 한 명 더 있어', '숨 쉬지 마'];
+  const DRAWER_SMS = ['너 지금 내 자리 앞에 서 있어.', '방금 문 뒤에서 소리 들렸지?', '고개 들지 마. 천장 보지 마.'];
+
+  let relayTimers = [];
+  let tensionTimer = 0;
+
   const ICE = {
     iceServers: [
       { urls: 'stun:stun.l.google.com:19302' },
@@ -75,6 +81,9 @@
     cams: {},
     ytStates: {},
     ytVid: '',
+    ytPending: null,
+    ytNone: null,
+    clues: null,
     waitCount: 0,
     waitTeams: 0,
     waitTs: 0,
@@ -102,6 +111,9 @@
     st.devices = {};
     st.cams = {};
     st.ytStates = {};
+    st.ytPending = null;
+    st.ytNone = null;
+    st.clues = loadClues();
     st.waitCount = 0;
     st.waitTeams = 0;
     st.radioLog = [];
@@ -112,6 +124,7 @@
     renderAll();
     tick();
     uiTimer = setInterval(renderLive, 1000);
+    EO.Wake.auto();
     st.mounted = true;
   }
 
@@ -126,8 +139,10 @@
           '<button class="btn btn-ghost btn-sm" id="btnRollRoom" title="새 룸 코드 생성" aria-label="새 룸 코드">🎲</button>' +
           '<button class="btn btn-ghost btn-sm" id="btnQr">QR · 링크</button>' +
           '<button class="btn btn-ghost btn-sm" id="btnTv">📺 TV 연결</button>' +
+          '<button class="btn btn-ghost btn-sm btn-spk" id="btnSpeaker">🎧 스피커</button>' +
         '</div>' +
         '<div class="devices" id="devices"></div>' +
+        '<button class="btn btn-blood btn-sm panic-btn" id="btnPanic">🛑 PANIC</button>' +
         '<div class="live" id="live"><i class="dot"></i><span class="live-t">연결 중…</span></div>' +
       '</header>' +
 
@@ -143,6 +158,11 @@
             '<button class="btn btn-sm" id="btnPlus">+1분</button>' +
             '<button class="btn btn-sm" id="btnMinus">−1분</button>' +
             '<button class="btn btn-sm btn-ghost" id="btnReset">10:00 리셋</button>' +
+          '</div>' +
+          '<div class="macro-row" id="macroRow">' +
+            '<button class="btn btn-xs" data-macro="opening">🎬 오프닝</button>' +
+            '<button class="btn btn-xs" data-macro="powercut">⚡ 정전 연출</button>' +
+            '<button class="btn btn-xs" data-macro="ending">🏁 엔딩</button>' +
           '</div>' +
         '</div>' +
         '<div class="progress">' +
@@ -187,10 +207,61 @@
                 '</button>').join('') +
             '</div>' +
             '<div class="fx-row">' +
-              '<button class="btn btn-sm" data-fx="flash">⚡ 플래시</button>' +
+              '<button class="btn btn-sm" data-fx="strobe-single">⚡ 단발 섬광</button>' +
+              '<button class="btn btn-sm" data-fx="strobe-double">⚡⚡ 2연타 번개</button>' +
+              '<button class="btn btn-sm" data-fx="strobe-flicker">💀 형광등 점멸</button>' +
               '<button class="btn btn-sm" data-fx="blackout">⬛ 암전</button>' +
+              '<button class="btn btn-sm" data-fx="glitch">📺 글리치</button>' +
               '<button class="btn btn-sm btn-warn" data-fx="alert">⚠ 긴급 경고</button>' +
               '<button class="btn btn-sm btn-ghost" data-fx="stop">🔇 정지</button>' +
+            '</div>' +
+
+            '<div class="mini-sec">' +
+              '<div class="mini-h"><span>💓 공포 텐션</span><b id="tensionVal">0% · 45 BPM</b></div>' +
+              '<input type="range" id="tension" class="range" min="0" max="100" step="1" value="0" aria-label="공포 텐션">' +
+              '<div class="mini-btns">' +
+                '<button class="btn btn-xs" data-tension="30">30%</button>' +
+                '<button class="btn btn-xs" data-tension="60">60%</button>' +
+                '<button class="btn btn-xs" data-tension="100">100%</button>' +
+                '<button class="btn btn-xs btn-ghost" id="btnTensionOff">0%</button>' +
+              '</div>' +
+            '</div>' +
+
+            '<div class="mini-sec">' +
+              '<div class="mini-h"><span>👣 폰 3대 입체 발소리</span></div>' +
+              '<div class="mini-btns">' +
+                '<button class="btn btn-xs" data-step="fwd">👣 1 → 2 → 3</button>' +
+                '<button class="btn btn-xs" data-step="back">👣 3 → 2 → 1</button>' +
+                '<button class="btn btn-xs" data-step="rand">👻 사방 무작위</button>' +
+              '</div>' +
+            '</div>' +
+
+            '<div class="mini-sec">' +
+              '<div class="mini-h"><span>📺 TV 암전 공포</span><b id="ghostOpVal">0.18</b></div>' +
+              '<input type="range" id="ghostOpacity" class="range" min="0.08" max="0.6" step="0.04" value="0.18" aria-label="TV 귀신 투명도">' +
+              '<div class="mini-btns ghost-presets" id="ghostPresets">' +
+                GHOST.map((g) => '<button class="btn btn-xs" data-ghost="' + esc(g) + '">' + g + '</button>').join('') +
+                '<button class="btn btn-xs btn-ghost" data-ghost-opt="eyes">👁️ 눈동자만</button>' +
+              '</div>' +
+              '<div class="yt-row"><input id="ghostText" class="staff-input" placeholder="직접 문구" maxlength="40"><button class="btn btn-xs btn-blood" id="btnGhostSend">2.5초 송출</button></div>' +
+            '</div>' +
+
+            '<div class="mini-sec">' +
+              '<div class="mini-h"><span>📵 서랍 폰 무음 문자</span><small id="drawerState">대기</small></div>' +
+              '<div class="mini-btns" id="drawerPresets">' +
+                DRAWER_SMS.map((s) => '<button class="btn btn-xs" data-sms="' + esc(s) + '">' + esc(s) + '</button>').join('') +
+                '<button class="btn btn-xs btn-ghost" data-sms="clear">clear · 다시 암전</button>' +
+              '</div>' +
+              '<div class="yt-row"><input id="drawerText" class="staff-input" placeholder="직접 문구" maxlength="60"><button class="btn btn-xs btn-blood" id="btnDrawerSend">전송</button></div>' +
+            '</div>' +
+
+            '<div class="mini-sec">' +
+              '<div class="mini-h"><span>🤫 소음 감지기 원격</span><b id="noiseCfgVal">40</b></div>' +
+              '<input type="range" id="noiseThr" class="range" min="15" max="90" step="1" value="40" aria-label="소음 기준">' +
+              '<div class="mini-btns">' +
+                '<button class="btn btn-xs btn-blood" id="btnNoiseOn">감지 켜기</button>' +
+                '<button class="btn btn-xs btn-ghost" id="btnNoiseOff">끄기</button>' +
+              '</div>' +
             '</div>' +
             '<div class="yt-box" id="ytBox">' +
               '<div class="yt-head"><span>유튜브 BGM · 사운드</span><span class="yt-state" id="ytStatus" data-state="idle">대기</span></div>' +
@@ -218,7 +289,13 @@
               '<button class="btn btn-sm btn-blood" id="btnStaffText">전송</button>' +
             '</div>' +
             '<div class="staff-row">' +
-              '<button class="btn btn-sm" id="btnStaffTalk">🎙 스태프에게 말하기</button>' +
+              '<button class="btn btn-sm btn-blood page-all-btn" id="btnPageAll">🚨 단체 호출!</button>' +
+            '</div>' +
+            '<div class="staff-row">' +
+              '<button class="btn btn-sm btn-blood" id="btnStaffTalk">🎙 스태프에게 말하기</button>' +
+            '</div>' +
+            '<div class="staff-row">' +
+              '<button class="btn btn-sm" id="btnStaffCall">🔔 스태프 호출</button>' +
               '<button class="btn btn-sm btn-ghost" id="btnStaffListen">🔊 무전 듣기</button>' +
             '</div>' +
             '<ul class="radio-log" id="radioLog"><li class="radio-empty">스태프 무전 대기 중</li></ul>' +
@@ -237,6 +314,15 @@
               '<button class="btn btn-ghost btn-sm" id="btnSpeakOnly">음성만</button>' +
             '</div>' +
             '<ul class="hint-log" id="hintLog"></ul>' +
+          '</div>' +
+
+          '<div class="panel ops-panel clue-panel">' +
+            '<div class="panel-h"><span>📍 단서 발견 현황</span><small id="clueCount">0 / 6</small></div>' +
+            '<ul class="clue-list" id="clueList"></ul>' +
+            '<div class="clue-btns">' +
+              '<button class="btn btn-xs" id="btnClueQr">📜 단서 QR</button>' +
+              '<button class="btn btn-xs btn-ghost" id="btnClueReset">초기화</button>' +
+            '</div>' +
           '</div>' +
 
           '<div class="panel ops-panel log-panel">' +
@@ -264,6 +350,7 @@
       '</div>' +
       '<div class="cam-bar">' +
         '<span class="cam-name">CAM ' + n + '</span>' +
+        '<span class="cam-bat" id="b' + n + '" hidden></span>' +
         '<span class="cam-state" id="s' + n + '">대기</span>' +
         '<span class="cam-btns">' +
           '<button class="ibtn" data-snap="' + n + '" title="스냅샷 모드" aria-label="스냅샷 모드" aria-pressed="false">▤</button>' +
@@ -348,6 +435,9 @@
     EO.$$('.fx-row [data-fx]').forEach((b) => {
       b.addEventListener('click', () => sendFx(b.dataset.fx));
     });
+    EO.$$('#macroRow [data-macro]').forEach((b) => {
+      b.addEventListener('click', () => runMacro(b.dataset.macro));
+    });
 
     EO.$$('.presets .preset').forEach((p) => {
       p.addEventListener('click', () => {
@@ -376,6 +466,72 @@
     // 📺 TV 연결 (OPS / HDMI)
     EO.$('#btnTv').addEventListener('click', showTvConnect);
 
+    // 📍 단서 현황
+    EO.$('#btnClueReset').addEventListener('click', () => {
+      st.clues = {};
+      saveClues();
+      renderClues();
+      bus.pub('s', { k: 'clue_reset' });
+      addLog('📍 단서 현황 초기화', 'dim');
+      EO.toast('단서 현황을 초기화했어요');
+    });
+    EO.$('#btnClueQr').addEventListener('click', () => showQr(null, true));
+
+    // 🎧 스피커 연결 확인
+    EO.$('#btnSpeaker').addEventListener('click', () => EO.Sound.testSpeaker('관제실 스피커 확인'));
+
+    // 🛑 비상 정지 (PANIC)
+    EO.$('#btnPanic').addEventListener('click', panic);
+
+    // 💓 공포 텐션
+    const tr = EO.$('#tension');
+    tr.addEventListener('input', () => { setTension(parseInt(tr.value, 10), 300); });
+    EO.$$('[data-tension]').forEach((b) => {
+      b.addEventListener('click', () => {
+        tr.value = b.dataset.tension;
+        setTension(parseInt(b.dataset.tension, 10), 0);
+      });
+    });
+    EO.$('#btnTensionOff').addEventListener('click', () => { tr.value = '0'; setTension(0, 0); });
+
+    // 👣 발소리 릴레이
+    EO.$$('[data-step]').forEach((b) => {
+      b.addEventListener('click', () => footstepRelay(b.dataset.step));
+    });
+
+    // 📺 TV 암전 공포 연출
+    const op = EO.$('#ghostOpacity');
+    op.addEventListener('input', () => { EO.$('#ghostOpVal').textContent = Number(op.value).toFixed(2); });
+    EO.$$('[data-ghost]').forEach((b) => {
+      b.addEventListener('click', () => sendGhost(b.dataset.ghost, true));
+    });
+    EO.$$('[data-ghost-opt]').forEach((b) => {
+      b.addEventListener('click', () => sendGhost('', false));
+    });
+    EO.$('#btnGhostSend').addEventListener('click', () => {
+      const t = (EO.$('#ghostText').value || '').trim();
+      if (!t) { EO.toast('띄울 문구를 입력해 주세요'); return; }
+      sendGhost(t, false);
+      EO.$('#ghostText').value = '';
+    });
+
+    // 📵 서랍 폰 무음 문자
+    EO.$$('[data-sms]').forEach((b) => {
+      b.addEventListener('click', () => sendGhostSms(b.dataset.sms));
+    });
+    EO.$('#btnDrawerSend').addEventListener('click', () => {
+      const t = (EO.$('#drawerText').value || '').trim();
+      if (!t) { EO.toast('보낼 문구를 입력해 주세요'); return; }
+      sendGhostSms(t);
+      EO.$('#drawerText').value = '';
+    });
+
+    // 🤫 소음 감지기 원격 설정
+    const nth = EO.$('#noiseThr');
+    nth.addEventListener('input', () => { EO.$('#noiseCfgVal').textContent = nth.value; });
+    EO.$('#btnNoiseOn').addEventListener('click', () => sendNoiseCfg(true));
+    EO.$('#btnNoiseOff').addEventListener('click', () => sendNoiseCfg(false));
+
     // 대기 인원 · 대기 팀
     EO.$$('[data-wait]').forEach((b) => {
       b.addEventListener('click', () => bumpWait(b.dataset.wait, parseInt(b.dataset.delta, 10)));
@@ -402,8 +558,20 @@
       if (e.key === 'Enter') { e.preventDefault(); onStaffTextSend(); }
     });
     EO.$('#btnStaffTalk').addEventListener('click', onStaffTalk);
+    EO.$('#btnStaffCall').addEventListener('click', () => {
+      EO.Sound.arm();
+      sendStaffCall();
+    });
+    EO.$('#btnPageAll').addEventListener('click', () => {
+      EO.Sound.arm();
+      pageAll('관제실');
+    });
     EO.$('#btnStaffListen').addEventListener('click', () => {
-      EO.Sound.arm().then(() => EO.toast('무전 소리 준비 완료'));
+      EO.Sound.arm().then(() => {
+        const b = EO.$('#btnStaffListen');
+        if (b) b.classList.add('on');
+        EO.toast('무전 소리 준비 완료');
+      });
     });
 
     reinforceVideos();
@@ -482,17 +650,53 @@
       publishTimer();
       publishProgress();
       publishWait();
+      syncChat();
     } else if (msg.k === 'wait') {
       applyWait(msg, false);
+    } else if (msg.k === 'chat_sync') {
+      if (EO.Chat.merge(st.room, msg.items)) renderRadioLog();
     } else if (msg.k === 'yt_state') {
       if (!msg.role) return;
       st.ytStates[msg.role] = { state: msg.state, vid: msg.vid || '', at: Date.now() };
       renderYtStatus();
+    } else if (msg.k === 'page_all') {
+      // 다른 기기가 보낸 단체 호출 — 내 화면에서도 울린다
+      EO.Alarm.fire(msg.from || '전체');
+      pushRadio({ id: 'p' + (msg.ts || Date.now()) + (msg.cid || ''), kind: 'call', text: '전체 호출', from: msg.from || '전체', at: Date.now(), dir: 'in' });
+      addLog('🚨 단체 호출 수신 · ' + (msg.from || '전체'), 'warn');
+    } else if (msg.k === 'clue_found') {
+      markClue(msg.id, msg.title, msg.time || Date.now());
+      pushRadio({ id: 'c' + msg.id + (msg.ts || ''), kind: 'text', text: '📍 단서 발견 · ' + (msg.title || ('단서 ' + msg.id)), from: '단서', at: Date.now(), dir: 'in' });
+      addLog('📍 단서 발견 · ' + (msg.title || msg.id), 'good');
+    } else if (msg.k === 'clue_reset') {
+      st.clues = {};
+      saveClues();
+      renderClues();
+      addLog('📍 단서 현황 초기화 수신', 'dim');
+    } else if (msg.k === 'clue_set') {
+      EO.saveClue(st.room, msg.id, { title: msg.title, body: msg.body });
+      renderClues();
+      addLog('📜 단서 ' + msg.id + ' 수정 수신', 'dim');
+    } else if (msg.k === 'noise_alert') {
+      const who = 'CAM ' + (msg.cam || '?');
+      addLog('⚠️ ' + who + ' 소음 초과 (' + (msg.volume || 0) + ')', 'warn');
+      EO.toast('⚠️ ' + who + ' 소음 초과 · 볼륨 ' + (msg.volume || 0), { tone: 'warn', ms: 4200 });
+    } else if (msg.k === 'panic') {
+      // 다른 기기가 누른 비상 정지
+      if (st.running) pauseTimer();
+      stopRelay();
+      const tr2 = EO.$('#tension');
+      if (tr2) tr2.value = '0';
+      const tv2 = EO.$('#tensionVal');
+      if (tv2) tv2.textContent = '0% · 45 BPM';
+      EO.Panic.fire(msg.from || '전체');
+      pushRadio({ id: 'x' + (msg.ts || Date.now()) + (msg.cid || ''), kind: 'panic', text: '비상 정지 (PANIC)', from: msg.from || '전체', at: Date.now(), dir: 'in' });
+      addLog('🛑 PANIC 수신 · ' + (msg.from || '전체'), 'warn');
     }
   }
 
   function onPresence(msg, cid) {
-    st.devices[cid] = { role: msg.role, at: Date.now() };
+    st.devices[cid] = { role: msg.role, at: Date.now(), bat: msg.bat || null };
     if (msg.role && msg.role !== 'control') {
       const cur = st.devices[cid].role;
       if (cur === 'cam1' || cur === 'cam2' || cur === 'cam3') {
@@ -542,6 +746,44 @@
     publishTimer();
     renderTimer();
     addLog('타이머 리셋 · 10:00', 'dim');
+  }
+
+  function setStep(n) {
+    st.step = Math.max(1, Math.min(6, n));
+    st.done = [false, false, false, false, false, false];
+    publishProgress();
+    renderProgress();
+  }
+
+  /* ---------------- 🎬 시퀀스 매크로 ---------------- */
+
+  function runMacro(kind) {
+    if (kind === 'opening') {
+      // 1번 구역 + 10:00 타이머 시작 + 심장박동 BGM
+      setStep(1);
+      st.remain = DEFAULT_TOTAL;
+      st.running = false;
+      startTimer();
+      bus.pub('s', { k: 'fx', kind: 'sound', sound: 'heart', target: 'all' });
+      addLog('🎬 오프닝 · 구역 1 · 10:00 시작 · 심장박동 BGM', 'good');
+      EO.toast('🎬 오프닝 시작 · 1구역 · 10:00 · 심장박동');
+    } else if (kind === 'powercut') {
+      // TV/전체 암전 + 철문 쿵 + 귀신 속삭임
+      bus.pub('s', { k: 'fx', kind: 'blackout', target: 'all', dur: 5200 });
+      setTimeout(() => bus.pub('s', { k: 'fx', kind: 'sound', sound: 'slam', target: 'all' }), 250);
+      setTimeout(() => bus.pub('s', { k: 'fx', kind: 'sound', sound: 'whisper', target: 'all' }), 1600);
+      addLog('⚡ 정전 연출 · 암전 + 철문 쿵 + 속삭임', 'good');
+      EO.toast('⚡ 정전 연출 송출');
+    } else if (kind === 'ending') {
+      // 타이머 정지 + BGM 정지 + 사이렌/알림
+      if (st.running) pauseTimer();
+      bus.pub('s', { k: 'fx', kind: 'stop', target: 'all' });
+      setTimeout(() => bus.pub('s', { k: 'fx', kind: 'sound', sound: 'siren', target: 'all' }), 220);
+      setTimeout(() => bus.pub('s', { k: 'fx', kind: 'sound', sound: 'chime', target: 'all' }), 1700);
+      addLog('🏁 엔딩 · 타이머 정지 · 사이렌 + 알림', 'good');
+      EO.toast('🏁 엔딩 연출 · 타이머 정지 + 사이렌');
+    }
+    EO.haptic(14);
   }
 
   function publishTimer() {
@@ -603,9 +845,31 @@
     });
   }
 
+  /* ---------------- 🛑 비상 정지 (PANIC) ---------------- */
+
+  function panic() {
+    if (st.running) pauseTimer();          // 1) 타이머 즉시 정지
+    stopRelay();                            // 2) 발소리 릴레이 타이머 중단
+    clearTimeout(tensionTimer);
+    const tr = EO.$('#tension');
+    if (tr) tr.value = '0';
+    const tv = EO.$('#tensionVal');
+    if (tv) tv.textContent = '0% · 45 BPM';
+    bus.pub('s', { k: 'panic', from: '관제실' });   // 3) 전 기기 브로드캐스트
+    panicLocal('관제실');                    // 4) 이 화면도 즉시 정리
+    addLog('🛑 비상 정지 (PANIC) → 전 기기', 'warn');
+    EO.toast('🛑 비상 정지 · 모든 사운드와 연출을 멈췄어요', { tone: 'warn', ms: 4200 });
+  }
+
+  function panicLocal(from) {
+    EO.Panic.fire(from);
+    pushRadio({ id: 'x' + Date.now().toString(36), kind: 'panic', text: '비상 정지 (PANIC)', from: from || '관제실', at: Date.now(), dir: from ? 'in' : 'out' });
+  }
+
   function renderLive() {
     renderDevices();
     renderCamStates();
+    renderBattery();
     renderWait();
     renderStaffCount();
     renderYtStatus();
@@ -670,6 +934,30 @@
     renderCamStates();
     renderWait();
     renderStaffCount();
+    renderClues();
+  }
+
+  // 🔋 폰 배터리 잔량 (getBattery 지원 기기만 payload.bat으로 보내온다)
+  function renderBattery() {
+    for (let n = 1; n <= 3; n++) {
+      const el = EO.$('#b' + n);
+      if (!el) continue;
+      let best = null;
+      Object.keys(st.devices).forEach((cid) => {
+        const d = st.devices[cid];
+        if (!d || d.role !== 'cam' + n || !d.bat) return;
+        if (Date.now() - d.at > 15000) return;
+        if (!best || d.at > best.at) best = d;
+      });
+      if (best && typeof best.bat.level === 'number') {
+        el.textContent = (best.bat.charging ? '⚡' : '🔋') + ' ' + best.bat.level + '%';
+        el.hidden = false;
+        el.className = 'cam-bat' + (best.bat.level <= 20 ? ' low' : '');
+      } else {
+        el.textContent = '';
+        el.hidden = true;
+      }
+    }
   }
 
   function renderDevices() {
@@ -985,6 +1273,13 @@
   }
 
   function sendFx(kind) {
+    if (kind.indexOf('strobe-') === 0) {
+      const pattern = kind.slice(7);
+      bus.pub('s', { k: 'fx', kind: 'strobe', pattern: pattern, target: st.target });
+      addLog('번개 연출 · ' + pattern + ' → ' + targetLabel());
+      EO.haptic(10);
+      return;
+    }
     if (kind === 'blackout') bus.pub('s', { k: 'fx', kind: 'blackout', target: st.target, dur: 4500 });
     else if (kind === 'stop') bus.pub('s', { k: 'fx', kind: 'stop', target: st.target });
     else bus.pub('s', { k: 'fx', kind: kind, target: st.target });
@@ -1087,21 +1382,66 @@
   function renderYtStatus() {
     const el = EO.$('#ytStatus');
     if (!el) return;
-    const roles = ['cam1', 'cam2', 'cam3', 'tv'].filter((r) => st.ytStates[r] && Date.now() - st.ytStates[r].at < 20000);
-    if (!roles.length) {
-      if (el.dataset.state !== 'idle') {
-        el.textContent = '대기';
-        el.dataset.state = 'idle';
-        el.className = 'yt-state';
-      }
+    const now = Date.now();
+
+    // 대상 기기가 없어서 재생을 보내지 못한 경우 (8초 동안 안내 유지)
+    if (st.ytNone && now - st.ytNone.at < 8000) {
+      setYtStatus('대상 기기 없음', 'offline');
       return;
     }
-    const latest = roles.map((r) => st.ytStates[r]).sort((a, b) => b.at - a.at)[0];
-    el.textContent = roles.map((r) =>
-      (r === 'tv' ? 'TV' : r.slice(3) + '번') + ' ' + (YT_STATE_KO[st.ytStates[r].state] || st.ytStates[r].state)
-    ).join(' · ');
-    el.dataset.state = latest.state;
-    el.className = 'yt-state st-' + latest.state;
+
+    const roles = targetRoles().filter((r) => st.ytStates[r] && now - st.ytStates[r].at < 20000);
+    if (roles.length) {
+      const blocked = roles.filter((r) => st.ytStates[r].state === 'blocked');
+      if (blocked.length) {
+        st.ytPending = null;
+        setYtStatus(blocked.map(roleKo).join(' · ') + '에서 ▶ 탭 필요', 'blocked');
+        return;
+      }
+      const latest = roles.map((r) => st.ytStates[r]).sort((a, b) => b.at - a.at)[0];
+      setYtStatus(roles.map((r) => roleKo(r) + ' ' + (YT_STATE_KO[st.ytStates[r].state] || st.ytStates[r].state)).join(' · '), latest.state);
+      if (roles.some((r) => st.ytStates[r].state !== 'loading')) st.ytPending = null;
+      return;
+    }
+
+    // 명령은 보냈지만 기기 응답이 없는 경우
+    const p = st.ytPending;
+    if (p) {
+      const age = now - p.at;
+      if (age < 4000) return;                                  // '명령 전송…' 유지
+      if (age < 12000) { setYtStatus('응답 대기 중 (폰 화면 확인)', 'loading'); return; }
+      setYtStatus('응답 없음 · 폰 화면 확인', 'offline');
+      return;
+    }
+
+    if (el.dataset.state !== 'idle') setYtStatus('대기', 'idle');
+  }
+
+  function setYtStatus(text, state) {
+    const el = EO.$('#ytStatus');
+    if (!el) return;
+    el.textContent = text;
+    el.dataset.state = state;
+    el.className = 'yt-state st-' + state;
+  }
+
+  function roleKo(r) {
+    return r === 'tv' ? 'TV' : r.slice(3) + '번';
+  }
+
+  function targetRoles() {
+    return st.target === 'all' ? ['cam1', 'cam2', 'cam3', 'tv'] : [st.target];
+  }
+
+  // 관제실이 최근(15초) 본 기기 중 대상 역할만
+  function onlineTargetRoles() {
+    const now = Date.now();
+    const seen = {};
+    Object.keys(st.devices).forEach((cid) => {
+      const d = st.devices[cid];
+      if (now - d.at < 15000) seen[d.role] = true;
+    });
+    return targetRoles().filter((r) => seen[r]);
   }
 
   function sendYt(cmd, id, name) {
@@ -1113,26 +1453,192 @@
         if (input) input.focus();
         return;
       }
+      // 온라인 기기가 한 대도 없으면 무한 '명령 전송…' 대신 바로 알린다
+      const online = onlineTargetRoles();
+      if (!online.length) {
+        st.ytPending = null;
+        st.ytNone = { at: Date.now(), target: st.target };
+        setYtStatus('대상 기기 없음', 'offline');
+        EO.toast('연결된 폰이나 TV가 없어요 · 먼저 기기를 연결해 주세요', { tone: 'warn', ms: 4200 });
+        addLog('유튜브 재생 불가 · 대상 기기 없음 (' + targetLabel() + ')', 'warn');
+        return;
+      }
+      st.ytNone = null;
       st.ytVid = vid;
+      st.ytPending = { at: Date.now(), vid: vid, target: st.target, roles: online };
+      online.forEach((r) => { delete st.ytStates[r]; });
       bus.pub('s', { k: 'yt_play', vid: vid, url: 'https://youtu.be/' + vid, target: st.target });
       addLog('유튜브 재생 → ' + targetLabel() + (name ? ' · ' + name : ' · ' + vid));
+      setYtStatus('명령 전송…', 'loading');
     } else if (cmd === 'pause') {
+      st.ytPending = null;
+      st.ytNone = null;
       bus.pub('s', { k: 'yt_pause', target: st.target });
       addLog('유튜브 일시정지 → ' + targetLabel(), 'dim');
+      setYtStatus('일시정지 전송…', 'loading');
     } else {
+      st.ytPending = null;
+      st.ytNone = null;
       bus.pub('s', { k: 'yt_stop', target: st.target });
       addLog('유튜브 정지 → ' + targetLabel(), 'dim');
+      setYtStatus('정지 전송…', 'loading');
     }
-    const el = EO.$('#ytStatus');
-    if (el) { el.textContent = cmd === 'play' ? '명령 전송…' : (cmd === 'pause' ? '일시정지 전송…' : '정지 전송…'); el.dataset.state = 'loading'; }
     EO.haptic(10);
+  }
+
+  /* ---------------- 📍 단서 발견 현황 ---------------- */
+
+  function loadClues() {
+    try {
+      const raw = localStorage.getItem('eo_cluefound_' + st.room);
+      const obj = raw ? JSON.parse(raw) : null;
+      return obj && typeof obj === 'object' ? obj : {};
+    } catch (e) { return {}; }
+  }
+
+  function saveClues() {
+    try { localStorage.setItem('eo_cluefound_' + st.room, JSON.stringify(st.clues || {})); } catch (e) { /* 무시 */ }
+  }
+
+  function markClue(id, title, at) {
+    st.clues = st.clues || {};
+    st.clues[id] = { title: title || '', at: at || Date.now() };
+    saveClues();
+    renderClues();
+  }
+
+  function renderClues() {
+    const ul = EO.$('#clueList');
+    if (!ul) return;
+    const found = st.clues || {};
+    const defs = (EO.CLUES || []);
+    ul.innerHTML = defs.map((c) => {
+      const f = found[c.id];
+      const title = EO.clueOf(st.room, c.id).title || c.title;
+      let when = '';
+      if (f) {
+        const d = new Date(f.at);
+        when = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+      }
+      return '<li class="clue-row' + (f ? ' found' : '') + '" data-clue="' + c.id + '">' +
+        '<span class="clue-id">' + c.id + '</span>' +
+        '<span class="clue-name">' + esc(title) + '</span>' +
+        '<span class="clue-state">' + (f ? '✅ 발견 ' + when : '대기 중') + '</span>' +
+      '</li>';
+    }).join('');
+    const n = Object.keys(found).filter((k) => found[k]).length;
+    const cnt = EO.$('#clueCount');
+    if (cnt) cnt.textContent = n + ' / ' + defs.length;
+    global.__EO_CLUES = found;
+    EO.$$('#clueList .clue-row').forEach((li) => {
+      li.addEventListener('click', () => editClue(parseInt(li.dataset.clue, 10)));
+    });
+  }
+
+  // 제목/본문을 룸 상태로 수정 → 단서 QR 화면에 바로 반영
+  function editClue(id) {
+    const c = EO.clueOf(st.room, id);
+    const box = document.createElement('div');
+    box.className = 'clue-edit';
+    box.innerHTML =
+      '<label>제목<input id="clueEditTitle" class="staff-input" maxlength="40" value="' + esc(c.title) + '"></label>' +
+      '<label>본문<textarea id="clueEditBody" class="hint-text" rows="5" maxlength="600"></textarea></label>' +
+      '<div class="clue-edit-btns"><button class="btn btn-sm btn-blood" id="clueEditSave">저장 · 단서 화면 반영</button></div>';
+    const m = EO.modal('📜 단서 ' + id + ' 편집', box);
+    const ta = EO.$('#clueEditBody', m);
+    ta.value = c.body || '';
+    EO.$('#clueEditSave', m).addEventListener('click', () => {
+      const title = (EO.$('#clueEditTitle', m).value || '').trim() || c.title;
+      const body = (EO.$('#clueEditBody', m).value || '').trim() || c.body;
+      EO.saveClue(st.room, id, { title: title, body: body });
+      bus.pub('s', { k: 'clue_set', id: id, title: title, body: body });
+      renderClues();
+      addLog('📜 단서 ' + id + ' 수정 · ' + title, 'dim');
+      EO.toast('단서를 저장하고 전 기기에 반영했어요');
+      m.close();
+    });
+  }
+
+  /* ---------------- 💓 텐션 · 👣 발소리 · 📺 귀신 · 📵 문자 ---------------- */
+
+  function setTension(level, debounce) {
+    const v = Math.max(0, Math.min(100, level || 0));
+    const bpm = Math.round(45 + (v / 100) * 110);
+    const el = EO.$('#tensionVal');
+    if (el) el.textContent = v + '% · ' + bpm + ' BPM';
+    global.__EO_TENSION_SENT = v;
+    clearTimeout(tensionTimer);
+    const send = () => bus.pub('s', { k: 'tension', level: v, target: st.target });
+    if (debounce) tensionTimer = setTimeout(send, debounce);
+    else send();
+  }
+
+  function footstepRelay(kind) {
+    relayTimers.forEach((t) => clearTimeout(t));
+    relayTimers = [];
+    const order = kind === 'back' ? [3, 2, 1]
+      : kind === 'rand' ? (Math.random() < 0.5 ? [1, 3, 2] : [2, 3, 1])
+        : [1, 2, 3];
+    const vol = kind === 'fwd' ? 0.55 : kind === 'back' ? 0.9 : 0.75;
+    order.forEach((cam, i) => {
+      const t = setTimeout(() => {
+        bus.pub('s', { k: 'fx', kind: 'footstep', target: 'cam' + cam, volume: kind === 'fwd' ? 0.5 + i * 0.2 : vol });
+      }, i * 900);
+      relayTimers.push(t);
+    });
+    addLog('👣 발소리 릴레이 · ' + order.join(' → '), 'good');
+    EO.haptic(12);
+    global.__EO_RELAY = order.join('-');
+  }
+
+  function stopRelay() {
+    relayTimers.forEach((t) => clearTimeout(t));
+    relayTimers = [];
+  }
+
+  function sendGhost(text, showEyes) {
+    const op = EO.$('#ghostOpacity');
+    const opacity = Math.max(0.08, Math.min(0.6, parseFloat(op ? op.value : 0.18) || 0.18));
+    bus.pub('s', {
+      k: 'tv_ghost',
+      text: String(text || ''),
+      showEyes: !!showEyes || !text,
+      opacity: opacity,
+      durationMs: 2500,
+      target: 'tv'
+    });
+    addLog('📺 TV 귀신 연출 · ' + (text || '눈동자만') + ' · ' + opacity);
+    EO.toast('📺 TV에 ' + (text || '눈동자') + ' 송출 (2.5초)');
+  }
+
+  function sendGhostSms(text) {
+    const body = String(text || '').trim();
+    if (!body) return;
+    bus.pub('s', { k: 'ghost_sms', text: body === 'clear' ? 'clear' : body, target: 'drawer' });
+    const d = EO.$('#drawerState');
+    if (d) d.textContent = body === 'clear' ? '암전 복귀' : '전송됨';
+    addLog('📵 서랍 폰 문자 · ' + (body === 'clear' ? 'clear' : '"' + body.slice(0, 16) + '"'), 'good');
+    EO.toast(body === 'clear' ? '📵 서랍 화면을 다시 암전했어요' : '📵 서랍 폰에 문자를 보냈어요', { ms: 3200 });
+  }
+
+  function sendNoiseCfg(enabled) {
+    const thr = parseInt(EO.$('#noiseThr').value, 10) || 40;
+    bus.pub('s', { k: 'noise_cfg', enabled: !!enabled, threshold: thr, target: st.target });
+    addLog('🤫 소음 감지 ' + (enabled ? '켜기' : '끄기') + ' · 기준 ' + thr, 'dim');
+    EO.toast(enabled ? '🤫 소음 감지기를 켰어요 (기준 ' + thr + ')' : '🤫 소음 감지기를 껐어요');
   }
 
   /* ---------------- 스태프 무전 ---------------- */
 
+  // 💬 대화 기록 저장/동기화
+  function syncChat() {
+    const items = EO.Chat.all(st.room).filter((e) => e.kind !== 'voice').slice(-30);
+    if (items.length) bus.pub('s', { k: 'chat_sync', items: items });
+  }
+
   function pushRadio(entry) {
-    st.radioLog.unshift(entry);
-    st.radioLog = st.radioLog.slice(0, 12);
+    EO.Chat.add(st.room, Object.assign({ dir: 'in' }, entry));
+    st.radioLog = EO.Chat.recent(st.room, 12);
     renderRadioLog();
     renderStaffCount();
   }
@@ -1140,18 +1646,20 @@
   function renderRadioLog() {
     const ul = EO.$('#radioLog');
     if (!ul) return;
-    if (!st.radioLog.length) {
+    const list = EO.Chat.recent(st.room, 12);
+    if (!list.length) {
       ul.innerHTML = '<li class="radio-empty">스태프 무전 대기 중</li>';
       return;
     }
-    ul.innerHTML = st.radioLog.map((r, i) => {
-      const d = new Date(r.at);
+    ul.innerHTML = list.map((r, i) => {
+      const d = new Date(r.at || Date.now());
       const time = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
       const body = r.kind === 'voice'
         ? '음성 무전 · ' + (Math.round((r.dur || 0) / 100) / 10) + '초'
-        : esc(r.text || '');
+        : (r.kind === 'call' ? '🚨 ' + esc(r.text || '전체 호출')
+          : (r.kind === 'panic' ? '🛑 ' + esc(r.text || '비상 정지') : esc(r.text || '')));
       return '<li class="radio-item' + (r.dir === 'out' ? ' out' : '') + '" data-radio="' + i + '">' +
-        '<span class="radio-play">' + (r.kind === 'voice' ? '▶' : '💬') + '</span>' +
+        '<span class="radio-play">' + (r.kind === 'voice' ? '▶' : (r.kind === 'call' ? '🚨' : (r.kind === 'panic' ? '🛑' : '💬'))) + '</span>' +
         '<span class="radio-t">' + body + '</span>' +
         '<span class="radio-from">' + esc(r.from || '') + '</span>' +
         '<time>' + time + '</time>' +
@@ -1159,10 +1667,19 @@
     }).join('');
     EO.$$('#radioLog .radio-item').forEach((li) => {
       li.addEventListener('click', () => {
-        const r = st.radioLog[parseInt(li.dataset.radio, 10)];
+        const r = list[parseInt(li.dataset.radio, 10)];
         if (!r) return;
-        if (r.kind === 'voice' && r.data) EO.Sound.playRadio(r.data, r.mime);
-        else if (r.kind === 'text') EO.toast(r.from + ' · ' + r.text, { ms: 5000 });
+        if (r.kind === 'voice') {
+          const data = EO.Chat.voice[r.id];
+          if (data) EO.Sound.playRadio(data, r.mime);
+          else EO.toast('음성은 다시 들을 수 없어요 · 새 무전을 기다려 주세요', { tone: 'warn' });
+        } else if (r.kind === 'call') {
+          EO.Alarm.fire(r.from || '전체');
+        } else if (r.kind === 'panic') {
+          EO.toast('🛑 비상 정지 기록 · ' + (r.from || ''), { ms: 3000 });
+        } else {
+          EO.toast(r.from + ' · ' + r.text, { ms: 5000 });
+        }
       });
     });
   }
@@ -1179,19 +1696,38 @@
     el.textContent = n ? '스태프 ' + n + '명' : '스태프 없음';
   }
 
+  // 🚨 단체 호출 — s 채널로 모든 기기(관제실·스태프·폰·TV)에 동시 알람
+  function pageAll(from) {
+    const who = from || '관제실';
+    EO.Alarm.fire(who);
+    bus.pub('s', { k: 'page_all', from: who });
+    pushRadio({ id: 'p' + Date.now().toString(36), kind: 'call', text: '전체 호출', from: who, at: Date.now(), dir: 'out' });
+    addLog('🚨 단체 호출 → 전 기기', 'warn');
+  }
+
+  function sendStaffCall() {
+    const body = '관제실에서 호출합니다';
+    const id = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    bus.pub('stf', { k: 'radio', kind: 'text', text: body, call: true, from: '관제실', role: 'control', target: 'staff', id: id });
+    pushRadio({ id: id, kind: 'call', text: body, from: '관제실', at: Date.now(), dir: 'out' });
+    addLog('🔔 스태프 호출 → 스태프 전체', 'warn');
+    EO.toast('🔔 스태프 전체에 호출을 보냈어요', { ms: 3600 });
+    EO.haptic([40, 60, 40]);
+  }
+
   function onRadio(msg) {
     if (!msg || msg.k !== 'radio') return;
     if (msg.target === 'staff') return;   // 스태프끼리 오가는 무전은 관제실에서 조용히
     const from = msg.from || '스태프';
     if (msg.kind === 'voice' && msg.data) {
-      pushRadio({ kind: 'voice', mime: msg.mime, data: msg.data, dur: msg.dur, from: from, at: Date.now(), dir: 'in' });
+      pushRadio({ id: msg.id, kind: 'voice', mime: msg.mime, data: msg.data, dur: msg.dur, from: from, at: Date.now(), dir: 'in' });
       EO.Sound.play('chime');
       setTimeout(() => EO.Sound.playRadio(msg.data, msg.mime), 260);
       EO.toast('🔊 ' + from + ' 음성 무전', { ms: 3000 });
       addLog('음성 무전 · ' + from, 'good');
       EO.haptic([30, 50, 30]);
     } else if (msg.kind === 'text' && msg.text) {
-      pushRadio({ kind: 'text', text: msg.text, from: from, at: Date.now(), dir: 'in' });
+      pushRadio({ id: msg.id, kind: msg.call ? 'call' : 'text', text: msg.text, from: from, at: Date.now(), dir: 'in' });
       EO.Sound.play('chime');
       if (EO.Sound.armed) setTimeout(() => EO.Sound.speak('무전. ' + from + '. ' + msg.text, { rate: 1, pitch: 0.72 }), 650);
       EO.toast('📢 ' + from + ' · ' + msg.text, { ms: 6000 });
@@ -1203,8 +1739,9 @@
   function sendStaffText(text) {
     const body = String(text || '').trim();
     if (!body) { EO.toast('전할 말을 입력하세요'); const i = EO.$('#staffText'); if (i) i.focus(); return; }
-    bus.pub('stf', { k: 'radio', kind: 'text', text: body, from: '관제실', role: 'control', target: 'staff' });
-    pushRadio({ kind: 'text', text: body, from: '관제실', at: Date.now(), dir: 'out' });
+    const id = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    bus.pub('stf', { k: 'radio', kind: 'text', text: body, from: '관제실', role: 'control', target: 'staff', id: id });
+    pushRadio({ id: id, kind: 'text', text: body, from: '관제실', at: Date.now(), dir: 'out' });
     addLog('무전 → 스태프 · "' + body.slice(0, 18) + '"');
     const inp = EO.$('#staffText');
     if (inp) inp.value = '';
@@ -1223,6 +1760,8 @@
   }
 
   function onStaffTalk() {
+    // 관제실도 무전 수신 소리가 무조건 나도록 제스처 안에서 잠금 해제
+    EO.Sound.arm();
     if (EO.Radio.active) { EO.Radio.stop(); setTalkBtn(false); return; }
     if (!EO.Radio.supported()) {
       EO.toast('이 브라우저는 녹음을 지원하지 않아요 · 텍스트 무전을 써 주세요', { tone: 'warn', ms: 4000 });
@@ -1231,8 +1770,9 @@
     EO.Radio.onDone = (rec) => {
       setTalkBtn(false);
       if (!rec || !rec.data) return;
-      bus.pub('stf', { k: 'radio', kind: 'voice', mime: rec.mime, dur: rec.dur, data: rec.data, from: '관제실', role: 'control', target: 'staff' });
-      pushRadio({ kind: 'voice', mime: rec.mime, data: rec.data, dur: rec.dur, from: '관제실', at: Date.now(), dir: 'out' });
+      const id = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      bus.pub('stf', { k: 'radio', kind: 'voice', mime: rec.mime, dur: rec.dur, data: rec.data, from: '관제실', role: 'control', target: 'staff', id: id });
+      pushRadio({ id: id, kind: 'voice', mime: rec.mime, data: rec.data, dur: rec.dur, from: '관제실', at: Date.now(), dir: 'out' });
       addLog('음성 무전 → 스태프 · ' + (Math.round(rec.dur / 100) / 10) + '초');
     };
     EO.Radio.start().then((ok) => {
@@ -1309,8 +1849,8 @@
 
   /* ---------------- QR 모달 ---------------- */
 
-  function showQr(onlyCam) {
-    const items = onlyCam
+  function showQr(onlyCam, clueOnly) {
+    const rooms = onlyCam
       ? [{ mode: 'cam' + onlyCam, label: 'CAM ' + onlyCam + ' (폰)' }]
       : [
           { mode: 'cam1', label: 'CAM 1 · 1번 폰' },
@@ -1318,13 +1858,16 @@
           { mode: 'cam3', label: 'CAM 3 · 3번 폰' },
           { mode: 'tv', label: 'TV · 노트북/디스플레이' },
           { mode: 'staff', label: '📢 스태프 · 무전' },
+          { mode: 'drawer', label: '📵 서랍 폰' },
           { mode: 'control', label: '관제실 · 아이패드' }
         ];
+    const clueItems = [{ mode: 'clue1', label: '📜 단서 1' }, { mode: 'clue2', label: '📜 단서 2' }, { mode: 'clue3', label: '📜 단서 3' }];
+    const items = clueOnly ? clueItems : (onlyCam ? rooms : rooms.concat(clueItems));
 
     const wrap = document.createElement('div');
     wrap.className = 'qr-grid';
     items.forEach((it) => {
-      const url = EO.link(it.mode, st.room);
+      const url = it.mode.indexOf('clue') === 0 ? EO.linkClue(st.room, it.mode.slice(4)) : EO.link(it.mode, st.room);
       const cell = document.createElement('div');
       cell.className = 'qr-cell';
       const t = document.createElement('div');
@@ -1346,10 +1889,12 @@
       wrap.appendChild(cell);
     });
 
-    const m = EO.modal('룸 ' + st.room + ' · 기기 접속', wrap);
+    const m = EO.modal(clueOnly ? '룸 ' + st.room + ' · 단서 QR' : '룸 ' + st.room + ' · 기기 접속', wrap);
     const hint = document.createElement('p');
     hint.className = 'qr-foot';
-    hint.textContent = '같은 와이파이에서 QR을 스캔하면 바로 그 모드로 열립니다.';
+    hint.textContent = clueOnly
+      ? '단서 문서를 인쇄해 방에 붙이고, 플레이어가 QR을 찍으면 그 자리에서 단서를 열람합니다.'
+      : '같은 와이파이에서 QR을 스캔하면 바로 그 모드로 열립니다.';
     EO.$('.eo-modal-body', m).appendChild(hint);
   }
 
