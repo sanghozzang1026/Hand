@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#04030c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="format-detection" content="telephone=no">
+<title>NEON PULSE — 리듬 아케이드 &amp; DJ</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="bg">
+  <div class="floor"></div>
+  <div class="glow g1"></div>
+  <div class="glow g2"></div>
+</div>
+
+<div id="app">
+
+  <!-- ================= TITLE ================= -->
+  <section id="s-title" class="screen on">
+    <div class="topbar">
+      <div class="modes">
+        <button data-mode="arcade" class="on">⚡ 리듬 아케이드</button>
+        <button data-mode="dj">🎧 DJ 턴테이블</button>
+      </div>
+    </div>
+
+    <div class="titleWrap">
+      <div class="logoBox">
+        <div class="sun"></div>
+        <h1 class="logo">NEON<span>PULSE</span></h1>
+        <p class="tagline">CYBER RHYTHM ARCADE</p>
+      </div>
+      <div class="eq" aria-hidden="true">
+        <i style="--h:.35"></i><i style="--h:.7"></i><i style="--h:.45"></i><i style="--h:.9"></i><i style="--h:.55"></i><i style="--h:1"></i><i style="--h:.4"></i><i style="--h:.75"></i><i style="--h:.5"></i>
+      </div>
+
+      <div class="diffs">
+        <button class="diff" data-diff="easy" style="--dc:#b6ff3b">
+          <span class="dname">EASY<em>105 BPM</em></span>
+          <span class="dstars">★☆☆</span>
+          <span class="dbest"><i id="best-easy">—</i><b id="rank-easy">-</b></span>
+        </button>
+        <button class="diff" data-diff="normal" style="--dc:#26e8ff">
+          <span class="dname">NORMAL<em>124 BPM</em></span>
+          <span class="dstars">★★☆</span>
+          <span class="dbest"><i id="best-normal">—</i><b id="rank-normal">-</b></span>
+        </button>
+        <button class="diff" data-diff="hard" style="--dc:#ff2ea6">
+          <span class="dname">HARD<em>144 BPM</em></span>
+          <span class="dstars">★★★</span>
+          <span class="dbest"><i id="best-hard">—</i><b id="rank-hard">-</b></span>
+        </button>
+      </div>
+
+      <p class="hint">하단 4개 패드를 두드려 노트를 맞춰! &nbsp;·&nbsp; 키보드 D F J K</p>
+      <p class="tip">🔊 무음 모드가 켜져 있으면 소리가 나지 않아.</p>
+      <div class="titleFoot"><span>4-LANE ARCADE</span><i>◆</i><span>DUAL DECK DJ</span><i>◆</i><span>SYNTH ENGINE</span></div>
+    </div>
+  </section>
+
+  <!-- ================= PLAY ================= -->
+  <section id="s-play" class="screen">
+    <div class="hud">
+      <div class="hudTop">
+        <div class="hstat"><i>SCORE</i><b id="g-score">0</b></div>
+        <div class="hacc"><b id="g-acc">100.0%</b><i>ACC</i></div>
+        <div class="hstat r"><i>COMBO</i><b id="g-combo">0</b></div>
+        <button id="g-pause" class="iconbtn" aria-label="pause">❚❚</button>
+      </div>
+      <div class="bars">
+        <div class="hpbar"><s id="g-hp"></s></div>
+        <div class="feverbar"><s id="g-fever"></s></div>
+        <div class="progbar"><s id="g-prog"></s></div>
+      </div>
+    </div>
+
+    <div id="g-stage">
+      <canvas id="g-canvas"></canvas>
+      <div id="g-judge" class="judge"></div>
+      <div id="g-comboBig"><b id="g-comboBigNum">0</b><span>COMBO</span></div>
+      <div id="g-count" class="countdown"></div>
+      <div id="g-loading" class="overlay"><div class="spin"></div><p id="g-loadingText">SYNTHESIZING</p></div>
+      <div id="g-tapStart" class="overlay tap">▶ 탭해서 시작</div>
+      <div id="g-pausePanel" class="overlay">
+        <p class="ptitle">PAUSED</p>
+        <button id="g-resume" class="wide">계속하기</button>
+        <button id="g-quit" class="wide ghost">그만두기</button>
+      </div>
+    </div>
+
+    <div id="g-pads">
+      <button class="pad" data-lane="0" style="--pc:#26e8ff"><b>D</b><i>1</i></button>
+      <button class="pad" data-lane="1" style="--pc:#b6ff3b"><b>F</b><i>2</i></button>
+      <button class="pad" data-lane="2" style="--pc:#ff2ea6"><b>J</b><i>3</i></button>
+      <button class="pad" data-lane="3" style="--pc:#9a5cff"><b>K</b><i>4</i></button>
+    </div>
+  </section>
+
+  <!-- ================= RESULT ================= -->
+  <section id="s-result" class="screen">
+    <div class="resWrap">
+      <p class="resHead">RESULT</p>
+      <div class="rankBox"><div class="rank" id="r-rank">S</div></div>
+      <p class="resDiff" id="r-diff">NORMAL · 124 BPM</p>
+      <p class="newrec" id="r-new">NEW RECORD</p>
+
+      <div class="resGrid">
+        <div><i>SCORE</i><b id="r-score">0</b></div>
+        <div><i>ACCURACY</i><b id="r-acc">0%</b></div>
+        <div><i>MAX COMBO</i><b id="r-combo">0</b></div>
+      </div>
+
+      <div class="jgrid">
+        <div class="jp"><i>PERFECT</i><b id="r-perfect">0</b></div>
+        <div class="jg"><i>GREAT</i><b id="r-great">0</b></div>
+        <div class="jd"><i>GOOD</i><b id="r-good">0</b></div>
+        <div class="jm"><i>MISS</i><b id="r-miss">0</b></div>
+      </div>
+
+      <div class="resBtns">
+        <button id="r-retry" class="wide">다시하기</button>
+        <button id="r-home" class="wide ghost">곡 선택</button>
+      </div>
+      <p class="resBest" id="r-best">BEST —</p>
+    </div>
+  </section>
+
+  <!-- ================= DJ ================= -->
+  <section id="s-dj" class="screen">
+    <div class="topbar dj">
+      <div class="modes">
+        <button data-mode="arcade">⚡ 리듬</button>
+        <button data-mode="dj" class="on">🎧 DJ</button>
+      </div>
+      <span class="djhint">바이닐을 문질러 스크래치</span>
+    </div>
+
+    <div class="decks">
+      <div class="deck" id="deckA">
+        <div class="deckHead"><b id="tagA">DECK A</b><span id="styleNameA">SYNTH</span></div>
+        <div class="platter" id="plA">
+          <canvas class="ring" id="ringA"></canvas>
+          <div class="vinyl" id="vinA">
+            <div class="label"><b>A</b><i id="labelA">SYNTH</i></div>
+            <div class="hole"></div>
+          </div>
+          <div class="sheen"></div>
+        </div>
+        <canvas class="wave" id="waveA"></canvas>
+        <div class="deckBtns">
+          <button class="dbtn play" id="playA">▶</button>
+          <button class="dbtn" id="cueA">CUE</button>
+          <button class="chip" id="styleA">SYNTH ▸</button>
+        </div>
+        <div class="tempo">
+          <span>TEMPO</span>
+          <input type="range" id="tempoA" min="-8" max="8" step="0.5" value="0">
+          <em id="tempoAVal">0.0%</em>
+        </div>
+      </div>
+
+      <div class="deck" id="deckB">
+        <div class="deckHead"><b id="tagB">DECK B</b><span id="styleNameB">TRAP</span></div>
+        <div class="platter" id="plB">
+          <canvas class="ring" id="ringB"></canvas>
+          <div class="vinyl" id="vinB">
+            <div class="label b"><b>B</b><i id="labelB">TRAP</i></div>
+            <div class="hole"></div>
+          </div>
+          <div class="sheen"></div>
+        </div>
+        <canvas class="wave" id="waveB"></canvas>
+        <div class="deckBtns">
+          <button class="dbtn play" id="playB">▶</button>
+          <button class="dbtn" id="cueB">CUE</button>
+          <button class="chip" id="styleB">TRAP ▸</button>
+        </div>
+        <div class="tempo">
+          <span>TEMPO</span>
+          <input type="range" id="tempoB" min="-8" max="8" step="0.5" value="0">
+          <em id="tempoBVal">0.0%</em>
+        </div>
+      </div>
+    </div>
+
+    <div class="xf">
+      <span id="xfA" class="xflit">A</span>
+      <div class="xfTrack" id="xfTrack"><div class="xfKnob" id="xfKnob"></div></div>
+      <span id="xfB" class="xflit">B</span>
+    </div>
+
+    <div class="fxrow">
+      <button class="fxbtn" id="fxFilter">🌀 FILTER</button>
+      <button class="fxbtn" id="fxBass">🔊 BASS</button>
+      <button class="fxbtn" id="fxEcho">🌊 ECHO</button>
+    </div>
+
+    <div class="djpads" id="djPads"></div>
+  </section>
+
+</div>
+
+<script src="audio.js"></script>
+<script src="chart.js"></script>
+<script src="game.js"></script>
+<script src="dj.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
