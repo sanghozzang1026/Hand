@@ -132,6 +132,27 @@
   #hud{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:6}
 
   /* ---------------- top bar ---------------- */
+  /* --- 07 calendar widget --- */
+  .art--cal{background:linear-gradient(155deg,#12161f 0%,#090b10 100%);padding:8%;display:flex;flex-direction:column;justify-content:space-between;color:#eef3ea}
+  .cal-head{display:flex;justify-content:space-between;align-items:baseline;border-bottom:1px solid rgba(255,255,255,.12);padding-bottom:5%}
+  .cal-ym{font-family:var(--cond);font-size:calc(var(--cw)*.115);font-weight:700;letter-spacing:.04em;color:#fff}
+  .cal-day{font-family:var(--mono);font-size:calc(var(--cw)*.038);color:var(--green);letter-spacing:.12em}
+  .cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:calc(var(--cw)*.014);text-align:center;font-family:var(--mono);font-size:calc(var(--cw)*.038)}
+  .cal-w{color:#6f786d;font-size:calc(var(--cw)*.03);padding-bottom:2px}
+  .cal-d{padding:calc(var(--cw)*.018) 0;border-radius:6px;color:#cfd6cc}
+  .cal-d.sun{color:#ff7b7b}
+  .cal-d.sat{color:#7cb7ff}
+  .cal-d.today{background:var(--green);color:#061204;font-weight:700;box-shadow:0 0 12px rgba(57,255,20,.65)}
+  .cal-foot{display:flex;justify-content:space-between;font-family:var(--mono);font-size:calc(var(--cw)*.026);color:#7b8478;letter-spacing:.1em}
+
+  /* --- 08 live clock widget --- */
+  .art--clock{background:radial-gradient(110% 90% at 50% 20%,#14261a 0%,#060908 75%);padding:9%;display:flex;flex-direction:column;justify-content:space-between;color:#e6ffdb}
+  .clk-top{display:flex;justify-content:space-between;font-family:var(--mono);font-size:calc(var(--cw)*.032);color:#73c962;letter-spacing:.14em}
+  .clk-mid{text-align:center}
+  .clk-time{font-family:var(--mono);font-size:calc(var(--cw)*.185);font-weight:700;letter-spacing:.03em;color:#39ff14;text-shadow:0 0 18px rgba(57,255,20,.5)}
+  .clk-sec{font-family:var(--mono);font-size:calc(var(--cw)*.052);color:#9ee88d;letter-spacing:.2em;margin-top:2px}
+  .clk-bot{display:flex;justify-content:space-between;font-family:var(--mono);font-size:calc(var(--cw)*.028);color:#6c8666;letter-spacing:.12em}
+
   .topbar{position:fixed;left:0;right:0;top:0;z-index:20;display:flex;gap:6px;align-items:center;
     padding:calc(env(safe-area-inset-top) + 8px) 12px 8px;overflow-x:auto;scrollbar-width:none}
   .topbar::-webkit-scrollbar{display:none}
@@ -508,6 +529,38 @@ var ART = {
         '<text x="282" y="284" font-size="5.6" letter-spacing="1.6" opacity="0.5" text-anchor="end">HV-006</text>' +
       '</g>' +
     '</svg>';
+  },
+  calendar: function(){
+    var d = new Date();
+    var y = d.getFullYear(), m = d.getMonth(), today = d.getDate();
+    var firstDay = new Date(y, m, 1).getDay();
+    var daysInMonth = new Date(y, m + 1, 0).getDate();
+    var wNames = ['S','M','T','W','T','F','S'];
+    var kDays = ['SUN','MON','TUE','WED','THU','FRI','SAT'];
+    var cells = '';
+    for(var w=0; w<7; w++) cells += '<div class="cal-w">'+wNames[w]+'</div>';
+    for(var e=0; e<firstDay; e++) cells += '<div class="cal-d"></div>';
+    for(var day=1; day<=daysInMonth; day++){
+      var dow = (firstDay + day - 1) % 7;
+      var cls = 'cal-d' + (day===today ? ' today' : (dow===0 ? ' sun' : (dow===6 ? ' sat' : '')));
+      cells += '<div class="'+cls+'">'+day+'</div>';
+    }
+    return '<div class="art art--cal">' +
+      '<div class="cal-head"><span class="cal-ym">'+y+'.'+String(m+1).padStart(2,'0')+'</span><span class="cal-day">'+kDays[d.getDay()]+' · '+today+'</span></div>' +
+      '<div class="cal-grid">'+cells+'</div>' +
+      '<div class="cal-foot"><span>CALENDAR APP</span><span>HV-007</span></div>' +
+    '</div>';
+  },
+  clock: function(){
+    var d = new Date();
+    var hh = String(d.getHours()).padStart(2,'0');
+    var mm = String(d.getMinutes()).padStart(2,'0');
+    var ss = String(d.getSeconds()).padStart(2,'0');
+    return '<div class="art art--clock">' +
+      '<div class="clk-top"><span>LIVE TIME</span><span>SEOUL · KST</span></div>' +
+      '<div class="clk-mid"><div class="clk-time" id="hvClkHm">'+hh+':'+mm+'</div><div class="clk-sec" id="hvClkSec">:'+ss+' SEC</div></div>' +
+      '<div class="clk-bot"><span>PINCH TO ZOOM</span><span>HV-008</span></div>' +
+    '</div>';
   }
 };
 
@@ -519,12 +572,14 @@ function photoArt(card){
 }
 
 var BASE_CARDS = [
-  {id:'blond',  kind:'blond',  title:'blond',        accent:'#c9302c', genre:'warm'},
-  {id:'violet', kind:'violet', title:'VIOLET HOURS', accent:'#6c53d6', genre:'warm'},
-  {id:'kyoto',  kind:'kyoto',  title:'KYOTO 2AM',    accent:'#ff4f9a', genre:'warm'},
-  {id:'red',    kind:'red',    title:'RED ROOM',     accent:'#8f1414', genre:'warm'},
-  {id:'clutch', kind:'clutch', title:'CLUTCH POINT', accent:'#39ff14', genre:'neon'},
-  {id:'orbit',  kind:'orbit',  title:'ORBIT 400KM',  accent:'#2f6bff', genre:'neon'}
+  {id:'blond',    kind:'blond',    title:'blond',        accent:'#c9302c', genre:'warm'},
+  {id:'calendar', kind:'calendar', title:'CALENDAR',     accent:'#39ff14', genre:'neon'},
+  {id:'clock',    kind:'clock',    title:'LIVE CLOCK',   accent:'#39ff14', genre:'neon'},
+  {id:'violet',   kind:'violet',   title:'VIOLET HOURS', accent:'#6c53d6', genre:'warm'},
+  {id:'kyoto',    kind:'kyoto',    title:'KYOTO 2AM',    accent:'#ff4f9a', genre:'warm'},
+  {id:'red',      kind:'red',      title:'RED ROOM',     accent:'#8f1414', genre:'warm'},
+  {id:'clutch',   kind:'clutch',   title:'CLUTCH POINT', accent:'#39ff14', genre:'neon'},
+  {id:'orbit',    kind:'orbit',    title:'ORBIT 400KM',  accent:'#2f6bff', genre:'neon'}
 ];
 
 /* =========================================================
@@ -2047,6 +2102,15 @@ function init(){
   }, 6200);
 
   requestAnimationFrame(frame);
+  setInterval(function(){
+    var hm = document.getElementById('hvClkHm');
+    var sc = document.getElementById('hvClkSec');
+    if(hm && sc){
+      var d = new Date();
+      hm.textContent = String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0');
+      sc.textContent = ':' + String(d.getSeconds()).padStart(2,'0') + ' SEC';
+    }
+  }, 1000);
 }
 
 /* 테스트용 노출 */
