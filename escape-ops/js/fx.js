@@ -491,6 +491,30 @@
       return true;
     },
 
+    // 🔔 알림 비프 (관제실 예비 패닉 · 허락 요청)
+    beepTone(freq, type, ms) {
+      const ctx = audioCtx();
+      if (!ctx) return false;
+      resumeCtx(ctx);
+      const f = Number(freq) || 660;
+      const dur = Math.max(40, Number(ms) || 180) / 1000;
+      try {
+        const o = ctx.createOscillator();
+        const g = ctx.createGain();
+        o.type = type || 'triangle';
+        o.frequency.setValueAtTime(f, ctx.currentTime);
+        g.gain.setValueAtTime(0.0001, ctx.currentTime);
+        g.gain.exponentialRampToValueAtTime(0.08, ctx.currentTime + 0.015);
+        g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + dur);
+        o.connect(g);
+        g.connect(ctx.destination);
+        o.start(ctx.currentTime);
+        o.stop(ctx.currentTime + dur + 0.02);
+      } catch (e) { return false; }
+      global.__EO_LAST_BEEP = { freq: f, type: type || 'triangle', ms: Number(ms) || 180, at: Date.now() };
+      return true;
+    },
+
     // 스태프 무전 음성 재생 (base64 / data URL / blob)
     // iOS Safari 호환: codecs= 제거 + base64 → Blob ObjectURL
     playRadio(src, mime) {

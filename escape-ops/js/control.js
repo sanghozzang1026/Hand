@@ -133,6 +133,10 @@
     '<div class="ctl">' +
       '<header class="topbar">' +
         '<div class="brand"><b>ESCAPE</b><i>OPS</i><em>관제실</em></div>' +
+        '<button type="button" class="online-badge" id="onlineBadge" aria-label="현재 접속 인원" title="접속 기기 보기">' +
+          '<span class="ob-ico" aria-hidden="true">👥</span>' +
+          '<b id="onlinePeople">1</b><span class="ob-t">명 접속 중</span>' +
+        '</button>' +
         '<div class="roombox">' +
           '<span class="lbl">ROOM</span>' +
           '<input id="roomCode" class="room-input" spellcheck="false" autocomplete="off" maxlength="16" aria-label="룸 코드">' +
@@ -144,7 +148,28 @@
         '<div class="devices" id="devices"></div>' +
         '<button class="btn btn-blood btn-sm panic-btn" id="btnPanic">🛑 PANIC</button>' +
         '<div class="live" id="live"><i class="dot"></i><span class="live-t">연결 중…</span></div>' +
+        '<div class="who-list" id="whoList" aria-label="접속자 목록"></div>' +
       '</header>' +
+
+      '<div class="ptt-banner" id="pttBusy" hidden role="status" aria-live="polite">' +
+        '<span class="ptt-dot"></span><b id="pttBusyName">스태프</b><span>님이 무전 말하는 중…</span>' +
+      '</div>' +
+
+      '<div class="prepanic" id="prePanic" hidden role="alertdialog" aria-labelledby="prePanicTitle">' +
+        '<div class="prepanic-card">' +
+          '<div class="prepanic-h"><span class="prepanic-ic">⚠️</span>' +
+            '<h3 id="prePanicTitle">예비 패닉 경고</h3>' +
+            '<span class="prepanic-time" id="prePanicTime"></span></div>' +
+          '<div class="prepanic-who"><span>보낸 사람</span><b id="prePanicFrom">—</b></div>' +
+          '<div class="prepanic-reason" id="prePanicReason">—</div>' +
+          '<div class="prepanic-btns">' +
+            '<button class="btn btn-blood" id="prePanicGo">🛑 실제 패닉 발동</button>' +
+            '<button class="btn btn-ghost" id="prePanicOk">✅ 문제없음 (해제)</button>' +
+          '</div>' +
+        '</div>' +
+      '</div>' +
+
+      '<aside class="apr-queue" id="ctrlApprovalQueue" aria-live="polite" aria-label="승인 요청 대기열"></aside>' +
 
       '<section class="panel timer-panel">' +
         '<div class="timer-left">' +
@@ -381,6 +406,15 @@
   function wire() {
     const $ = EO.$;
 
+    // 👥 접속 인원 배지 — 누르면 지금 접속 중인 기기 목록을 토스트로 보여준다
+    const ob = $('#onlineBadge');
+    if (ob) {
+      ob.addEventListener('click', () => {
+        const list = onlineList();
+        EO.toast('👥 접속 중 ' + list.length + '기기 · ' + list.map(devLabel).join(' · '), { ms: 4000 });
+      });
+    }
+
     $('#roomCode').value = st.room;
     $('#roomCode').addEventListener('change', (e) => {
       const next = EO.normalizeRoom(e.target.value);
@@ -467,14 +501,7 @@
     EO.$('#btnTv').addEventListener('click', showTvConnect);
 
     // 📍 단서 현황
-    EO.$('#btnClueReset').addEventListener('click', () => {
-      st.clues = {};
-      saveClues();
-      renderClues();
-      bus.pub('s', { k: 'clue_reset' });
-      addLog('📍 단서 현황 초기화', 'dim');
-      EO.toast('단서 현황을 초기화했어요');
-    });
+    EO.$('#btnClueReset').addEventListener('click', resetClues);
     EO.$('#btnClueQr').addEventListener('click', () => showQr(null, true));
 
     // 🎧 스피커 연결 확인
@@ -482,6 +509,10 @@
 
     // 🛑 비상 정지 (PANIC)
     EO.$('#btnPanic').addEventListener('click', panic);
+
+    // ⚠️ 예비 패닉 수신 팝업
+    EO.$('#prePanicGo').addEventListener('click', prePanicGo);
+    EO.$('#prePanicOk').addEventListener('click', prePanicClear);
 
     // 💓 공포 텐션
     const tr = EO.$('#tension');
@@ -696,7 +727,7 @@
   }
 
   function onPresence(msg, cid) {
-    st.devices[cid] = { role: msg.role, at: Date.now(), bat: msg.bat || null };
+    st.devices[cid] = { role: msg.role, at: Date.now(), bat: msg.bat || null, label: msg.label || '' };
     if (msg.role && msg.role !== 'control') {
       const cur = st.devices[cid].role;
       if (cur === 'cam1' || cur === 'cam2' || cur === 'cam3') {
@@ -866,6 +897,149 @@
     pushRadio({ id: 'x' + Date.now().toString(36), kind: 'panic', text: '비상 정지 (PANIC)', from: from || '관제실', at: Date.now(), dir: from ? 'in' : 'out' });
   }
 
+  function clock(ts) {
+    const d = new Date(ts || Date.now());
+    return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+  }
+
+  function resetClues() {
+    st.clues = {};
+    saveClues();
+    renderClues();
+    bus.pub('s', { k: 'clue_reset' });
+    addLog('📍 단서 현황 초기화', 'dim');
+    EO.toast('단서 현황을 초기화했어요');
+  }
+
+  /* ---------------- 🎙 무전 겹침 방지 상태바 ---------------- */
+
+  let pttBusyTimer = 0;
+
+  function showPttBusy(from, active) {
+    const box = EO.$('#pttBusy');
+    if (!box) return;
+    clearTimeout(pttBusyTimer);
+    if (!active) { box.hidden = true; return; }
+    EO.$('#pttBusyName').textContent = from || '스태프';
+    box.hidden = false;
+    global.__EO_PTT_BUSY = { from: from || '스태프', at: Date.now() };
+    pttBusyTimer = setTimeout(() => { box.hidden = true; }, 6000);
+  }
+
+  function pubPtt(active) {
+    if (bus && bus.connected) bus.pub('stf', { k: 'ptt_busy', active: !!active, from: '관제실' });
+  }
+
+  /* ---------------- ⚠️ 예비 패닉(pre_panic) — 스태프 보고 → 관제실 판단 ---------------- */
+
+  let prePanicCur = null;
+
+  function onPrePanic(msg) {
+    prePanicCur = msg;
+    const from = msg.sender || '스태프';
+    const box = EO.$('#prePanic');
+    if (!box) return;
+    EO.$('#prePanicFrom').textContent = from;
+    EO.$('#prePanicReason').textContent = msg.reason || '사유 미상';
+    EO.$('#prePanicTime').textContent = clock(msg.time);
+    box.hidden = false;
+    EO.Sound.beepTone(660, 'triangle', 200);
+    setTimeout(() => { try { EO.Sound.beepTone(660, 'triangle', 160); } catch (e) { /* 무시 */ } }, 260);
+    EO.toast('⚠️ ' + from + ' · 예비 패닉 경고', { tone: 'warn', ms: 4800 });
+    addLog('⚠️ 예비 패닉 경고 · ' + from + ' · ' + (msg.reason || ''), 'warn');
+    global.__EO_PRE_PANIC = msg;
+  }
+
+  function prePanicGo() {
+    const from = (prePanicCur && prePanicCur.sender) || '스태프';
+    global.__EO_PRE_PANIC_GO = { sender: from, at: Date.now() };
+    closePrePanic();
+    addLog('🛑 예비 경고 승인 → 실제 PANIC (' + from + ')', 'warn');
+    panic();
+  }
+
+  function prePanicClear() {
+    const from = (prePanicCur && prePanicCur.sender) || '스태프';
+    closePrePanic();
+    const id = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    const body = '✅ [관제실] 이상 없음 확인, 계속 진행합니다.';
+    bus.pub('stf', { k: 'radio', kind: 'text', text: body, from: '관제실', role: 'control', target: 'staff', id: id });
+    pushRadio({ id: id, kind: 'text', text: body, from: '관제실', at: Date.now(), dir: 'out' });
+    addLog('✅ 예비 경고 해제 · 스태프에게 계속 진행 안내', 'good');
+    EO.toast('✅ 이상 없음 · 스태프에게 계속 진행을 알렸어요', { ms: 3600 });
+    global.__EO_PRE_PANIC_CLEAR = { sender: from, at: Date.now() };
+  }
+
+  function closePrePanic() {
+    const box = EO.$('#prePanic');
+    if (box) box.hidden = true;
+    prePanicCur = null;
+  }
+
+  /* ---------------- 🔐 스태프 실행 허락 대기열 ---------------- */
+
+  const APPROVED_RUN = {
+    RESET_TIMER: '타이머 10:00 리셋',
+    RESET_CLUES: '단서 현황 초기화',
+    NEXT_TEAM_ENTER: '다음 팀 입장 · 오프닝',
+    GROUP_ALERT: '단체 호출'
+  };
+
+  function addAprCard(msg) {
+    const q = EO.$('#ctrlApprovalQueue');
+    if (!q) return;
+    const dup = Array.prototype.some.call(q.children, (c) => c.dataset.req === msg.reqId);
+    if (dup) return;
+    const label = msg.actionLabel || APPROVED_RUN[msg.actionKey] || msg.actionKey || '액션';
+    const card = document.createElement('div');
+    card.className = 'apr-card';
+    card.dataset.req = msg.reqId || '';
+    card.dataset.key = msg.actionKey || '';
+    card.innerHTML = '<div class="apr-h">🔔 실행 허락 요청</div>' +
+      '<div class="apr-who"><b>' + esc(msg.sender || '스태프') + '</b> → ' + esc(label) + '</div>' +
+      '<div class="apr-t">' + clock(msg.time) + '</div>' +
+      '<div class="apr-btns">' +
+        '<button class="btn btn-sm btn-ok" data-apr="ok">✅ 허락</button>' +
+        '<button class="btn btn-sm btn-ghost" data-apr="no">❌ 거절</button>' +
+      '</div>';
+    card.querySelector('[data-apr="ok"]').addEventListener('click', () => resolveApproval(msg, true, card));
+    card.querySelector('[data-apr="no"]').addEventListener('click', () => resolveApproval(msg, false, card));
+    q.appendChild(card);
+    q.classList.add('on');
+  }
+
+  function onApprovalReq(msg) {
+    addAprCard(msg);
+    const label = msg.actionLabel || APPROVED_RUN[msg.actionKey] || msg.actionKey || '액션';
+    EO.Sound.beepTone(880, 'triangle', 140);
+    addLog('🔔 실행 허락 요청 · ' + (msg.sender || '스태프') + ' · ' + label, 'warn');
+    EO.toast('🔔 ' + (msg.sender || '스태프') + ' · ' + label + ' 허락 요청', { tone: 'warn', ms: 5000 });
+    global.__EO_APPROVAL_REQ = msg;
+  }
+
+  function runApproved(key, req) {
+    if (key === 'RESET_TIMER') resetTimer();
+    else if (key === 'RESET_CLUES') resetClues();
+    else if (key === 'NEXT_TEAM_ENTER') runMacro('opening');
+    else if (key === 'GROUP_ALERT') pageAll((req && req.sender) || '스태프');
+  }
+
+  function resolveApproval(req, approved, card) {
+    const label = req.actionLabel || APPROVED_RUN[req.actionKey] || req.actionKey || '액션';
+    if (approved) runApproved(req.actionKey, req);
+    bus.pub('stf', {
+      k: 'approval_res', reqId: req.reqId, approved: !!approved,
+      actionKey: req.actionKey, actionLabel: label, sender: req.sender, from: '관제실'
+    });
+    if (card && card.parentNode) card.parentNode.removeChild(card);
+    const q = EO.$('#ctrlApprovalQueue');
+    if (q && !q.children.length) q.classList.remove('on');
+    global.__EO_APPROVAL_RES = { reqId: req.reqId, approved: !!approved, actionKey: req.actionKey };
+    EO.toast((approved ? '✅ 허락 · ' : '❌ 거절 · ') + label + ' · ' + (req.sender || ''),
+      { tone: approved ? undefined : 'warn' });
+    addLog((approved ? '✅ 허락 · ' : '❌ 거절 · ') + label + ' (' + (req.sender || '') + ')', approved ? 'good' : 'warn');
+  }
+
   function renderLive() {
     renderDevices();
     renderCamStates();
@@ -960,7 +1134,68 @@
     }
   }
 
+  // 👥 접속 인원 — 15초 안에 presence를 보낸 기기 + 자기 자신
+  function onlineList() {
+    const now = Date.now();
+    const list = [{ role: 'control', self: true }];
+    Object.keys(st.devices).forEach((cid) => {
+      const d = st.devices[cid];
+      if (d && now - d.at < 15000) list.push(d);
+    });
+    return list;
+  }
+
+  function devLabel(d) {
+    const r = (d && d.role) || '';
+    if (r === 'control') return d && d.self ? '관제실 (나)' : '관제실';
+    if (r === 'staff') return d.label || '스태프';
+    if (r === 'tv') return 'TV';
+    if (r === 'clue') return '단서 폰';
+    if (r === 'drawer') return '서랍 폰';
+    const m = /^cam([123])$/.exec(r);
+    if (m) return 'CAM ' + m[1];
+    return r || '기기';
+  }
+
+  let lastOnline = 0;
+  let whoSig = '';
+
+  function whoChipsHtml(list) {
+    return list.map((d) => {
+      const label = devLabel(d);
+      const role = (d && d.role) || 'etc';
+      return '<span class="who-chip who-' + role + '" title="' + esc(label) + '"><i></i>' + esc(label) + '</span>';
+    }).join('');
+  }
+
+  function renderOnlineBadge() {
+    const badge = EO.$('#onlineBadge');
+    const num = EO.$('#onlinePeople');
+    if (!badge || !num) return;
+    const list = onlineList();
+    const n = list.length;
+    const txt = String(n);
+    if (num.textContent !== txt) num.textContent = txt;
+    badge.dataset.n = txt;
+    badge.classList.toggle('solo', n <= 1);
+    badge.title = '👥 접속 중 ' + n + '기기 · ' + list.map(devLabel).join(' · ');
+    if (n > lastOnline && lastOnline > 0) {
+      badge.classList.remove('up');
+      void badge.offsetWidth;
+      badge.classList.add('up');
+      setTimeout(() => badge.classList.remove('up'), 700);
+    }
+    lastOnline = n;
+    const html = whoChipsHtml(list);
+    if (html !== whoSig) {
+      whoSig = html;
+      const wl = EO.$('#whoList');
+      if (wl) wl.innerHTML = html;
+    }
+  }
+
   function renderDevices() {
+    renderOnlineBadge();
     const box = EO.$('#devices');
     if (!box) return;
     const seen = {};
@@ -1716,7 +1951,11 @@
   }
 
   function onRadio(msg) {
-    if (!msg || msg.k !== 'radio') return;
+    if (!msg || !msg.k) return;
+    if (msg.k === 'ptt_busy') { showPttBusy(msg.from || '스태프', !!msg.active); return; }
+    if (msg.k === 'pre_panic') { onPrePanic(msg); return; }
+    if (msg.k === 'approval_req') { onApprovalReq(msg); return; }
+    if (msg.k !== 'radio') return;
     if (msg.target === 'staff') return;   // 스태프끼리 오가는 무전은 관제실에서 조용히
     const from = msg.from || '스태프';
     if (msg.kind === 'voice' && msg.data) {
@@ -1762,13 +2001,14 @@
   function onStaffTalk() {
     // 관제실도 무전 수신 소리가 무조건 나도록 제스처 안에서 잠금 해제
     EO.Sound.arm();
-    if (EO.Radio.active) { EO.Radio.stop(); setTalkBtn(false); return; }
+    if (EO.Radio.active) { EO.Radio.stop(); setTalkBtn(false); pubPtt(false); return; }
     if (!EO.Radio.supported()) {
       EO.toast('이 브라우저는 녹음을 지원하지 않아요 · 텍스트 무전을 써 주세요', { tone: 'warn', ms: 4000 });
       return;
     }
     EO.Radio.onDone = (rec) => {
       setTalkBtn(false);
+      pubPtt(false);
       if (!rec || !rec.data) return;
       const id = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
       bus.pub('stf', { k: 'radio', kind: 'voice', mime: rec.mime, dur: rec.dur, data: rec.data, from: '관제실', role: 'control', target: 'staff', id: id });
@@ -1778,7 +2018,8 @@
     EO.Radio.start().then((ok) => {
       if (!ok) { EO.toast('마이크를 열 수 없어요 · 텍스트 무전을 써 주세요', { tone: 'warn' }); return; }
       setTalkBtn(true);
-      setTimeout(() => { if (EO.Radio.active) { EO.Radio.stop(); setTalkBtn(false); } }, 12300);
+      pubPtt(true);
+      setTimeout(() => { if (EO.Radio.active) { EO.Radio.stop(); setTalkBtn(false); pubPtt(false); } }, 12300);
     }).catch(() => EO.toast('마이크 권한을 확인해 주세요', { tone: 'warn' }));
   }
 

@@ -284,6 +284,52 @@ small { font-size: 11px; }
 .brand i { font-style: normal; color: var(--blood2); text-shadow: 0 0 14px rgba(255, 45, 70, .5); }
 .brand em { font-family: var(--font-body); font-style: normal; font-size: 10.5px; color: var(--faint); font-weight: 700; margin-left: 6px; letter-spacing: .1em; }
 
+/* 👥 접속 인원 배지 — 상단 바 맨 앞에서 눈에 띄게 */
+.online-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  padding: 5px 11px 5px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 45, 70, .5);
+  background: linear-gradient(180deg, rgba(255, 45, 70, .24), rgba(255, 45, 70, .07));
+  color: #ffdde2;
+  font-family: var(--font-body);
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  box-shadow: 0 0 0 1px rgba(255, 45, 70, .08), 0 0 16px rgba(255, 45, 70, .22);
+  transition: box-shadow .25s ease, border-color .25s ease, background .25s ease;
+}
+.online-badge:hover { border-color: var(--blood2); box-shadow: 0 0 0 1px rgba(255, 45, 70, .2), 0 0 22px rgba(255, 45, 70, .38); }
+.online-badge:active { transform: scale(.97); }
+.online-badge .ob-ico { font-size: 13px; line-height: 1; filter: drop-shadow(0 0 7px rgba(255, 45, 70, .75)); }
+.online-badge b {
+  font-family: var(--mono);
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 10px rgba(255, 45, 70, .75);
+}
+.online-badge .ob-t { font-size: 11.5px; letter-spacing: .01em; color: #ffdde2; }
+.online-badge.solo { border-color: var(--line2); background: #0d1017; color: var(--dim); box-shadow: none; }
+.online-badge.solo b { color: var(--ink); text-shadow: none; }
+.online-badge.solo .ob-ico { filter: none; opacity: .8; }
+.online-badge.solo .ob-t { color: var(--dim); }
+.online-badge.up { animation: obPop .65s ease; }
+@keyframes obPop {
+  0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(255, 45, 70, .75); }
+  35% { transform: scale(1.12); box-shadow: 0 0 0 7px rgba(255, 45, 70, 0); }
+  100% { transform: scale(1); }
+}
+
 .roombox { display: flex; align-items: center; gap: 7px; min-width: 0; flex-wrap: wrap; }
 .roombox .lbl { font-size: 9.5px; letter-spacing: .16em; color: var(--faint); font-weight: 800; }
 .roombox .room-input { flex: 1 1 auto; width: 128px; font-size: 13px; padding: 7px 9px; }
@@ -1987,6 +2033,8 @@ body.drawer-body { background: #000; }
   .topbar { gap: 8px; padding: 8px 10px; }
   .brand { font-size: 16px; }
   .brand em { display: none; }
+  .online-badge { font-size: 11.5px; padding: 4px 9px 4px 8px; }
+  .online-badge b { font-size: 13.5px; }
   .roombox { order: 3; width: 100%; }
   .roombox .room-input { width: auto; flex: 1 1 auto; }
   .devices { order: 4; width: 100%; margin-left: 0; }
@@ -2027,4 +2075,256 @@ body.drawer-body { background: #000; }
 
 @media (prefers-reduced-motion: reduce) {
   * { animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
+}
+
+/* ==========================================================================
+   👥 접속 인원 · 접속자 칩 · 무전 상태바 · 예비 패닉 · 승인 대기열
+   ========================================================================== */
+
+/* 👥 접속자 닉네임 칩 (상단 바 두 번째 줄) */
+.who-list {
+  flex: 1 1 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.who-list:empty { display: none; }
+.who-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #0d1017;
+  border: 1px solid var(--line);
+  color: var(--dim);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: .01em;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.who-chip i { width: 5px; height: 5px; border-radius: 50%; background: var(--green); box-shadow: 0 0 6px rgba(99, 214, 139, .85); flex: 0 0 auto; }
+.who-chip.who-staff { color: #ffe6c2; border-color: #5a4220; background: #171006; }
+.who-chip.who-staff i { background: var(--gold); box-shadow: 0 0 6px rgba(255, 200, 87, .85); }
+.who-chip.who-control { color: #ffdde2; border-color: #5a1a24; background: #150a0d; }
+.who-chip.who-control i { background: var(--blood2); box-shadow: 0 0 6px rgba(255, 45, 70, .9); }
+.who-chip.who-tv { color: #fff1c9; border-color: #4b3d16; background: #141005; }
+.who-chip.who-tv i { background: #ffd166; box-shadow: 0 0 6px rgba(255, 209, 102, .8); }
+.who-chip.who-cam1, .who-chip.who-cam2, .who-chip.who-cam3 { color: #c6fff5; border-color: #17483f; background: #06130f; }
+.who-chip.who-cam1 i, .who-chip.who-cam2 i, .who-chip.who-cam3 i { background: var(--cyan); box-shadow: 0 0 6px rgba(55, 224, 200, .85); }
+.who-chip.who-clue, .who-chip.who-drawer { color: #d8d2ff; border-color: #2c2a52; background: #0b0a16; }
+.who-chip.who-clue i, .who-chip.who-drawer i { background: #9b8cff; box-shadow: 0 0 6px rgba(155, 140, 255, .8); }
+
+/* 🎙 무전 겹침 방지 상태바 */
+.ptt-banner {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 13px;
+  border-radius: 10px;
+  background: linear-gradient(90deg, rgba(200, 16, 46, .42), rgba(200, 16, 46, .1));
+  border: 1px solid rgba(255, 45, 70, .6);
+  color: #ffdde2;
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  box-shadow: 0 0 18px rgba(255, 45, 70, .18);
+}
+.ptt-banner b { color: #fff; }
+.ptt-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--blood2);
+  box-shadow: 0 0 9px var(--blood2);
+  animation: pttPulse .9s ease-in-out infinite;
+  flex: 0 0 auto;
+}
+@keyframes pttPulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .45; transform: scale(.8); } }
+
+/* ⚠️ 예비 패닉 수신 팝업 (관제실) */
+.prepanic {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 11vh 16px 16px;
+  background: rgba(4, 5, 8, .66);
+  backdrop-filter: blur(2px);
+}
+.prepanic-card {
+  width: min(460px, calc(100vw - 24px));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 45, 70, .7);
+  background: linear-gradient(180deg, #2b0b12, #12070a);
+  box-shadow: 0 18px 60px rgba(0, 0, 0, .65), 0 0 44px rgba(255, 45, 70, .3);
+  animation: prePanicIn .22s ease-out;
+}
+@keyframes prePanicIn { from { opacity: 0; transform: translateY(-10px) scale(.98); } to { opacity: 1; transform: none; } }
+.prepanic-h { display: flex; align-items: center; gap: 8px; }
+.prepanic-h h3 { font-family: var(--font-display); font-size: 19px; color: #fff; letter-spacing: .02em; font-weight: 400; }
+.prepanic-ic { font-size: 20px; filter: drop-shadow(0 0 10px rgba(255, 45, 70, .8)); }
+.prepanic-time { margin-left: auto; font-family: var(--mono); font-size: 11px; color: #ff9aa8; }
+.prepanic-who { display: flex; align-items: baseline; gap: 8px; font-size: 11px; color: #d59aa4; }
+.prepanic-who b { font-size: 15px; color: #fff; }
+.prepanic-reason {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(255, 45, 70, .12);
+  border: 1px solid rgba(255, 45, 70, .3);
+  color: #ffe3e7;
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+.prepanic-btns { display: flex; gap: 8px; }
+.prepanic-btns .btn { flex: 1 1 0; min-width: 0; }
+
+/* 🔐 승인 요청 대기열 (관제실 우측 하단) */
+.apr-queue {
+  position: fixed;
+  right: 14px;
+  bottom: 14px;
+  z-index: 72;
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+  width: min(330px, calc(100vw - 24px));
+  max-height: min(64vh, 520px);
+  overflow-y: auto;
+  padding-right: 2px;
+}
+.apr-queue.on { display: flex; }
+.apr-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 11px 12px;
+  border-radius: 12px;
+  border: 1px solid #6a4c17;
+  background: linear-gradient(180deg, #1d1508, #110d06);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, .55), 0 0 22px rgba(255, 200, 87, .12);
+  animation: aprIn .2s ease-out;
+}
+@keyframes aprIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.apr-h { font-size: 11px; font-weight: 800; letter-spacing: .04em; color: var(--gold); }
+.apr-who { font-size: 12.5px; color: var(--ink); line-height: 1.45; }
+.apr-who b { color: #fff; }
+.apr-t { font-family: var(--mono); font-size: 10px; color: var(--faint); }
+.apr-btns { display: flex; gap: 6px; margin-top: 2px; }
+.apr-btns .btn { flex: 1 1 0; min-width: 0; }
+.btn-ok { background: linear-gradient(180deg, #1d8a4c, #146034); border-color: #2aa961; color: #fff; }
+.btn-ok:hover { background: linear-gradient(180deg, #22a05a, #17703d); }
+
+/* 🔐 스태프 승인 요청 카드 */
+.approve-grid { display: flex; flex-direction: column; gap: 6px; }
+.approve-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  border: 1px solid #4b3d16;
+  background: linear-gradient(180deg, #1a150a, #100d07);
+  color: #ffe6c2;
+  font-size: 12.5px;
+  font-weight: 800;
+  text-align: left;
+  transition: border-color .15s ease, transform .08s ease;
+}
+.approve-btn b { font-size: 15px; }
+.approve-btn:hover { border-color: var(--gold); }
+.approve-btn:active { transform: scale(.99); }
+.approve-tip { margin: 0; font-size: 10.5px; color: var(--faint); line-height: 1.5; }
+.apr-pending { display: flex; flex-direction: column; gap: 5px; }
+.apr-pending:empty { display: none; }
+.apr-pending-row {
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: rgba(255, 200, 87, .08);
+  border: 1px dashed rgba(255, 200, 87, .35);
+  font-size: 11px;
+  font-weight: 700;
+  color: #ffe6c2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: baseline;
+}
+.apr-pending-row time { margin-left: auto; font-family: var(--mono); font-size: 10px; color: var(--faint); }
+
+/* ⚠️ 예비 패닉 보고 버튼 (스태프) */
+.prepanic-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.prepanic-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 58px;
+  padding: 8px 6px;
+  border-radius: 10px;
+  border: 1px solid #6a4c17;
+  background: linear-gradient(180deg, #221809, #130e06);
+  color: #ffe6c2;
+  font-size: 11.5px;
+  font-weight: 800;
+  line-height: 1.3;
+  text-align: center;
+}
+.prepanic-btn b { font-size: 17px; }
+.prepanic-btn:hover { border-color: var(--gold); }
+.prepanic-note { margin: 0; font-size: 10.5px; color: var(--faint); line-height: 1.5; }
+.prepanic-note.sent { color: var(--green); font-weight: 700; }
+
+/* 🕵️ 스태프 입장 닉네임 모달 */
+.nick-gate { display: flex; flex-direction: column; gap: 12px; }
+.nick-sub { margin: 0; font-size: 12.5px; color: var(--dim); line-height: 1.55; }
+.nick-chips { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.nick-chip {
+  min-height: 46px;
+  padding: 8px 10px;
+  border-radius: 11px;
+  border: 1px solid var(--line2);
+  background: linear-gradient(180deg, #171b27, #10141d);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 800;
+}
+.nick-chip:hover { border-color: #495470; }
+.nick-chip.on { border-color: var(--blood2); background: linear-gradient(180deg, #341018, #1a0a0e); color: #fff; box-shadow: 0 0 16px rgba(255, 45, 70, .22); }
+.nick-row { display: flex; gap: 8px; }
+.nick-row .staff-input { flex: 1 1 auto; min-width: 0; }
+.nick-err { margin: 0; font-size: 11px; color: var(--faint); min-height: 14px; }
+.nick-err.bad { color: var(--blood2); }
+.nick-change { min-height: 30px; padding: 4px 9px; font-size: 11px; }
+
+/* 📱 좁은 화면 */
+@media (max-width: 760px) {
+  .who-list { gap: 4px; }
+  .who-chip { font-size: 10px; padding: 2px 7px; }
+  .prepanic { padding-top: 8vh; }
+  .prepanic-btns { flex-direction: column; }
+  .apr-queue { right: 8px; left: 8px; width: auto; bottom: 8px; }
+}
+
+/* 닉네임 입력 + 변경 버튼 묶음 */
+.nick-wrap { display: flex; align-items: center; gap: 5px; min-width: 0; flex: 0 0 auto; }
+@media (max-width: 760px) {
+  .nick-wrap { order: 3; width: 100%; }
+  .nick-wrap .staff-nick { width: auto; flex: 1 1 auto; order: 0; }
+  .who-list { order: 5; }
 }
