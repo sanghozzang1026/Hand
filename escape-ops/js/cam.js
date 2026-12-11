@@ -36,6 +36,9 @@
   let uiTimer = 0;
   let hideTimer = 0;
 
+  // 스냅샷 폴백 — WebRTC가 막힌 네트워크에서도 관제실에 화면이 보이게 한다
+  const snap = { on: false, timer: 0, cv: null, ctx: null, seq: 0, forced: false, sent: 0 };
+
   const AREA_NAMES = ['칠판', '사물함 12', '교탁 / 책장', '귀신의 관', '폐교 구역', '최종 도어락'];
 
   function mount(el, ctx) {
@@ -53,6 +56,8 @@
 
     root.innerHTML = template();
     wire();
+    reinforceSelfView();
+    EO.Yt.init({ host: '#ytHost', badge: '#ytUnlock' });
     startBus();
     tick();
     uiTimer = setInterval(renderLive, 1000);
@@ -69,6 +74,7 @@
           '<div class="idle-room" id="idleRoom">ROOM ' + st.room + '</div>' +
           '<button class="arm-btn" id="btnArm"><span>◉</span> 카메라 · 오디오 시작</button>' +
           '<p class="idle-note">한 번만 탭하면 관제실로 생중계됩니다.<br>화면 꺼짐 방지 · 힌트·효과음 수신 대기</p>' +
+          '<button class="btn btn-ghost btn-sm idle-spk" id="btnSpeakerIdle">🎧 스피커 연결 확인</button>' +
           '<div class="idle-status"><i class="dot" id="idleDot"></i><span id="idleStatus">연결 중…</span></div>' +
           '<div class="idle-warn" id="idleWarn" hidden></div>' +
         '</div>' +
@@ -80,18 +86,23 @@
         '<div class="live-top">' +
           '<span class="live-cam">CAM ' + n + '</span>' +
           '<span class="live-link" id="linkState">대기</span>' +
+          '<span class="live-snap" id="liveSnap" hidden>스냅샷 송출</span>' +
           '<span class="live-timer" id="liveTimer">10:00</span>' +
         '</div>' +
         '<div class="live-area" id="liveArea">1 · 칠판</div>' +
         '<div class="live-bottom">' +
           '<button class="btn btn-sm" id="btnMic">🎙 마이크 끔</button>' +
           '<button class="btn btn-sm" id="btnFlip">⟲ 전환</button>' +
+          '<button class="btn btn-sm" id="btnSpeaker">🎧 스피커</button>' +
           '<button class="btn btn-sm" id="btnStealth">🕰 위장</button>' +
           '<button class="btn btn-sm btn-ghost" id="btnStop">■ 종료</button>' +
           '<label class="vol"><span>🔊</span><input type="range" id="vol" min="0" max="100"><span class="vol-v" id="volV">85</span></label>' +
         '</div>' +
         '<div class="live-armed" id="armedBadge">수신 대기</div>' +
       '</div>' +
+
+      '<div class="yt-host" id="ytHost" hidden></div>' +
+      '<button class="yt-unlock" id="ytUnlock" hidden>▶ 유튜브 소리 켜기</button>' +
 
       '<div class="stealth" id="stealth" hidden>' +
         '<div class="stealth-clock" id="stealthClock">00:00</div>' +
@@ -111,6 +122,9 @@
     $('#btnStealth').addEventListener('click', () => setStealth(true));
     $('#stealth').addEventListener('click', () => setStealth(false));
     $('#btnStop').addEventListener('click', stopAll);
+    const spk = () => EO.Sound.testSpeaker(st.cam + '번 폰 스피커 연결 확인');
+    if ($('#btnSpeaker')) $('#btnSpeaker').addEventListener('click', spk);
+    if ($('#btnSpeakerIdle')) $('#btnSpeakerIdle').addEventListener('click', spk);
 
     const vol = $('#vol');
     vol.value = String(Math.round(st.volume * 100));
@@ -141,6 +155,9 @@
       if (st.armed && st.link !== 'live') setTimeout(() => offer(), 800);
     });
     bus.start({ room: st.room, role: st.role, prefix: 'cam' + st.cam });
+    EO.Yt.onChange = (state, vid) => {
+      if (bus && bus.connected) bus.pub('s', { k: 'yt_state', role: st.role, state: state, vid: vid });
+    };
   }
 
   function onBusStatus(kind) {
@@ -173,6 +190,21 @@
     } else if (msg.k === 'fx') {
       if (!targeted(msg.target)) return;
       applyFx(msg);
+    } else if (msg.k === 'snapreq') {
+      if (msg.cam && msg.cam !== st.cam) return;
+      startSnap(!!msg.force);
+    } else if (msg.k === 'snapoff') {
+      if (msg.cam && msg.cam !== st.cam) return;
+      stopSnap();
+    } else if (msg.k === 'yt_play') {
+      if (!targeted(msg.target)) return;
+      EO.Yt.play(msg.vid || EO.parseYtId(msg.url || ''));
+    } else if (msg.k === 'yt_pause') {
+      if (!targeted(msg.target)) return;
+      EO.Yt.pause();
+    } else if (msg.k === 'yt_stop') {
+      if (!targeted(msg.target)) return;
+      EO.Yt.stop();
     }
   }
 
@@ -180,9 +212,14 @@
     if (msg.role === 'control') {
       st.controlSeen = Date.now();
       renderLink();
-      // 관제실이 새로 들어왔는데 송출이 없으면 다시 제안
-      if (st.armed && st.link !== 'live' && !st.retryTimer) {
-        st.retryTimer = setTimeout(() => { st.retryTimer = 0; offer(); }, 900);
+      // 관제실이 새로 들어왔는데 8초 넘게 협상이 진전이 없을 때만 다시 제안한다
+      // (4초마다 오는 하트비트마다 재협상하면 스냅샷 폴백 타이머가 계속 초기화된다)
+      const since = Date.now() - (st.offerAt || 0);
+      if (st.armed && st.link !== 'live' && !st.retryTimer && since > 8000) {
+        st.retryTimer = setTimeout(() => {
+          st.retryTimer = 0;
+          if (st.link !== 'live') offer();
+        }, 900);
       }
     }
   }
@@ -212,6 +249,76 @@
     else if (msg.kind === 'stop') { EO.Sound.stop(); EO.Visual.clearAll(layer); }
   }
 
+  /* ---------------- 스냅샷 폴백 (WebRTC 막힘 대비) ---------------- */
+
+  function snapCanvas() {
+    if (snap.cv) return snap.cv;
+    snap.cv = document.createElement('canvas');
+    snap.cv.width = 320;
+    snap.cv.height = 180;
+    snap.ctx = snap.cv.getContext('2d');
+    return snap.cv;
+  }
+
+  function startSnap(force) {
+    if (!st.armed) return;
+    if (force) snap.forced = true;
+    if (snap.on) return;
+    snapCanvas();
+    snap.on = true;
+    renderSnapBadge();
+    sendSnapFrame();
+    snap.timer = setInterval(sendSnapFrame, 1200);
+  }
+
+  function stopSnap() {
+    if (snap.timer) clearInterval(snap.timer);
+    snap.timer = 0;
+    snap.on = false;
+    snap.forced = false;
+    renderSnapBadge();
+  }
+
+  function sendSnapFrame() {
+    const v = EO.$('#selfView');
+    if (!v || !v.videoWidth || !bus) return;
+    try {
+      snap.ctx.drawImage(v, 0, 0, 320, 180);
+    } catch (e) {
+      return;
+    }
+    let url = '';
+    try { url = snap.cv.toDataURL('image/jpeg', 0.45); } catch (e) { return; }
+    if (!url) return;
+    snap.seq++;
+    snap.sent++;
+    const ok = bus.pub('snap', { cam: st.cam, seq: snap.seq, w: 320, h: 180, d: url, t: Date.now() });
+    if (ok) global.__EO_SNAP_SENT = snap.sent;
+  }
+
+  function renderSnapBadge() {
+    const el = EO.$('#liveSnap');
+    if (el) el.hidden = !snap.on;
+  }
+
+  function reinforceSelfView() {
+    const v = EO.$('#selfView');
+    if (!v) return;
+    v.muted = true;
+    v.defaultMuted = true;
+    v.playsInline = true;
+    v.setAttribute('playsinline', '');
+    v.setAttribute('webkit-playsinline', '');
+    v.setAttribute('muted', '');
+    v.autoplay = true;
+    ['loadedmetadata', 'canplay', 'canplaythrough'].forEach((ev) => {
+      v.addEventListener(ev, () => {
+        const p = v.play();
+        if (p && p.catch) p.catch(() => { /* 무시 */ });
+      });
+    });
+  }
+
   /* ---------------- 카메라 ---------------- */
 
   async function arm() {
@@ -219,6 +326,8 @@
     warn.hidden = true;
     // 사용자 제스처 안에서 오디오 잠금 해제와 카메라 요청을 동시에 시작한다
     const soundReady = EO.Sound.arm();
+    // iOS 자동재생을 위해 유튜브 IFrame API를 미리 불러 둔다(제스처 안에서)
+    EO.Yt.load();
     try {
       await ensureMedia();
     } catch (e) {
@@ -251,7 +360,15 @@
     const stream = await navigator.mediaDevices.getUserMedia(constraints);
     st.stream = stream;
     const v = EO.$('#selfView');
-    if (v) { v.srcObject = stream; const p = v.play(); if (p && p.catch) p.catch(() => {}); }
+    if (v) {
+      v.muted = true;
+      v.playsInline = true;
+      v.setAttribute('playsinline', '');
+      v.setAttribute('webkit-playsinline', '');
+      v.srcObject = stream;
+      const p = v.play();
+      if (p && p.catch) p.catch(() => {});
+    }
     return stream;
   }
 
@@ -267,6 +384,7 @@
     st.pc = pc;
     st.queue = [];
     st.link = 'connecting';
+    st.offerAt = Date.now();
     renderLink();
 
     st.stream.getTracks().forEach((t) => pc.addTrack(t, st.stream));
@@ -370,6 +488,7 @@
   function stopAll() {
     st.armed = false;
     closePc();
+    stopSnap();
     if (st.stream) { st.stream.getTracks().forEach((t) => t.stop()); st.stream = null; }
     if (st.audioStream) { st.audioStream.getTracks().forEach((t) => t.stop()); st.audioStream = null; }
     if (st.wakeLock) { try { st.wakeLock.release(); } catch (e) { /* 무시 */ } st.wakeLock = null; }
@@ -433,6 +552,16 @@
 
   function renderLive() {
     renderTimer();
+    // WebRTC가 5초 안에 붙지 않으면 스냅샷 폴백을 시작한다
+    if (st.armed) {
+      if (st.link === 'live' && !snap.forced) {
+        if (snap.on) stopSnap();
+      } else if (st.link !== 'live' && st.offerAt && Date.now() - st.offerAt > 5000 && !snap.on) {
+        startSnap(false);
+      }
+    } else if (snap.on) {
+      stopSnap();
+    }
     // 15초 이상 "연결 중"이면 다시 제안 (관제실 재접속/네트워크 변경 대비)
     if (st.armed && st.link === 'connecting') {
       st.waitSince = st.waitSince || Date.now();

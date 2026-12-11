@@ -38,6 +38,20 @@
     { key: 'tv', label: 'TV' }
   ];
 
+  // 빠른 공포 BGM 프리셋 (유튜브 링크)
+  const YT_PRESETS = [
+    { id: 'Z6ylGHfLrdI', icon: '🌫', name: '앰비언스' },
+    { id: 'nKE-P3ozh38', icon: '🩸', name: '긴장감' },
+    { id: '2ow2cdWc3r0', icon: '🕯', name: '심연' }
+  ];
+
+  const YT_STATE_KO = {
+    idle: '대기', loading: '불러오는 중', playing: '재생 중', paused: '일시정지',
+    stopped: '정지', blocked: '탭 필요', offline: '연결 실패', error: '재생 불가'
+  };
+
+  const STAFF_QUICK = ['다음 팀 입장 준비', '방 정리 완료', '잠깐 대기요', '힌트/도움 필요'];
+
   const ICE = {
     iceServers: [
       { urls: 'stun:stun.l.google.com:19302' },
@@ -59,6 +73,12 @@
     tts: true,
     devices: {},
     cams: {},
+    ytStates: {},
+    ytVid: '',
+    waitCount: 0,
+    waitTeams: 0,
+    waitTs: 0,
+    radioLog: [],
     hintLog: [],
     mounted: false
   };
@@ -81,6 +101,10 @@
     st.done = [false, false, false, false, false, false];
     st.devices = {};
     st.cams = {};
+    st.ytStates = {};
+    st.waitCount = 0;
+    st.waitTeams = 0;
+    st.radioLog = [];
 
     root.innerHTML = template();
     wire();
@@ -101,6 +125,7 @@
           '<input id="roomCode" class="room-input" spellcheck="false" autocomplete="off" maxlength="16" aria-label="룸 코드">' +
           '<button class="btn btn-ghost btn-sm" id="btnRollRoom" title="새 룸 코드 생성" aria-label="새 룸 코드">🎲</button>' +
           '<button class="btn btn-ghost btn-sm" id="btnQr">QR · 링크</button>' +
+          '<button class="btn btn-ghost btn-sm" id="btnTv">📺 TV 연결</button>' +
         '</div>' +
         '<div class="devices" id="devices"></div>' +
         '<div class="live" id="live"><i class="dot"></i><span class="live-t">연결 중…</span></div>' +
@@ -129,6 +154,21 @@
           '</div>' +
           '<div class="p-list" id="progList"></div>' +
         '</div>' +
+        '<div class="waitbox" id="waitBox">' +
+          '<div class="wait-item">' +
+            '<span class="wait-k">대기 인원</span>' +
+            '<button class="wait-btn" data-wait="count" data-delta="-1" aria-label="대기 인원 줄이기">−</button>' +
+            '<b class="wait-v" id="waitCount">0</b>' +
+            '<button class="wait-btn" data-wait="count" data-delta="1" aria-label="대기 인원 늘리기">+</button>' +
+          '</div>' +
+          '<div class="wait-item">' +
+            '<span class="wait-k">대기 팀</span>' +
+            '<button class="wait-btn" data-wait="teams" data-delta="-1" aria-label="대기 팀 줄이기">−</button>' +
+            '<b class="wait-v" id="waitTeams">0</b>' +
+            '<button class="wait-btn" data-wait="teams" data-delta="1" aria-label="대기 팀 늘리기">+</button>' +
+          '</div>' +
+          '<button class="btn btn-xs btn-ghost" id="btnWaitReset">대기 0</button>' +
+        '</div>' +
       '</section>' +
 
       '<main class="ctl-main">' +
@@ -152,6 +192,36 @@
               '<button class="btn btn-sm btn-warn" data-fx="alert">⚠ 긴급 경고</button>' +
               '<button class="btn btn-sm btn-ghost" data-fx="stop">🔇 정지</button>' +
             '</div>' +
+            '<div class="yt-box" id="ytBox">' +
+              '<div class="yt-head"><span>유튜브 BGM · 사운드</span><span class="yt-state" id="ytStatus" data-state="idle">대기</span></div>' +
+              '<div class="yt-presets" id="ytPresets">' +
+                YT_PRESETS.map((p) => '<button class="yt-preset" data-yt-preset="' + p.id + '" data-yt-name="' + p.name + '">' + p.icon + ' ' + p.name + '</button>').join('') +
+              '</div>' +
+              '<div class="yt-row">' +
+                '<input id="ytUrl" class="yt-input" type="url" inputmode="url" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="youtu.be/… · youtube.com/watch?v=…">' +
+              '</div>' +
+              '<div class="yt-row yt-btns">' +
+                '<button class="btn btn-sm btn-blood" id="btnYtPlay">▶ 유튜브 재생</button>' +
+                '<button class="btn btn-sm" id="btnYtPause">⏸ 일시정지</button>' +
+                '<button class="btn btn-sm btn-ghost" id="btnYtStop">■ 정지</button>' +
+              '</div>' +
+            '</div>' +
+          '</div>' +
+
+          '<div class="panel ops-panel staff-panel">' +
+            '<div class="panel-h"><span>스태프 무전</span><small id="staffCount">0</small></div>' +
+            '<div class="staff-quick" id="staffQuick">' +
+              STAFF_QUICK.map((q) => '<button class="staff-q" data-staff-msg="' + esc(q) + '">' + q + '</button>').join('') +
+            '</div>' +
+            '<div class="staff-row">' +
+              '<input id="staffText" class="staff-input" placeholder="스태프에게 전할 말" maxlength="80">' +
+              '<button class="btn btn-sm btn-blood" id="btnStaffText">전송</button>' +
+            '</div>' +
+            '<div class="staff-row">' +
+              '<button class="btn btn-sm" id="btnStaffTalk">🎙 스태프에게 말하기</button>' +
+              '<button class="btn btn-sm btn-ghost" id="btnStaffListen">🔊 무전 듣기</button>' +
+            '</div>' +
+            '<ul class="radio-log" id="radioLog"><li class="radio-empty">스태프 무전 대기 중</li></ul>' +
           '</div>' +
 
           '<div class="panel ops-panel">' +
@@ -182,18 +252,21 @@
     return '' +
     '<div class="cam" id="cam' + n + '" data-cam="' + n + '">' +
       '<div class="cam-stage">' +
-        '<video class="cam-video" id="v' + n + '" autoplay playsinline muted></video>' +
+        '<video class="cam-video" id="v' + n + '" autoplay playsinline webkit-playsinline muted preload="auto"></video>' +
+        '<img class="cam-snap" id="snap' + n + '" alt="CAM ' + n + ' 스냅샷" hidden>' +
         '<div class="cam-empty" id="e' + n + '">' +
           '<div class="cam-empty-ic">▣</div>' +
           '<div class="cam-empty-t">CAM ' + n + '</div>' +
           '<div class="cam-empty-s">폰에서 <b>?mode=cam' + n + '</b> 접속</div>' +
           '<button class="btn btn-xs" data-qr="' + n + '">QR 보기</button>' +
         '</div>' +
+        '<span class="cam-mode" id="m' + n + '" hidden>스냅샷</span>' +
       '</div>' +
       '<div class="cam-bar">' +
         '<span class="cam-name">CAM ' + n + '</span>' +
         '<span class="cam-state" id="s' + n + '">대기</span>' +
         '<span class="cam-btns">' +
+          '<button class="ibtn" data-snap="' + n + '" title="스냅샷 모드" aria-label="스냅샷 모드" aria-pressed="false">▤</button>' +
           '<button class="ibtn" data-fs="' + n + '" title="전체화면" aria-label="전체화면">⛶</button>' +
           '<button class="ibtn" data-re="' + n + '" title="다시 연결" aria-label="다시 연결">⟳</button>' +
         '</span>' +
@@ -296,6 +369,45 @@
     EO.$$('[data-qr]').forEach((b) => {
       b.addEventListener('click', () => showQr(parseInt(b.dataset.qr, 10)));
     });
+    EO.$$('[data-snap]').forEach((b) => {
+      b.addEventListener('click', () => toggleSnap(parseInt(b.dataset.snap, 10)));
+    });
+
+    // 📺 TV 연결 (OPS / HDMI)
+    EO.$('#btnTv').addEventListener('click', showTvConnect);
+
+    // 대기 인원 · 대기 팀
+    EO.$$('[data-wait]').forEach((b) => {
+      b.addEventListener('click', () => bumpWait(b.dataset.wait, parseInt(b.dataset.delta, 10)));
+    });
+    EO.$('#btnWaitReset').addEventListener('click', () => setWait(0, 0, true));
+
+    // 유튜브 BGM
+    EO.$('#btnYtPlay').addEventListener('click', () => sendYt('play'));
+    EO.$('#btnYtPause').addEventListener('click', () => sendYt('pause'));
+    EO.$('#btnYtStop').addEventListener('click', () => sendYt('stop'));
+    EO.$$('#ytPresets .yt-preset').forEach((b) => {
+      b.addEventListener('click', () => {
+        EO.$('#ytUrl').value = 'https://youtu.be/' + b.dataset.ytPreset;
+        sendYt('play', b.dataset.ytPreset, b.dataset.ytName);
+      });
+    });
+
+    // 스태프 무전
+    EO.$$('#staffQuick .staff-q').forEach((b) => {
+      b.addEventListener('click', () => sendStaffText(b.dataset.staffMsg));
+    });
+    EO.$('#btnStaffText').addEventListener('click', onStaffTextSend);
+    EO.$('#staffText').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); onStaffTextSend(); }
+    });
+    EO.$('#btnStaffTalk').addEventListener('click', onStaffTalk);
+    EO.$('#btnStaffListen').addEventListener('click', () => {
+      EO.Sound.arm().then(() => EO.toast('무전 소리 준비 완료'));
+    });
+
+    reinforceVideos();
+    document.addEventListener('pointerdown', retryAllVideos, true);
 
     // 외부 카메라 체크리스트 기억
     const saved = EO.store.get('extCam', { cks: [false, false, false], note: '' });
@@ -337,6 +449,8 @@
     bus.on('s', onState);
     bus.on('p', onPresence);
     bus.on('sig', onSignal);
+    bus.on('snap', onSnap);
+    bus.on('stf', onRadio);
     bus.start({ room: st.room, role: 'control', prefix: 'ctl' });
   }
 
@@ -367,6 +481,13 @@
       // 새 기기가 들어오면 현재 상태를 다시 뿌린다
       publishTimer();
       publishProgress();
+      publishWait();
+    } else if (msg.k === 'wait') {
+      applyWait(msg, false);
+    } else if (msg.k === 'yt_state') {
+      if (!msg.role) return;
+      st.ytStates[msg.role] = { state: msg.state, vid: msg.vid || '', at: Date.now() };
+      renderYtStatus();
     }
   }
 
@@ -485,15 +606,47 @@
   function renderLive() {
     renderDevices();
     renderCamStates();
+    renderWait();
+    renderStaffCount();
+    renderYtStatus();
     // 뒤늦게 접속한 기기가 상태를 놓치지 않도록 주기적으로 현재 상태를 다시 뿌린다
     st.beat = (st.beat || 0) + 1;
     if (st.beat % 5 === 0 && bus.connected) publishTimer();
     if (st.beat % 15 === 0 && bus.connected) publishProgress();
+    if (st.beat % 30 === 0 && bus.connected) publishWait();
     // 15초 이상 소식 없는 기기는 오프라인 처리
     const now = Date.now();
     Object.keys(st.devices).forEach((cid) => {
       if (now - st.devices[cid].at > 15000) delete st.devices[cid];
     });
+
+    // 카메라 스냅샷 폴백 — WebRTC가 막혀도 실제 화면이 보이게
+    for (let n = 1; n <= 3; n++) {
+      const c = camState(n);
+      const v = EO.$('#v' + n);
+      c.videoOk = !!(v && v.videoWidth > 0);
+      if (c.videoOk) {
+        if (!c.snapForce && c.snapShown) {
+          hideSnap(n);
+          c.snapOn = false;
+          c.snapLogged = false;
+          addLog('CAM ' + n + ' 실시간 영상 복구 · 스냅샷 종료', 'good');
+        }
+      } else if (c.pc && c.negoAt && now - c.negoAt > 5000 && now > (c.snapOffUntil || 0) && now - (c.lastSnapReq || 0) > 4000) {
+        c.lastSnapReq = now;
+        bus.pub('s', { k: 'snapreq', cam: n, target: 'cam' + n, force: !!c.snapForce });
+        if (!c.snapReqLogged) {
+          c.snapReqLogged = true;
+          addLog('CAM ' + n + ' 스냅샷 요청 · WebRTC 미연결', 'warn');
+        }
+      }
+      if (c.snapShown && now - (c.snapAt || 0) > 6000) {
+        hideSnap(n);
+        c.snapOn = false;
+        c.snapLogged = false;
+      }
+    }
+
     // 20초 넘게 연결 중인 카메라는 한 번씩 재협상
     for (let n = 1; n <= 3; n++) {
       const c = st.cams[n];
@@ -512,6 +665,8 @@
     renderProgress();
     renderDevices();
     renderCamStates();
+    renderWait();
+    renderStaffCount();
   }
 
   function renderDevices() {
@@ -536,10 +691,136 @@
     }).join('');
   }
 
+  /* ---------------- 비디오 재생 보강 ---------------- */
+
+  function reinforceVideo(v) {
+    if (!v) return;
+    v.muted = true;
+    v.defaultMuted = true;
+    v.playsInline = true;
+    v.setAttribute('playsinline', '');
+    v.setAttribute('webkit-playsinline', '');
+    v.setAttribute('muted', '');
+    v.autoplay = true;
+    v.preload = 'auto';
+  }
+
+  function tryPlay(v) {
+    if (!v) return;
+    try {
+      const p = v.play();
+      if (p && p.catch) p.catch(() => { /* 첫 탭에서 다시 시도 */ });
+    } catch (e) { /* 무시 */ }
+  }
+
+  function reinforceVideos() {
+    for (let n = 1; n <= 3; n++) {
+      const v = EO.$('#v' + n);
+      if (!v) continue;
+      reinforceVideo(v);
+      ['loadedmetadata', 'canplay', 'canplaythrough'].forEach((ev) => {
+        v.addEventListener(ev, () => { tryPlay(v); refreshLiveState(n); });
+      });
+    }
+  }
+
+  // 관제실 문서의 첫 탭(제스처)에서 재생이 막힌 비디오를 다시 재생한다
+  function retryAllVideos() {
+    for (let n = 1; n <= 3; n++) {
+      const v = EO.$('#v' + n);
+      if (!v || !v.srcObject) continue;
+      if (v.paused || v.videoWidth === 0) tryPlay(v);
+      refreshLiveState(n);
+    }
+  }
+
+  // LIVE 표시는 실제 프레임(videoWidth>0) 또는 연결 완료일 때만
+  function refreshLiveState(n) {
+    const c = camState(n);
+    const v = EO.$('#v' + n);
+    if (!c || !v) return;
+    const vw = v.videoWidth || 0;
+    c.videoOk = vw > 0;
+    if (vw > 0) {
+      if (c.state !== 'live') {
+        setCamState(n, 'live');
+        addLog('CAM ' + n + ' LIVE · ' + vw + '×' + (v.videoHeight || 0), 'good');
+      }
+      return;
+    }
+    const conn = c.pc ? c.pc.connectionState : 'new';
+    if (conn === 'connected') {
+      if (c.state !== 'live') setCamState(n, 'live');
+      return;
+    }
+    if (conn === 'failed') { setCamState(n, 'failed'); return; }
+    if (conn === 'connecting' || conn === 'new') {
+      if (c.state !== 'connecting') setCamState(n, 'connecting');
+    }
+  }
+
+  /* ---------------- 스냅샷 폴백 ---------------- */
+
+  function showSnap(n, src) {
+    const c = camState(n);
+    const img = EO.$('#snap' + n);
+    if (!c || !img) return;
+    if (src && img.getAttribute('src') !== src) img.src = src;
+    img.hidden = false;
+    img.classList.add('on');
+    c.snapShown = true;
+    c.snapOn = true;
+    c.snapAt = Date.now();
+    if (!c.snapLogged) {
+      c.snapLogged = true;
+      addLog('CAM ' + n + ' 스냅샷 폴백 수신', 'good');
+    }
+    renderCamStates();
+  }
+
+  function hideSnap(n) {
+    const c = camState(n);
+    const img = EO.$('#snap' + n);
+    if (!c) return;
+    if (img) { img.hidden = true; img.classList.remove('on'); img.removeAttribute('src'); }
+    c.snapShown = false;
+    renderCamStates();
+  }
+
+  function onSnap(msg) {
+    const n = parseInt(msg.cam, 10);
+    if (!n || !msg.d) return;
+    const c = camState(n);
+    if (c.videoOk && !c.snapForce) return;   // 실제 영상이 들어오면 스냅샷은 무시
+    showSnap(n, msg.d);
+  }
+
+  function toggleSnap(n) {
+    const c = camState(n);
+    c.snapForce = !c.snapForce;
+    if (c.snapForce) {
+      c.snapOffUntil = 0;
+      c.lastSnapReq = Date.now();
+      bus.pub('s', { k: 'snapreq', cam: n, target: 'cam' + n, force: true });
+      addLog('CAM ' + n + ' 스냅샷 모드 켬', 'dim');
+    } else {
+      c.snapOffUntil = Date.now() + 20000;
+      bus.pub('s', { k: 'snapoff', cam: n, target: 'cam' + n });
+      c.snapOn = false;
+      hideSnap(n);
+      addLog('CAM ' + n + ' 스냅샷 모드 끔', 'dim');
+    }
+    renderCamStates();
+  }
+
   /* ---------------- 카메라 (WebRTC 수신) ---------------- */
 
   function camState(n) {
-    return st.cams[n] || (st.cams[n] = { pc: null, state: 'idle', queue: [], nodeSeen: 0 });
+    return st.cams[n] || (st.cams[n] = {
+      pc: null, state: 'idle', queue: [], nodeSeen: 0,
+      snapShown: false, snapAt: 0, snapOn: false, snapForce: false, videoOk: false,
+      negoAt: 0, lastSnapReq: 0, snapOffUntil: 0
+    });
   }
 
   function setCamState(n, state) {
@@ -557,11 +838,21 @@
       const label = EO.$('#s' + n);
       if (!tile || !label) continue;
       const map = { idle: '대기', connecting: '연결 중', live: 'LIVE', failed: '끊김', closed: '대기' };
-      label.textContent = map[c.state] || c.state;
+      label.textContent = (c.snapShown && c.state !== 'live') ? '스냅샷' : (map[c.state] || c.state);
       tile.classList.toggle('is-live', c.state === 'live');
       tile.classList.toggle('is-failed', c.state === 'failed');
+      tile.classList.toggle('is-snap', !!c.snapShown);
       const empty = EO.$('#e' + n);
-      if (empty) empty.style.display = c.state === 'live' ? 'none' : 'flex';
+      if (empty) empty.style.display = (c.state === 'live' || c.snapShown) ? 'none' : 'flex';
+      const img = EO.$('#snap' + n);
+      if (img) img.hidden = !c.snapShown;
+      const mode = EO.$('#m' + n);
+      if (mode) mode.hidden = !c.snapShown;
+      const btn = EO.$('[data-snap="' + n + '"]');
+      if (btn) {
+        btn.classList.toggle('on', !!c.snapForce);
+        btn.setAttribute('aria-pressed', c.snapForce ? 'true' : 'false');
+      }
     }
   }
 
@@ -577,16 +868,20 @@
     pc.ontrack = (e) => {
       const v = EO.$('#v' + n);
       if (!v) return;
+      reinforceVideo(v);
       const stream = (e.streams && e.streams[0]) || new MediaStream([e.track]);
       if (v.srcObject !== stream) v.srcObject = stream;
-      const p = v.play();
-      if (p && p.catch) p.catch(() => { /* 사용자 탭으로 재생 */ });
-      setCamState(n, 'live');
-      addLog('CAM ' + n + ' 영상 수신 시작', 'good');
+      tryPlay(v);
+      const again = () => { tryPlay(v); refreshLiveState(n); };
+      ['loadedmetadata', 'canplay', 'canplaythrough'].forEach((ev) => v.addEventListener(ev, again, { once: true }));
+      if (camState(n).state !== 'live') setCamState(n, 'connecting');
+      addLog('CAM ' + n + ' 영상 트랙 수신', 'good');
+      setTimeout(() => refreshLiveState(n), 600);
+      setTimeout(() => refreshLiveState(n), 1600);
     };
     pc.onconnectionstatechange = () => {
       const s = pc.connectionState;
-      if (s === 'connected') setCamState(n, 'live');
+      if (s === 'connected') refreshLiveState(n);
       else if (s === 'connecting' || s === 'new') setCamState(n, 'connecting');
       else if (s === 'disconnected') setCamState(n, 'connecting');
       else if (s === 'failed') {
@@ -625,6 +920,8 @@
       await pc.setLocalDescription(answer);
       bus.pub('sig/cam' + n + '/answer', { cam: n, sdp: pc.localDescription.sdp, type: pc.localDescription.type });
       setCamState(n, 'connecting');
+      camState(n).negoAt = Date.now();
+      camState(n).lastSnapReq = 0;
       addLog('CAM ' + n + ' 협상 완료', 'dim');
     } catch (e) {
       console.warn('[escape-ops] offer 처리 실패', e);
@@ -748,6 +1045,264 @@
     if (c) c.textContent = String(ul.children.length);
   }
 
+  /* ---------------- 대기 인원 / 대기 팀 ---------------- */
+
+  function publishWait() {
+    bus.pub('s', { k: 'wait', waitCount: st.waitCount, waitTeams: st.waitTeams });
+  }
+
+  function applyWait(msg) {
+    if (typeof msg.waitCount === 'number') st.waitCount = Math.max(0, Math.min(999, Math.round(msg.waitCount)));
+    if (typeof msg.waitTeams === 'number') st.waitTeams = Math.max(0, Math.min(999, Math.round(msg.waitTeams)));
+    renderWait();
+  }
+
+  function setWait(count, teams, publish) {
+    st.waitCount = Math.max(0, Math.min(999, count));
+    st.waitTeams = Math.max(0, Math.min(999, teams));
+    renderWait();
+    if (publish) publishWait();
+  }
+
+  function bumpWait(kind, delta) {
+    if (kind === 'teams') setWait(st.waitCount, st.waitTeams + delta, true);
+    else setWait(st.waitCount + delta, st.waitTeams, true);
+    addLog('대기 ' + (kind === 'teams' ? '팀' : '인원') + ' ' + (delta > 0 ? '+1' : '−1') +
+      ' · ' + st.waitTeams + '팀 / ' + st.waitCount + '명', 'dim');
+  }
+
+  function renderWait() {
+    const c = EO.$('#waitCount');
+    const t = EO.$('#waitTeams');
+    if (c) c.textContent = String(st.waitCount);
+    if (t) t.textContent = String(st.waitTeams);
+  }
+
+  /* ---------------- 유튜브 원격 재생 ---------------- */
+
+  function renderYtStatus() {
+    const el = EO.$('#ytStatus');
+    if (!el) return;
+    const roles = ['cam1', 'cam2', 'cam3', 'tv'].filter((r) => st.ytStates[r] && Date.now() - st.ytStates[r].at < 20000);
+    if (!roles.length) {
+      if (el.dataset.state !== 'idle') {
+        el.textContent = '대기';
+        el.dataset.state = 'idle';
+        el.className = 'yt-state';
+      }
+      return;
+    }
+    const latest = roles.map((r) => st.ytStates[r]).sort((a, b) => b.at - a.at)[0];
+    el.textContent = roles.map((r) =>
+      (r === 'tv' ? 'TV' : r.slice(3) + '번') + ' ' + (YT_STATE_KO[st.ytStates[r].state] || st.ytStates[r].state)
+    ).join(' · ');
+    el.dataset.state = latest.state;
+    el.className = 'yt-state st-' + latest.state;
+  }
+
+  function sendYt(cmd, id, name) {
+    if (cmd === 'play') {
+      const input = EO.$('#ytUrl');
+      const vid = id || EO.parseYtId(input ? input.value : '');
+      if (!vid) {
+        EO.toast('유튜브 링크를 넣어 주세요 · youtu.be/… 또는 youtube.com/watch?v=…', { tone: 'warn', ms: 3400 });
+        if (input) input.focus();
+        return;
+      }
+      st.ytVid = vid;
+      bus.pub('s', { k: 'yt_play', vid: vid, url: 'https://youtu.be/' + vid, target: st.target });
+      addLog('유튜브 재생 → ' + targetLabel() + (name ? ' · ' + name : ' · ' + vid));
+    } else if (cmd === 'pause') {
+      bus.pub('s', { k: 'yt_pause', target: st.target });
+      addLog('유튜브 일시정지 → ' + targetLabel(), 'dim');
+    } else {
+      bus.pub('s', { k: 'yt_stop', target: st.target });
+      addLog('유튜브 정지 → ' + targetLabel(), 'dim');
+    }
+    const el = EO.$('#ytStatus');
+    if (el) { el.textContent = cmd === 'play' ? '명령 전송…' : (cmd === 'pause' ? '일시정지 전송…' : '정지 전송…'); el.dataset.state = 'loading'; }
+    EO.haptic(10);
+  }
+
+  /* ---------------- 스태프 무전 ---------------- */
+
+  function pushRadio(entry) {
+    st.radioLog.unshift(entry);
+    st.radioLog = st.radioLog.slice(0, 12);
+    renderRadioLog();
+    renderStaffCount();
+  }
+
+  function renderRadioLog() {
+    const ul = EO.$('#radioLog');
+    if (!ul) return;
+    if (!st.radioLog.length) {
+      ul.innerHTML = '<li class="radio-empty">스태프 무전 대기 중</li>';
+      return;
+    }
+    ul.innerHTML = st.radioLog.map((r, i) => {
+      const d = new Date(r.at);
+      const time = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+      const body = r.kind === 'voice'
+        ? '음성 무전 · ' + (Math.round((r.dur || 0) / 100) / 10) + '초'
+        : esc(r.text || '');
+      return '<li class="radio-item' + (r.dir === 'out' ? ' out' : '') + '" data-radio="' + i + '">' +
+        '<span class="radio-play">' + (r.kind === 'voice' ? '▶' : '💬') + '</span>' +
+        '<span class="radio-t">' + body + '</span>' +
+        '<span class="radio-from">' + esc(r.from || '') + '</span>' +
+        '<time>' + time + '</time>' +
+      '</li>';
+    }).join('');
+    EO.$$('#radioLog .radio-item').forEach((li) => {
+      li.addEventListener('click', () => {
+        const r = st.radioLog[parseInt(li.dataset.radio, 10)];
+        if (!r) return;
+        if (r.kind === 'voice' && r.data) EO.Sound.playRadio(r.data, r.mime);
+        else if (r.kind === 'text') EO.toast(r.from + ' · ' + r.text, { ms: 5000 });
+      });
+    });
+  }
+
+  function renderStaffCount() {
+    const el = EO.$('#staffCount');
+    if (!el) return;
+    const now = Date.now();
+    let n = 0;
+    Object.keys(st.devices).forEach((cid) => {
+      const d = st.devices[cid];
+      if (d.role === 'staff' && now - d.at < 15000) n++;
+    });
+    el.textContent = n ? '스태프 ' + n + '명' : '스태프 없음';
+  }
+
+  function onRadio(msg) {
+    if (!msg || msg.k !== 'radio') return;
+    if (msg.target === 'staff') return;   // 스태프끼리 오가는 무전은 관제실에서 조용히
+    const from = msg.from || '스태프';
+    if (msg.kind === 'voice' && msg.data) {
+      pushRadio({ kind: 'voice', mime: msg.mime, data: msg.data, dur: msg.dur, from: from, at: Date.now(), dir: 'in' });
+      EO.Sound.play('chime');
+      setTimeout(() => EO.Sound.playRadio(msg.data, msg.mime), 260);
+      EO.toast('🔊 ' + from + ' 음성 무전', { ms: 3000 });
+      addLog('음성 무전 · ' + from, 'good');
+      EO.haptic([30, 50, 30]);
+    } else if (msg.kind === 'text' && msg.text) {
+      pushRadio({ kind: 'text', text: msg.text, from: from, at: Date.now(), dir: 'in' });
+      EO.Sound.play('chime');
+      if (EO.Sound.armed) setTimeout(() => EO.Sound.speak('무전. ' + from + '. ' + msg.text, { rate: 1, pitch: 0.72 }), 650);
+      EO.toast('📢 ' + from + ' · ' + msg.text, { ms: 6000 });
+      addLog('무전 · ' + from + ' "' + msg.text.slice(0, 18) + '"', 'good');
+      EO.haptic([40, 60, 40]);
+    }
+  }
+
+  function sendStaffText(text) {
+    const body = String(text || '').trim();
+    if (!body) { EO.toast('전할 말을 입력하세요'); const i = EO.$('#staffText'); if (i) i.focus(); return; }
+    bus.pub('stf', { k: 'radio', kind: 'text', text: body, from: '관제실', role: 'control', target: 'staff' });
+    pushRadio({ kind: 'text', text: body, from: '관제실', at: Date.now(), dir: 'out' });
+    addLog('무전 → 스태프 · "' + body.slice(0, 18) + '"');
+    const inp = EO.$('#staffText');
+    if (inp) inp.value = '';
+    EO.haptic(12);
+  }
+
+  function onStaffTextSend() {
+    sendStaffText(EO.$('#staffText') ? EO.$('#staffText').value : '');
+  }
+
+  function setTalkBtn(on) {
+    const b = EO.$('#btnStaffTalk');
+    if (!b) return;
+    b.classList.toggle('rec', on);
+    b.textContent = on ? '● 녹음 중 · 누르면 멈춤' : '🎙 스태프에게 말하기';
+  }
+
+  function onStaffTalk() {
+    if (EO.Radio.active) { EO.Radio.stop(); setTalkBtn(false); return; }
+    if (!EO.Radio.supported()) {
+      EO.toast('이 브라우저는 녹음을 지원하지 않아요 · 텍스트 무전을 써 주세요', { tone: 'warn', ms: 4000 });
+      return;
+    }
+    EO.Radio.onDone = (rec) => {
+      setTalkBtn(false);
+      if (!rec || !rec.data) return;
+      bus.pub('stf', { k: 'radio', kind: 'voice', mime: rec.mime, dur: rec.dur, data: rec.data, from: '관제실', role: 'control', target: 'staff' });
+      pushRadio({ kind: 'voice', mime: rec.mime, data: rec.data, dur: rec.dur, from: '관제실', at: Date.now(), dir: 'out' });
+      addLog('음성 무전 → 스태프 · ' + (Math.round(rec.dur / 100) / 10) + '초');
+    };
+    EO.Radio.start().then((ok) => {
+      if (!ok) { EO.toast('마이크를 열 수 없어요 · 텍스트 무전을 써 주세요', { tone: 'warn' }); return; }
+      setTalkBtn(true);
+      setTimeout(() => { if (EO.Radio.active) { EO.Radio.stop(); setTalkBtn(false); } }, 12300);
+    }).catch(() => EO.toast('마이크 권한을 확인해 주세요', { tone: 'warn' }));
+  }
+
+  /* ---------------- 📺 TV 연결 ---------------- */
+
+  function tvOnline() {
+    const now = Date.now();
+    return Object.keys(st.devices).some((cid) => st.devices[cid].role === 'tv' && now - st.devices[cid].at < 12000);
+  }
+
+  function showTvConnect() {
+    const url = EO.link('tv', st.room);
+    const on = tvOnline();
+    const box = document.createElement('div');
+    box.className = 'tvx';
+    box.innerHTML =
+      '<div class="tvx-status' + (on ? ' on' : '') + '"><i class="dot' + (on ? ' on' : '') + '"></i>' +
+        'TV 모드 <b>' + (on ? '온라인' : '대기 중') + '</b><span class="tvx-room">' + st.room + '</span>' +
+      '</div>' +
+      '<div class="tvx-tabs" role="tablist">' +
+        '<button class="tvx-tab active" data-tvx-tab="ops" role="tab" aria-selected="true">🖥 OPS (TV 내장 PC)</button>' +
+        '<button class="tvx-tab" data-tvx-tab="hdmi" role="tab" aria-selected="false">🔌 HDMI (노트북·태블릿)</button>' +
+      '</div>' +
+      '<p class="tvx-note">웹페이지가 TV의 외부입력(HDMI/OPS)을 직접 바꿀 수는 없어요. 리모컨으로 입력만 맞춰 주세요.</p>' +
+      '<ol class="tvx-steps" data-tvx-panel="ops">' +
+        '<li>TV 리모컨 <b>입력(Input)</b> → <b>OPS / PC</b> 선택</li>' +
+        '<li>TV에 붙은 내장 PC에서 브라우저를 열고 아래 <b>TV 링크</b> 접속 (QR 스캔도 가능)</li>' +
+        '<li><b>🔊 사운드 켜기</b> 탭 → <b>F</b> 키로 전체화면</li>' +
+      '</ol>' +
+      '<ol class="tvx-steps" data-tvx-panel="hdmi" hidden>' +
+        '<li>노트북·태블릿을 <b>HDMI 케이블</b>로 TV에 연결</li>' +
+        '<li>TV 리모컨 <b>입력</b> → <b>HDMI 1 / 2 / 3</b> 선택</li>' +
+        '<li>연결한 기기 브라우저에서 아래 <b>TV 링크</b> 접속 → <b>F</b> 키 전체화면</li>' +
+      '</ol>' +
+      '<div class="tvx-link">' +
+        '<div class="tvx-qr" id="tvxQr"></div>' +
+        '<div class="tvx-info">' +
+          '<div class="tvx-url" id="tvxUrl">' + esc(url.replace(/^https?:\/\//, '')) + '</div>' +
+          '<div class="tvx-btns">' +
+            '<button class="btn btn-sm" id="tvxCopy">TV 링크 복사</button>' +
+            '<button class="btn btn-sm btn-ghost" id="tvxOpen">새 창에서 TV 열기</button>' +
+          '</div>' +
+          '<p class="tvx-tip">같은 룸 코드(' + st.room + ')로 열려야 타이머·힌트가 동기화됩니다.</p>' +
+        '</div>' +
+      '</div>';
+
+    const m = EO.modal('📺 TV 연결 · OPS / HDMI', box);
+    const qr = EO.$('#tvxQr', m);
+    if (qr) qr.appendChild(EO.qrNode(url, 190));
+    EO.$$('.tvx-tab', m).forEach((tab) => {
+      tab.addEventListener('click', () => {
+        EO.$$('.tvx-tab', m).forEach((x) => {
+          const isOn = x === tab;
+          x.classList.toggle('active', isOn);
+          x.setAttribute('aria-selected', isOn ? 'true' : 'false');
+        });
+        EO.$$('[data-tvx-panel]', m).forEach((p) => { p.hidden = p.dataset.tvxPanel !== tab.dataset.tvxTab; });
+      });
+    });
+    EO.$('#tvxCopy', m).addEventListener('click', () => {
+      EO.copy(url).then((ok) => EO.toast(ok ? 'TV 링크를 복사했어요' : '복사 실패 · 길게 눌러 복사해 주세요'));
+    });
+    EO.$('#tvxOpen', m).addEventListener('click', () => {
+      window.open(url, '_blank', 'noopener');
+    });
+    addLog('TV 연결 안내 열람', 'dim');
+  }
+
   /* ---------------- QR 모달 ---------------- */
 
   function showQr(onlyCam) {
@@ -758,6 +1313,7 @@
           { mode: 'cam2', label: 'CAM 2 · 2번 폰' },
           { mode: 'cam3', label: 'CAM 3 · 3번 폰' },
           { mode: 'tv', label: 'TV · 노트북/디스플레이' },
+          { mode: 'staff', label: '📢 스태프 · 무전' },
           { mode: 'control', label: '관제실 · 아이패드' }
         ];
 
@@ -799,6 +1355,8 @@
     cancelAnimationFrame(rafId);
     clearInterval(uiTimer);
     document.removeEventListener('keydown', onKey);
+    document.removeEventListener('pointerdown', retryAllVideos, true);
+    if (EO.Radio && EO.Radio.active) EO.Radio.stop();
     Object.keys(st.cams).forEach((n) => {
       const c = st.cams[n];
       if (c && c.pc) { try { c.pc.close(); } catch (e) { /* 무시 */ } }

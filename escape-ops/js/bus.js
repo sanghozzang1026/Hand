@@ -16,7 +16,7 @@
     this.connected = false;
     this.brokers = DEFAULTS.slice();
     this.brokerIndex = 0;
-    this.handlers = { s: [], p: [], sig: [], status: [], up: [] };
+    this.handlers = { s: [], p: [], sig: [], snap: [], stf: [], status: [], up: [] };
     this.presenceTimer = null;
     this.failover = 0;
     this.started = false;
@@ -74,6 +74,9 @@
       this.client.subscribe(this.base + 's', 0);
       this.client.subscribe(this.base + 'p/#', 0);
       this.client.subscribe(this.base + 'sig/#', 0);
+      this.client.subscribe(this.base + 'snap', 0);
+      // 스태프 무전은 관제실·스태프만 듣는다 (폰/TV 스피커로 새지 않게 분리)
+      if (this.role === 'control' || this.role === 'staff') this.client.subscribe(this.base + 'stf', 0);
       this.announce();
       this.emit('up');
     });
@@ -99,6 +102,8 @@
 
     const rest = topic.slice(this.base.length);
     if (rest === 's') this.emit('s', msg);
+    else if (rest === 'snap') this.emit('snap', msg);
+    else if (rest === 'stf') this.emit('stf', msg);
     else if (rest.indexOf('p/') === 0) this.emit('p', msg, rest.slice(2));
     else if (rest.indexOf('sig/') === 0) this.emit('sig', msg, rest.slice(4));
   };

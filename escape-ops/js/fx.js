@@ -212,6 +212,8 @@
         this.loopEl = mk(this.urls.heart, true);
         this.loopEl.pause();
         this.loopEl.currentTime = 0;
+        // 무전 오디오용 요소도 제스처 안에서 미리 만들어 둔다 (iOS 잠금 해제)
+        this.radioEl = mk(this.silent, false);
         // TTS 잠금 해제
         if ('speechSynthesis' in window) {
           const u = new SpeechSynthesisUtterance(' ');
@@ -302,6 +304,28 @@
       global.__EO_LAST_SOUND = 'stop';
     },
 
+    // 🎧 스피커 연결 확인 — 알림음 + 짧은 한국어 음성
+    // 반드시 사용자 탭(제스처) 안에서 호출한다.
+    testSpeaker(text, opts) {
+      opts = opts || {};
+      const msg = String(text || '스피커 연결 확인');
+      this.build();
+      global.__EO_LAST_SPEAKER = { text: msg, at: Date.now() };
+      global.__EO_LAST_SOUND = 'chime';
+      this.arm().then(() => {
+        this.play('chime', { volume: 0.95 });
+        setTimeout(() => this.speak(msg, { rate: 0.95, pitch: 0.62, volume: 1 }), 650);
+        setTimeout(() => {
+          if (this.blocked || !this.armed) {
+            EO.toast('소리가 안 들리면 아이폰 설정 > 블루투스에서 스피커 연결을 확인하고, 무음 모드를 꺼 주세요.', { ms: 6500, tone: 'warn' });
+          } else {
+            EO.toast('테스트 소리를 보냈어요 · 안 들리면 설정 > 블루투스 · 무음 모드를 확인', { ms: 3800 });
+          }
+        }, 1500);
+      });
+      return msg;
+    },
+
     speak(text, opts) {
       opts = opts || {};
       if (!text || !('speechSynthesis' in window)) return false;
@@ -323,7 +347,28 @@
       }
     },
 
-    label(name) { return LABELS[name] || name; }
+    label(name) { return LABELS[name] || name; },
+
+    // 스태프 무전 음성 재생 (data URL)
+    playRadio(src, mime) {
+      if (!src) return false;
+      const url = src.indexOf('data:') === 0 ? src : 'data:' + (mime || 'audio/webm') + ';base64,' + src;
+      global.__EO_LAST_RADIO_PLAY = { mime: mime || 'audio/webm', len: String(src).length };
+      try {
+        if (!this.radioEl) {
+          this.radioEl = new Audio();
+          this.radioEl.setAttribute('playsinline', '');
+        }
+        this.radioEl.pause();
+        this.radioEl.src = url;
+        this.radioEl.volume = this.volume;
+        const p = this.radioEl.play();
+        if (p && p.catch) p.catch(() => { this.blocked = true; });
+        return true;
+      } catch (e) {
+        return false;
+      }
+    }
   };
 
   /* ================= 화면 연출 ================= */
@@ -394,7 +439,339 @@
     clearAll(layer) { clearFx(layer); }
   };
 
+  /* ================= 유튜브 (IFrame Player API) ================= */
+
+  const YT_API_SRC = 'https://www.youtube.com/iframe_api';
+  const YT_ID_RE = /^[A-Za-z0-9_-]{11}$/;
+
+  // youtu.be/ID · youtube.com/watch?v=ID · youtube.com/shorts/ID · live/embed/music.youtube.com
+  function parseYtId(raw) {
+    const s = String(raw == null ? '' : raw).trim().replace(/^[<"'\s]+/, '').replace(/[>"'\s]+$/, '');
+    if (!s) return '';
+    if (YT_ID_RE.test(s)) return s;
+    let url = s;
+    if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(url)) url = 'https://' + url.replace(/^\/+/, '');
+    let u;
+    try { u = new URL(url); } catch (e) { return ''; }
+    const host = String(u.hostname || '').toLowerCase().replace(/^(www|m)\./, '');
+    if (!/^(youtube\.com|youtu\.be|youtube-nocookie\.com|music\.youtube\.com)$/.test(host)) return '';
+    let id = '';
+    if (host === 'youtu.be') {
+      const seg = String(u.pathname || '').split('/').filter(Boolean);
+      id = seg[0] || '';
+    } else {
+      try { id = u.searchParams.get('v') || ''; } catch (e) { id = ''; }
+      if (!id) {
+        const m = String(u.pathname || '').match(/^\/(?:shorts|live|embed|v|e)\/([A-Za-z0-9_-]{11})(?:[/?#]|$)/);
+        if (m) id = m[1];
+      }
+    }
+    return YT_ID_RE.test(id) ? id : '';
+  }
+
+  const Yt = {
+    apiState: 'idle',        // idle | loading | ready | failed
+    waiters: [],
+    player: null,
+    ready: false,
+    videoId: '',
+    state: 'idle',           // idle | loading | playing | paused | stopped | blocked | offline | error
+    host: null,
+    badge: null,
+    onChange: null,
+    calls: [],
+    checkTimer: 0,
+
+    parseId: parseYtId,
+
+    init(opts) {
+      opts = opts || {};
+      this.host = typeof opts.host === 'string' ? document.querySelector(opts.host) : (opts.host || null);
+      this.badge = typeof opts.badge === 'string' ? document.querySelector(opts.badge) : (opts.badge || null);
+      if (this.badge && !this.badge.__eoBound) {
+        this.badge.__eoBound = true;
+        this.badge.addEventListener('click', () => this.unlock());
+      }
+      this.renderBadge();
+      return this;
+    },
+
+    setState(s) {
+      if (this.state === s) return;
+      this.state = s;
+      global.__EO_YT_STATE = s;
+      this.renderBadge();
+      if (typeof this.onChange === 'function') {
+        try { this.onChange(s, this.videoId); } catch (e) { /* 무시 */ }
+      }
+    },
+
+    renderBadge() {
+      if (!this.badge) return;
+      this.badge.hidden = this.state !== 'blocked';
+    },
+
+    flush(err) {
+      const q = this.waiters;
+      this.waiters = [];
+      q.forEach((fn) => { try { fn(err); } catch (e) { /* 무시 */ } });
+    },
+
+    load(cb) {
+      if (global.YT && global.YT.Player) { this.apiState = 'ready'; if (cb) cb(null); return; }
+      if (this.apiState === 'failed') { if (cb) cb(new Error('api-failed')); return; }
+      if (typeof cb === 'function') this.waiters.push(cb);
+      if (this.apiState === 'loading') return;
+      this.apiState = 'loading';
+      const prev = global.onYouTubeIframeAPIReady;
+      global.onYouTubeIframeAPIReady = () => {
+        if (typeof prev === 'function') { try { prev(); } catch (e) { /* 무시 */ } }
+        this.apiState = 'ready';
+        this.flush(null);
+      };
+      const s = document.createElement('script');
+      s.src = YT_API_SRC;
+      s.async = true;
+      s.onerror = () => { this.apiState = 'failed'; this.flush(new Error('api-failed')); };
+      document.head.appendChild(s);
+      setTimeout(() => {
+        if (this.apiState !== 'loading') return;
+        if (global.YT && global.YT.Player) { this.apiState = 'ready'; this.flush(null); }
+        else { this.apiState = 'failed'; this.flush(new Error('api-failed')); }
+      }, 9000);
+    },
+
+    ensureHost() {
+      if (!this.host) return null;
+      this.host.hidden = false;
+      if (!document.getElementById('ytPlayerHost')) {
+        this.host.innerHTML = '';
+        const d = document.createElement('div');
+        d.id = 'ytPlayerHost';
+        this.host.appendChild(d);
+      }
+      return 'ytPlayerHost';
+    },
+
+    createPlayer(id) {
+      const elId = this.ensureHost();
+      if (!elId || !global.YT || !global.YT.Player) return false;
+      const vars = {
+        playsinline: 1, enablejsapi: 1, autoplay: 0, controls: 0,
+        rel: 0, modestbranding: 1, fs: 0, iv_load_policy: 3
+      };
+      try { if (/^https?:/.test(location.protocol)) vars.origin = location.origin; } catch (e) { /* 무시 */ }
+      try {
+        this.player = new global.YT.Player(elId, {
+          videoId: id,
+          playerVars: vars,
+          events: {
+            onReady: () => {
+              this.ready = true;
+              this.applyVolume();
+              try { this.player.playVideo(); } catch (e) { /* 무시 */ }
+              this.scheduleCheck();
+            },
+            onStateChange: (e) => this.onPlayerState(e && e.data),
+            onError: () => this.setState('error')
+          }
+        });
+        return true;
+      } catch (e) {
+        this.player = null;
+        return false;
+      }
+    },
+
+    applyVolume() {
+      try { this.player.setVolume(Math.round((EO.Sound.volume || 0.85) * 100)); } catch (e) { /* 무시 */ }
+    },
+
+    onPlayerState(d) {
+      if (d === 1) this.setState('playing');
+      else if (d === 2) this.setState('paused');
+      else if (d === 0) this.setState('stopped');
+    },
+
+    scheduleCheck() {
+      clearTimeout(this.checkTimer);
+      this.checkTimer = setTimeout(() => this.checkBlocked(), 1600);
+    },
+
+    playerState() {
+      if (!this.ready || !this.player) return -9;
+      try { return this.player.getPlayerState(); } catch (e) { return -9; }
+    },
+
+    // iOS 자동재생 정책으로 멈춰 있으면 배지를 띄운다
+    checkBlocked() {
+      const ps = this.playerState();
+      if (ps === 1) { this.setState('playing'); return; }
+      if (ps === 2) { this.setState('paused'); return; }
+      if (ps === 0) { this.setState('stopped'); return; }
+      this.setState('blocked');
+    },
+
+    play(id) {
+      id = id || this.videoId;
+      if (!id) { EO.toast('유튜브 링크를 먼저 넣어 주세요'); return false; }
+      this.videoId = id;
+      this.calls.push({ fn: 'play', id });
+      this.setState('loading');
+      this.load((err) => {
+        if (err || !global.YT || !global.YT.Player) {
+          this.setState('offline');
+          EO.toast('유튜브 플레이어를 불러오지 못했어요 · 링크를 확인해 주세요', { tone: 'warn' });
+          return;
+        }
+        if (this.player && this.ready) {
+          try { this.player.loadVideoById(this.videoId); this.player.playVideo(); }
+          catch (e) { this.createPlayer(this.videoId); }
+        } else {
+          this.createPlayer(this.videoId);
+        }
+        this.scheduleCheck();
+      });
+      return true;
+    },
+
+    pause() {
+      this.calls.push({ fn: 'pause' });
+      if (this.ready && this.player) {
+        try { this.player.pauseVideo(); } catch (e) { /* 무시 */ }
+        this.setState('paused');
+      } else {
+        this.setState('idle');
+      }
+    },
+
+    stop() {
+      this.calls.push({ fn: 'stop' });
+      if (this.ready && this.player) {
+        try { this.player.stopVideo(); } catch (e) { /* 무시 */ }
+      }
+      this.setState('stopped');
+      if (this.host) this.host.hidden = true;
+      if (this.badge) this.badge.hidden = true;
+    },
+
+    // ▶ 유튜브 소리 켜기 — 탭 한 번으로 자동재생 잠금 해제
+    unlock() {
+      this.calls.push({ fn: 'unlock' });
+      if (!this.player) { this.play(this.videoId); return; }
+      try {
+        this.player.unMute();
+        this.applyVolume();
+        this.player.playVideo();
+      } catch (e) { /* 무시 */ }
+      this.setState('playing');
+      this.scheduleCheck();
+    }
+  };
+
+  /* ================= 스태프 무전 녹음 (MediaRecorder) ================= */
+
+  function blobToBase64(blob) {
+    return new Promise((resolve) => {
+      try {
+        const fr = new FileReader();
+        fr.onload = () => {
+          const s = String(fr.result || '');
+          const i = s.indexOf(',');
+          resolve(i >= 0 ? s.slice(i + 1) : '');
+        };
+        fr.onerror = () => resolve('');
+        fr.readAsDataURL(blob);
+      } catch (e) {
+        resolve('');
+      }
+    });
+  }
+
+  const Radio = {
+    maxMs: 12000,
+    rec: null,
+    stream: null,
+    chunks: [],
+    startedAt: 0,
+    timer: 0,
+    active: false,
+    mime: '',
+    last: null,
+    onDone: null,
+    onFail: null,
+
+    supported() {
+      return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && global.MediaRecorder);
+    },
+
+    pickMime() {
+      const list = ['audio/mp4', 'audio/mp4;codecs=mp4a.40.2', 'audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus'];
+      if (!global.MediaRecorder) return '';
+      if (typeof MediaRecorder.isTypeSupported !== 'function') return '';
+      for (let i = 0; i < list.length; i++) {
+        try { if (MediaRecorder.isTypeSupported(list[i])) return list[i]; } catch (e) { /* 무시 */ }
+      }
+      return '';
+    },
+
+    async start() {
+      if (this.active) return false;
+      if (!this.supported()) return false;
+      if (!this.stream) {
+        this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      }
+      this.mime = this.pickMime();
+      this.chunks = [];
+      try {
+        this.rec = this.mime ? new global.MediaRecorder(this.stream, { mimeType: this.mime }) : new global.MediaRecorder(this.stream);
+      } catch (e) {
+        try { this.rec = new global.MediaRecorder(this.stream); } catch (e2) { return false; }
+      }
+      this.rec.ondataavailable = (e) => { if (e.data && e.data.size) this.chunks.push(e.data); };
+      this.rec.onstop = () => this.finish();
+      try { this.rec.start(); } catch (e) { return false; }
+      this.active = true;
+      this.startedAt = Date.now();
+      global.__EO_RADIO_ACTIVE = true;
+      this.timer = setTimeout(() => this.stop(), this.maxMs);
+      return true;
+    },
+
+    stop() {
+      if (!this.active) return;
+      clearTimeout(this.timer);
+      this.timer = 0;
+      this.active = false;
+      global.__EO_RADIO_ACTIVE = false;
+      try { if (this.rec && this.rec.state !== 'inactive') this.rec.stop(); } catch (e) { /* 무시 */ }
+    },
+
+    release() {
+      if (this.stream) { this.stream.getTracks().forEach((t) => t.stop()); this.stream = null; }
+    },
+
+    async finish() {
+      const dur = Date.now() - this.startedAt;
+      const type = (this.rec && this.rec.mimeType) || this.mime || 'audio/webm';
+      this.release();
+      const blob = new Blob(this.chunks, { type: type });
+      this.chunks = [];
+      if (!blob.size) {
+        if (typeof this.onFail === 'function') { try { this.onFail('empty'); } catch (e) { /* 무시 */ } }
+        return;
+      }
+      const data = await blobToBase64(blob);
+      this.last = { mime: type, data: data, dur: dur, bytes: blob.size };
+      global.__EO_LAST_RADIO = { mime: type, dur: dur, bytes: blob.size, len: data.length };
+      if (typeof this.onDone === 'function') { try { this.onDone(this.last); } catch (e) { /* 무시 */ } }
+    }
+  };
+
   global.EO = global.EO || {};
   global.EO.Sound = Sound;
   global.EO.Visual = Visual;
+  global.EO.Yt = Yt;
+  global.EO.Radio = Radio;
+  global.EO.parseYtId = parseYtId;
 })(window);

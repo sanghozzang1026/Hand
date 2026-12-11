@@ -29,6 +29,7 @@
     root.innerHTML = template();
     document.body.classList.add('tv-body');
     wire();
+    EO.Yt.init({ host: '#ytHost', badge: '#ytUnlock' });
     startBus();
     renderArea();
     renderTimer();
@@ -43,6 +44,7 @@
       '<header class="tv-top">' +
         '<span class="tv-brand"><b>ESCAPE</b> OPS</span>' +
         '<span class="tv-room" id="tvRoom">' + st.room + '</span>' +
+        '<button class="tv-spk" id="tvSpk">🎧 스피커</button>' +
         '<span class="tv-link" id="tvLink"><i class="dot"></i>관제실 연결 중</span>' +
       '</header>' +
 
@@ -60,10 +62,13 @@
 
       '<footer class="tv-foot">' +
         '<div class="tv-hintbar" id="tvHintbar">관제실의 신호를 기다리는 중…</div>' +
+        '<div class="tv-legend" id="tvWait">대기 0팀 · 0명</div>' +
         '<div class="tv-legend">힌트가 도착하면 화면에 나타납니다</div>' +
       '</footer>' +
 
       '<button class="tv-arm" id="tvArm">🔊 사운드 켜기</button>' +
+      '<div class="yt-host tv-yt" id="ytHost" hidden></div>' +
+      '<button class="yt-unlock" id="ytUnlock" hidden>▶ 유튜브 소리 켜기</button>' +
       '<div class="fx-layer" id="fxLayer"></div>' +
     '</div>';
   }
@@ -75,7 +80,9 @@
       st.armed = true;
       EO.$('#tvArm').classList.add('off');
       EO.Sound.play('chime');
+      EO.Yt.load();
     });
+    EO.$('#tvSpk').addEventListener('click', () => EO.Sound.testSpeaker('TV 스피커 연결 확인'));
     document.addEventListener('keydown', (e) => {
       if (e.key === 'f' || e.key === 'F') {
         if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
@@ -97,6 +104,9 @@
     bus.on('p', onPresence);
     bus.on('up', () => bus.pub('s', { k: 'hello', role: 'tv' }));
     bus.start({ room: st.room, role: 'tv', prefix: 'tv' });
+    EO.Yt.onChange = (state, vid) => {
+      if (bus && bus.connected) bus.pub('s', { k: 'yt_state', role: 'tv', state: state, vid: vid });
+    };
   }
 
   function onPresence(msg) {
@@ -114,6 +124,9 @@
       st.step = msg.step || 1;
       st.done = msg.done || st.done;
       renderArea();
+    } else if (msg.k === 'wait') {
+      const el = EO.$('#tvWait');
+      if (el) el.textContent = '대기 ' + (msg.waitTeams || 0) + '팀 · ' + (msg.waitCount || 0) + '명';
     } else if (msg.k === 'hint') {
       if (!(msg.target === 'all' || msg.target === 'tv')) return;
       st.lastHint = msg.text;
@@ -121,6 +134,15 @@
     } else if (msg.k === 'fx') {
       if (!(msg.target === 'all' || msg.target === 'tv')) return;
       applyFx(msg);
+    } else if (msg.k === 'yt_play') {
+      if (!(msg.target === 'all' || msg.target === 'tv')) return;
+      EO.Yt.play(msg.vid || EO.parseYtId(msg.url || ''));
+    } else if (msg.k === 'yt_pause') {
+      if (!(msg.target === 'all' || msg.target === 'tv')) return;
+      EO.Yt.pause();
+    } else if (msg.k === 'yt_stop') {
+      if (!(msg.target === 'all' || msg.target === 'tv')) return;
+      EO.Yt.stop();
     }
   }
 

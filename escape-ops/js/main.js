@@ -7,7 +7,8 @@
     cam1: { title: 'CAM 1', fn: () => EO.Cam, cam: 1 },
     cam2: { title: 'CAM 2', fn: () => EO.Cam, cam: 2 },
     cam3: { title: 'CAM 3', fn: () => EO.Cam, cam: 3 },
-    tv: { title: 'TV 디스플레이', fn: () => EO.Tv }
+    tv: { title: 'TV 디스플레이', fn: () => EO.Tv },
+    staff: { title: '스태프 무전', fn: () => EO.Staff }
   };
 
   const q = new URLSearchParams(location.search);
