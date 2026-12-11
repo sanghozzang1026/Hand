@@ -217,14 +217,16 @@
   async function arm() {
     const warn = EO.$('#idleWarn');
     warn.hidden = true;
+    // 사용자 제스처 안에서 오디오 잠금 해제와 카메라 요청을 동시에 시작한다
+    const soundReady = EO.Sound.arm();
     try {
-      await EO.Sound.arm();     // 사용자 제스처 안에서 오디오 잠금 해제
       await ensureMedia();
     } catch (e) {
       warn.hidden = false;
       warn.textContent = '카메라를 열 수 없습니다. 설정 > Safari > 카메라를 허용하고 다시 시도해 주세요. (' + (e && e.name || 'error') + ')';
       return;
     }
+    await soundReady;
     st.armed = true;
     EO.$('#idle').hidden = true;
     EO.$('#live').hidden = false;
