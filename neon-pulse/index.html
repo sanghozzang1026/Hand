@@ -138,6 +138,54 @@
       <span class="djhint">바이닐을 문질러 스크래치</span>
     </div>
 
+    <div class="djScrollWrap" id="djScrollWrap">
+    <div class="djScroll" id="djScroll">
+
+    <!-- YouTube 링크 덱 -->
+    <section class="ytdeck" id="ytDeck">
+      <button class="ytHead" id="ytHead" aria-expanded="false" aria-controls="ytBody">
+        <span class="ytBadge" aria-hidden="true">▶</span>
+        <span class="ytTitle">YOUTUBE 덱</span>
+        <span class="ytState" id="ytState">링크를 붙여넣어 봐</span>
+        <span class="ytChev" aria-hidden="true">⌄</span>
+      </button>
+      <div class="ytInputRow">
+        <input id="ytUrl" type="text" inputmode="url" enterkeyhint="go" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="youtube.com/watch?v=…">
+        <button class="ytBtn go" id="ytLoad">불러오기</button>
+        <button class="ytBtn x" id="ytClear" aria-label="링크 지우기">✕</button>
+      </div>
+      <p class="ytMsg" id="ytMsg"></p>
+      <div class="ytBody" id="ytBody">
+        <div class="ytStage">
+          <div class="ytHost" id="ytHost"><p class="ytPh" id="ytPh">링크를 불러오면 여기서 인라인으로 재생돼</p></div>
+        </div>
+        <div class="ytTransport">
+          <button class="ytBtn play" id="ytPlay">PLAY</button>
+          <button class="ytBtn" id="ytCue">CUE</button>
+          <button class="ytBtn" id="ytSetCue">SET CUE</button>
+          <button class="ytBtn" id="ytBack">-5s</button>
+          <button class="ytBtn" id="ytFwd">+5s</button>
+        </div>
+        <div class="ytProgRow">
+          <span id="ytTime">0:00</span>
+          <div class="ytProg" id="ytProg" role="slider" aria-label="재생 위치" tabindex="0"><s id="ytProgFill"></s><b id="ytCueMark"></b></div>
+          <span id="ytDur">--:--</span>
+        </div>
+        <div class="ytRateRow">
+          <span class="ytLb">배속</span>
+          <div class="ytRates" id="ytRates">
+            <button data-rate="0.5">0.5x</button>
+            <button data-rate="0.75">0.75x</button>
+            <button data-rate="1" class="on">1x</button>
+            <button data-rate="1.25">1.25x</button>
+            <button data-rate="1.5">1.5x</button>
+            <button data-rate="2">2x</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="djMid">
     <div class="decks">
       <div class="deck" id="deckA">
         <div class="deckHead"><b id="tagA">DECK A</b><span id="styleNameA">SYNTH</span></div>
@@ -153,8 +201,10 @@
         <div class="deckBtns">
           <button class="dbtn play" id="playA">▶</button>
           <button class="dbtn" id="cueA">CUE</button>
+          <button class="dbtn pick" id="fileBtnA" aria-label="내 파일 불러오기">📁</button>
           <button class="chip" id="styleA">SYNTH ▸</button>
         </div>
+        <input class="fileIn" type="file" id="fileInputA" accept="audio/*,.mp3,.m4a,.wav,.aac,.ogg,.flac" tabindex="-1" aria-hidden="true">
         <div class="tempo">
           <span>TEMPO</span>
           <input type="range" id="tempoA" min="-8" max="8" step="0.5" value="0">
@@ -176,8 +226,10 @@
         <div class="deckBtns">
           <button class="dbtn play" id="playB">▶</button>
           <button class="dbtn" id="cueB">CUE</button>
+          <button class="dbtn pick" id="fileBtnB" aria-label="내 파일 불러오기">📁</button>
           <button class="chip" id="styleB">TRAP ▸</button>
         </div>
+        <input class="fileIn" type="file" id="fileInputB" accept="audio/*,.mp3,.m4a,.wav,.aac,.ogg,.flac" tabindex="-1" aria-hidden="true">
         <div class="tempo">
           <span>TEMPO</span>
           <input type="range" id="tempoB" min="-8" max="8" step="0.5" value="0">
@@ -191,6 +243,11 @@
       <div class="xfTrack" id="xfTrack"><div class="xfKnob" id="xfKnob"></div></div>
       <span id="xfB" class="xflit">B</span>
     </div>
+    </div>
+
+    </div><!-- /djScroll -->
+    <div class="djFade" id="djFade" aria-hidden="true"></div>
+    </div><!-- /djScrollWrap -->
 
     <div class="fxrow">
       <button class="fxbtn" id="fxFilter">🌀 FILTER</button>
@@ -207,6 +264,7 @@
 <script src="chart.js"></script>
 <script src="game.js"></script>
 <script src="dj.js"></script>
+<script src="ytdeck.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

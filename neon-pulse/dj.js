@@ -35,6 +35,30 @@
   function now() { return (root.performance && root.performance.now) ? root.performance.now() : Date.now(); }
   function $(id) { return document.getElementById(id); }
 
+  /* 짧은 안내 토스트 */
+  var toastEl = null, toastT = 0;
+  function toast(msg) {
+    if (!toastEl) {
+      toastEl = document.createElement('div');
+      toastEl.className = 'npToast';
+      toastEl.setAttribute('role', 'status');
+      document.body.appendChild(toastEl);
+    }
+    toastEl.textContent = msg;
+    toastEl.classList.add('on');
+    if (toastT) root.clearTimeout(toastT);
+    toastT = root.setTimeout(function () { toastEl.classList.remove('on'); toastT = 0; }, 2600);
+  }
+
+  /* 파일명을 덱 안에 들어가는 길이로 줄임 */
+  function shortName(name, max) {
+    var s = String(name || '');
+    s = s.replace(/\.[A-Za-z0-9]{2,5}$/, '');
+    max = max || 10;
+    if (s.length <= max) return s;
+    return s.slice(0, max - 1) + '…';
+  }
+
   /* ================= Deck ================= */
   function Deck(tag, color, styleIdx) {
     this.tag = tag;
@@ -42,6 +66,9 @@
     this.styleIdx = styleIdx;
     this.loop = null;
     this.el = null;
+    this.mode = 'loop';          /* 'loop' = 내장 루프, 'file' = 내 음악 파일 */
+    this.fileName = '';
+    this.objUrl = null;
     this.playing = false;
     this.loading = false;
     this.angle = 0;
@@ -65,7 +92,9 @@
       wave: $('wave' + tag),
       tempo: $('tempo' + tag),
       tempoVal: $('tempo' + tag + 'Val'),
-      tag: $('tag' + tag)
+      tag: $('tag' + tag),
+      pick: $('fileBtn' + tag),
+      fileInput: $('fileInput' + tag)
     };
     if (this.ui.tag) this.ui.tag.textContent = 'DECK ' + tag;
   }
@@ -82,6 +111,17 @@
         self.tempo = parseFloat(u.tempo.value) || 0;
         if (u.tempoVal) u.tempoVal.textContent = (self.tempo > 0 ? '+' : '') + self.tempo.toFixed(1) + '%';
         self.applyRate();
+      });
+    }
+
+    if (u.pick && u.fileInput) {
+      u.pick.addEventListener('click', function () {
+        try { u.fileInput.value = ''; } catch (e) {}
+        u.fileInput.click();
+      });
+      u.fileInput.addEventListener('change', function () {
+        var f = u.fileInput.files && u.fileInput.files[0];
+        if (f) self.loadFile(f);
       });
     }
 
@@ -115,7 +155,9 @@
     this.styleIdx = idx;
     var st = STYLES[idx];
     this.loading = true;
-    this.setLabel('SYNTH…');
+    this.pause();
+    this.clearFile();
+    this.setLabel(st.label + '…');
     if (this.ui.card) this.ui.card.classList.add('loading');
     if (this.ui.style) this.ui.style.style.borderColor = st.color;
     root.setTimeout(function () {
@@ -123,6 +165,7 @@
       var loop = NPAudio.buildLoop(st.key, st.bpm);
       if (tok !== self._tok) return;
       self.loop = loop;
+      self.mode = 'loop';
       self.loading = false;
       self.setLabel(st.label);
       if (self.ui.card) self.ui.card.classList.remove('loading');
@@ -143,10 +186,94 @@
 
   Deck.prototype.hasLoop = function () { return !!this.el; };
 
+  /* --- 내 음악 파일 --- */
+  Deck.prototype.clearFile = function () {
+    if (this.objUrl) {
+      try { URL.revokeObjectURL(this.objUrl); } catch (e) {}
+    }
+    this.objUrl = null;
+    this.fileName = '';
+    this.mode = 'loop';
+    if (this.ui.card) this.ui.card.classList.remove('file');
+    if (this.ui.style) this.ui.style.classList.remove('file');
+    if (this.ui.styleName) this.ui.styleName.classList.remove('file');
+    if (this.ui.pick) this.ui.pick.classList.remove('file');
+  };
+
+  Deck.prototype.setFileName = function (name) {
+    this.fileName = name;
+    this.mode = 'file';
+    if (this.ui.styleName) this.ui.styleName.textContent = name;
+    if (this.ui.label) this.ui.label.textContent = shortName(name, 9);
+    if (this.ui.style) this.ui.style.textContent = '파일 ▸';
+    if (this.ui.card) this.ui.card.classList.add('file');
+    if (this.ui.style) this.ui.style.classList.add('file');
+    if (this.ui.styleName) this.ui.styleName.classList.add('file');
+    if (this.ui.pick) this.ui.pick.classList.add('file');
+  };
+
+  Deck.prototype.loadFile = function (file) {
+    if (!file) return;
+    var name = file.name || '내 음원';
+    var audioOk = !file.type || /^audio\//i.test(file.type) || /\.(mp3|m4a|m4b|mp4|aac|wav|wave|ogg|oga|opus|flac|aiff?|weba|caf)$/i.test(name);
+    if (!audioOk) {
+      toast('오디오 파일만 불러올 수 있어 (MP3 · M4A · WAV)');
+      return;
+    }
+    this._tok = (this._tok || 0) + 1;
+    this.loading = false;
+    if (this.ui.card) this.ui.card.classList.remove('loading');
+    this.pause();
+    this.clearFile();
+    if (this.el) {
+      NPAudio.stopEl(this.el, true);
+      if (this.el.parentNode) this.el.parentNode.removeChild(this.el);
+      this.el = null;
+    }
+    this.loop = null;
+    this.angle = 0;
+    this._dur = 0;
+    var url = null;
+    try { url = URL.createObjectURL(file); } catch (e) { url = null; }
+    if (!url) { toast('파일을 열지 못했어. 다시 시도해 줘'); return; }
+    this.objUrl = url;
+    var el = NPAudio.makeEl(url, false);
+    this.el = el;
+    document.body.appendChild(el);
+    this.setFileName(name);
+    var self = this;
+    var onMeta = function () {
+      self._dur = (el.duration && isFinite(el.duration)) ? el.duration : 0;
+      self._ringDirty = true;
+      self.drawWave();
+    };
+    el.addEventListener('loadedmetadata', onMeta);
+    el.addEventListener('durationchange', onMeta);
+    el.addEventListener('ended', function () {
+      self.playing = false;
+      self.syncPlay();
+      if (self.ui.card) self.ui.card.classList.remove('playing');
+      self.drawWave();
+    });
+    this.applyRate();
+    this.applyGain();
+    this.syncPlay();
+    this._ringDirty = true;
+    root.setTimeout(function () { self.drawWave(); }, 40);
+    toast('DECK ' + this.tag + '에 ' + shortName(name, 18) + ' 불러왔어');
+  };
+
   Deck.prototype.play = function () {
     if (!this.el) { this.loadStyle(this.styleIdx, true); return; }
     this.playing = true;
-    NPAudio.playEl(this.el, null);
+    if (this.mode === 'file') {
+      try {
+        var p = this.el.play();
+        if (p && p.then) p.then(null, function () {});
+      } catch (e) {}
+    } else {
+      NPAudio.playEl(this.el, null);
+    }
     this.syncPlay();
     if (this.ui.card) this.ui.card.classList.add('playing');
   };
@@ -168,6 +295,7 @@
     this.syncPlay();
     this.angle = 0;
     if (this.ui.card) this.ui.card.classList.remove('playing');
+    this.drawWave();
     var u = this.ui.vinyl;
     if (u) {
       u.classList.add('cueflash');
@@ -238,6 +366,14 @@
     if (Math.abs(d) > 0.5) {
       scratchSound(d > 0 ? 1 : -1, speed);
       if (this.ui.platter) this.ui.platter.classList.add('scratching');
+      /* 판을 돌린 만큼 실제 재생 위치도 이동 (스크럽) */
+      var dur = this.mode === 'file' ? (this._dur || 0) : (this.loop ? this.loop.dur : 0);
+      if (this.el && dur > 0) {
+        try {
+          var cur = this.el.currentTime || 0;
+          this.el.currentTime = clamp(cur + (d / 360) * 0.7, 0, Math.max(0, dur - 0.05));
+        } catch (err) {}
+      }
     }
   };
 
@@ -246,15 +382,23 @@
     this.dragging = false;
     if (this.ui.platter) this.ui.platter.classList.remove('grabbing', 'scratching');
     if (this.grabPlaying && this.playing && this.el) {
-      NPAudio.playEl(this.el, null);
+      if (this.mode === 'file') {
+        try {
+          var p = this.el.play();
+          if (p && p.then) p.then(null, function () {});
+        } catch (e) {}
+      } else {
+        NPAudio.playEl(this.el, null);
+      }
     }
     this.grabPlaying = false;
+    this.drawWave();
   };
 
   /* 루프 파형 + 재생 위치 */
   Deck.prototype.drawWave = function () {
     var c = this.ui.wave;
-    if (!c || !this.loop || !this.loop.wave) return;
+    if (!c) return;
     var w = c.clientWidth, h = c.clientHeight;
     if (!w || !h) return;
     var dpr = Math.min(2, root.devicePixelRatio || 1);
@@ -267,20 +411,43 @@
     if (!g) g = this._wctx = c.getContext('2d');
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, w, h);
-    var wave = this.loop.wave, n = wave.length, bw = w / n;
+    var i, bw, x, played, px;
+
+    if (!this.loop || !this.loop.wave) {
+      /* 내 파일: 파형 대신 재생 진행률 바 */
+      if (this.mode !== 'file' || !this.el) return;
+      var dur = this._dur || 0;
+      var cur = 0;
+      try { cur = this.el.currentTime || 0; } catch (e) { cur = 0; }
+      if (!dur && this.el.duration && isFinite(this.el.duration)) dur = this.el.duration;
+      var fpos = dur > 0 ? clamp(cur / dur, 0, 1) : 0;
+      var segs = 56, sw = w / segs, bh = Math.max(2, h * 0.44);
+      for (i = 0; i < segs; i++) {
+        played = (i / segs) <= fpos;
+        g.fillStyle = played ? this.color : 'rgba(120,170,220,.24)';
+        g.fillRect(i * sw + 0.5, (h - bh) / 2, Math.max(1, sw - 1.5), bh);
+      }
+      px = fpos * w;
+      g.fillStyle = '#ffffff';
+      g.fillRect(px - 0.75, 2, 1.5, h - 4);
+      return;
+    }
+
+    var wave = this.loop.wave, n = wave.length;
+    bw = w / n;
     var pos = 0;
     if (this.el && this.loop.dur) {
       try { pos = ((this.el.currentTime || 0) % this.loop.dur) / this.loop.dur; } catch (e) { pos = 0; }
     }
-    for (var i = 0; i < n; i++) {
+    for (i = 0; i < n; i++) {
       var amp = wave[i];
-      var bh = Math.max(1.5, amp * (h - 8));
-      var x = i * bw;
-      var played = (i / n) <= pos;
+      var bh2 = Math.max(1.5, amp * (h - 8));
+      x = i * bw;
+      played = (i / n) <= pos;
       g.fillStyle = played ? this.color : 'rgba(120,170,220,.28)';
-      g.fillRect(x + 0.5, (h - bh) / 2, Math.max(1, bw - 1), bh);
+      g.fillRect(x + 0.5, (h - bh2) / 2, Math.max(1, bw - 1), bh2);
     }
-    var px = pos * w;
+    px = pos * w;
     g.fillStyle = '#ffffff';
     g.fillRect(px - 0.75, 2, 1.5, h - 4);
   };
@@ -514,13 +681,21 @@
     for (var i = 0; i < decks.length; i++) {
       var d = decks[i];
       d.tick(dt);
-      if (rings && d.loop && (d._ringDirty || d.dragging)) { drawRing(d, false); d._ringDirty = false; }
+      if (rings && (d._ringDirty || d.dragging)) { drawRing(d, false); d._ringDirty = false; }
     }
     raf = root.requestAnimationFrame(frame);
   }
 
   function ensureLoop() {
     if (!raf) { lastT = now(); raf = root.requestAnimationFrame(frame); }
+  }
+
+  /* ================= 스크롤 안내 페이드 ================= */
+  var scrollEl = null, fadeEl = null;
+  function updateFade() {
+    if (!scrollEl || !fadeEl) return;
+    var more = (scrollEl.scrollHeight - scrollEl.clientHeight - scrollEl.scrollTop) > 6;
+    fadeEl.classList.toggle('on', more);
   }
 
   /* ================= 공개 ================= */
@@ -546,10 +721,21 @@
     bindXf();
     bindFx();
     setMix(0);
+    scrollEl = $('djScroll');
+    fadeEl = $('djFade');
+    if (scrollEl) {
+      scrollEl.addEventListener('scroll', updateFade, { passive: true });
+      if (root.ResizeObserver) {
+        try { new root.ResizeObserver(updateFade).observe(scrollEl); } catch (e) {}
+      }
+    }
+    if (root.NPYT && root.NPYT.init) root.NPYT.init();
+    updateFade();
   }
 
   function enter() {
     active = true;
+    if (document.body) document.body.classList.add('in-dj');
     ensureLoop();
     if (!entered) {
       entered = true;
@@ -560,18 +746,23 @@
     }
     setMix(mix);
     for (var k = 0; k < decks.length; k++) sizeRing(decks[k]);
+    root.setTimeout(updateFade, 60);
+    root.setTimeout(updateFade, 400);
   }
 
   function leave() {
     active = false;
+    if (document.body) document.body.classList.remove('in-dj');
     if (raf) { root.cancelAnimationFrame(raf); raf = 0; }
     for (var i = 0; i < decks.length; i++) {
       if (decks[i].playing) decks[i].pause();
     }
+    if (root.NPYT && root.NPYT.pause) root.NPYT.pause();
   }
 
   function stopAll() {
     for (var i = 0; i < decks.length; i++) decks[i].pause();
+    if (root.NPYT && root.NPYT.pause) root.NPYT.pause();
   }
 
   function layout() {
@@ -579,9 +770,11 @@
       sizeRing(decks[i]);
       decks[i]._ctx = null;
       decks[i]._ringDirty = true;
-      if (decks[i].loop) drawRing(decks[i], true);
+      drawRing(decks[i], true);
+      decks[i].drawWave();
     }
     setMix(mix);
+    updateFade();
   }
 
   root.NPDJ = {
