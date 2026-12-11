@@ -1032,11 +1032,11 @@ var Gesture = {
       this.pinchActive = false;
     }
 
-    /* 스와이프 */
-    if(!out.pinching && now - this.lastSwipe > 620){
+    /* 스와이프 — 실카메라 손동작에 맞춘 자연스러운 감도 */
+    if(!out.pinching && now - this.lastSwipe > 580){
       for(i=0;i<hands.length;i++){
         h = hands[i];
-        if(h.openness > 0.6 && Math.abs(h.vx) > 0.95 && Math.abs(h.vx) > Math.abs(h.vy)*1.5){
+        if(h.openness > 0.48 && Math.abs(h.vx) > 0.45 && Math.abs(h.vx) > Math.abs(h.vy)*1.3){
           out.swipe = h.vx > 0 ? 1 : -1;
           this.lastSwipe = now;
           break;
@@ -1358,16 +1358,22 @@ var Vision = {
     setCamUI('off');
   },
 
+  lastHands: [],
+  lastTs: 0,
+
   prepareTracker: function(){
     var self = this;
     if(this.loading) return this.loading;
+    toast('🤖 손 인식 AI 불러오는 중... (잠시만!)', 5000);
     this.loading = this.loadMediaPipe().then(function(lm){
       self.landmarker = lm;
       self.mode = 'mediapipe';
+      toast('✅ 진짜 손 인식 준비 완료! 카메라에 손을 보여줘', 3000);
       return lm;
-    }).catch(function(){
+    }).catch(function(err){
       self.mode = 'motion';
       self.initMotion();
+      toast('⚠️ AI 손 인식 로딩 실패 · 기본 모션으로 작동해요', 3600);
       return null;
     });
     return this.loading;
@@ -1376,7 +1382,7 @@ var Vision = {
   loadMediaPipe: function(){
     return new Promise(function(resolve, reject){
       var done = false;
-      var timer = setTimeout(function(){ if(!done){ done = true; reject(new Error('timeout')); } }, 9000);
+      var timer = setTimeout(function(){ if(!done){ done = true; reject(new Error('timeout')); } }, 30000);
       (async function(){
         try{
           if(!window.__hvMP){
@@ -1386,16 +1392,30 @@ var Vision = {
           var mod2 = window.__hvMP;
           var fileset = await mod2.FilesetResolver.forVisionTasks(
             'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
-          var lm = await mod2.HandLandmarker.createFromOptions(fileset, {
-            baseOptions: {
-              modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
-              delegate: 'GPU'
-            },
-            runningMode: 'VIDEO',
-            numHands: 2,
-            minHandDetectionConfidence: 0.5,
-            minTrackingConfidence: 0.5
-          });
+          var lm = null;
+          try{
+            lm = await mod2.HandLandmarker.createFromOptions(fileset, {
+              baseOptions: {
+                modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
+                delegate: 'GPU'
+              },
+              runningMode: 'VIDEO',
+              numHands: 2,
+              minHandDetectionConfidence: 0.45,
+              minTrackingConfidence: 0.45
+            });
+          }catch(_gpuErr){
+            lm = await mod2.HandLandmarker.createFromOptions(fileset, {
+              baseOptions: {
+                modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
+                delegate: 'CPU'
+              },
+              runningMode: 'VIDEO',
+              numHands: 2,
+              minHandDetectionConfidence: 0.45,
+              minTrackingConfidence: 0.45
+            });
+          }
           if(done) return;
           done = true; clearTimeout(timer); resolve(lm);
         }catch(err){
@@ -1430,17 +1450,24 @@ var Vision = {
     var hands = [];
     var i, j;
 
-    if(this.mode === 'mediapipe' && this.landmarker && v.currentTime !== this.lastVideoTime){
-      this.lastVideoTime = v.currentTime;
-      var res;
-      try{ res = this.landmarker.detectForVideo(v, now); }catch(e){ res = null; }
-      if(res && res.landmarks){
-        for(i=0;i<res.landmarks.length && i<2;i++){
-          var lmks = res.landmarks[i];
-          var pts = lmks.map(map);
-          var hand = makeHand('cam'+i, (res.handedness && res.handedness[i] && res.handedness[i][0] && res.handedness[i][0].categoryName) || (i===0?'Left':'Right'), pts);
-          hands.push(hand);
+    if(this.mode === 'mediapipe' && this.landmarker){
+      if(v.currentTime !== this.lastVideoTime){
+        this.lastVideoTime = v.currentTime;
+        var ts = Math.max((this.lastTs || 0) + 1, Math.floor(performance.now()));
+        this.lastTs = ts;
+        var res;
+        try{ res = this.landmarker.detectForVideo(v, ts); }catch(e){ res = null; }
+        if(res && res.landmarks){
+          for(i=0;i<res.landmarks.length && i<2;i++){
+            var lmks = res.landmarks[i];
+            var pts = lmks.map(map);
+            var hand = makeHand('cam'+i, (res.handedness && res.handedness[i] && res.handedness[i][0] && res.handedness[i][0].categoryName) || (i===0?'Left':'Right'), pts);
+            hands.push(hand);
+          }
         }
+        this.lastHands = hands;
+      } else {
+        hands = this.lastHands || [];
       }
     } else if(this.mode === 'motion'){
       var mh = this.motionHand(v, vw, vh, scale, offX, offY, W, H);
