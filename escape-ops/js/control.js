@@ -89,7 +89,11 @@
     waitTs: 0,
     radioLog: [],
     hintLog: [],
-    mounted: false
+    mounted: false,
+    // ROOM_STATE (단일 상태 저장) — 새로고침·재접속에도 이어지는 값
+    endTime: 0,
+    roomState: null,
+    joins: []
   };
 
   let root = null;
@@ -97,6 +101,10 @@
   let rafId = 0;
   let pubTimer = 0;
   let uiTimer = 0;
+  let roomTimer = 0;
+  let syncBeat = 0;
+
+  const OPS = () => global.EO.OpsLog;
 
   /* ---------------- 마운트 ---------------- */
 
@@ -117,13 +125,17 @@
     st.waitCount = 0;
     st.waitTeams = 0;
     st.radioLog = [];
+    st.joins = [];
 
     root.innerHTML = template();
     wire();
+    restoreRoom();          // ROOM_STATE(타이머·구역·단서·체크리스트·로그) 복구
     startBus();
     renderAll();
+    renderOpsLog();
     tick();
     uiTimer = setInterval(renderLive, 1000);
+    roomTimer = setInterval(roomTick, 200);   // endTime - Date.now() 기준 200ms 계산
     EO.Wake.auto();
     st.mounted = true;
   }
@@ -170,6 +182,7 @@
       '</div>' +
 
       '<aside class="apr-queue" id="ctrlApprovalQueue" aria-live="polite" aria-label="승인 요청 대기열"></aside>' +
+      '<aside class="join-queue" id="ctrl-join-queue" aria-live="polite" aria-label="스태프 입장 요청"></aside>' +
 
       '<section class="panel timer-panel">' +
         '<div class="timer-left">' +
@@ -351,8 +364,8 @@
           '</div>' +
 
           '<div class="panel ops-panel log-panel">' +
-            '<div class="panel-h"><span>관제 로그</span><small id="logCount">0</small></div>' +
-            '<ul class="log" id="log"></ul>' +
+            '<div class="panel-h"><span>🗂 통합 운영 로그</span><small id="logCount">0</small></div>' +
+            '<ul class="log ops-log-list" id="log" aria-label="통합 운영 로그"></ul>' +
           '</div>' +
         '</div>' +
       '</main>' +
@@ -682,6 +695,23 @@
       publishProgress();
       publishWait();
       syncChat();
+      pushSync(msg.from || msg.cid || '');
+    } else if (msg.k === 'sync_req') {
+      // 스태프·폰·TV가 접속/재접속하며 전체 상태를 요청
+      const target = msg.from || msg.cid || '';
+      pushSync(target);
+      if (msg.role === 'staff' && msg.staffId && OPS().read(st.room).approvedIds.indexOf(msg.staffId) >= 0) {
+        // 이미 승인된 기기는 조용히 통과시켜 준다
+        bus.pub('s', { k: 'join_res', targetId: msg.staffId, approved: true, nick: msg.nick || '', silent: true, from: '관제실' });
+      }
+      global.__EO_SYNC_REQ = { from: msg.role || '', at: Date.now() };
+    } else if (msg.k === 'sync_state') {
+      // 관제실이 단일 진실이므로 다른 기기가 보낸 상태는 무시
+      return;
+    } else if (msg.k === 'ops_log') {
+      if (msg.entry && OPS().mergeAndSaveLog(st.room, [msg.entry]).added) renderOpsLog();
+    } else if (msg.k === 'room_patch') {
+      if (msg.from !== 'control') applyRoomPatch(msg.patch);
     } else if (msg.k === 'wait') {
       applyWait(msg, false);
     } else if (msg.k === 'chat_sync') {
@@ -703,7 +733,8 @@
       st.clues = {};
       saveClues();
       renderClues();
-      addLog('📍 단서 현황 초기화 수신', 'dim');
+      saveRoomState({ foundClues: {} });
+      addLog('📍 단서 현황 초기화 수신', 'dim', 'system');
     } else if (msg.k === 'clue_set') {
       EO.saveClue(st.room, msg.id, { title: msg.title, body: msg.body });
       renderClues();
@@ -738,45 +769,179 @@
     renderDevices();
   }
 
+  /* ---------------- 🗂 ROOM_STATE (단일 상태 저장) ---------------- */
+
+  // 관제실이 방의 단일 진실(authority). 접속/재접속 기기는 SYNC_REQ → SYNC_STATE 로 전체를 받는다.
+  function currentRoomState() {
+    const s = OPS().read(st.room);
+    return {
+      room: st.room,
+      rev: s.rev,
+      timer: {
+        durationSec: Math.max(1, Math.round((st.total || DEFAULT_TOTAL) / 1000)),
+        isRunning: !!st.running,
+        endTime: st.running ? Math.round(st.endAt) : 0,
+        remainingMs: Math.max(0, Math.round(st.remain))
+      },
+      currentZone: st.step,
+      zoneDone: st.done.slice(),
+      waitPeople: st.waitCount,
+      waitTeams: st.waitTeams,
+      foundClues: st.clues || {},
+      checklist: Array.isArray(s.checklist) ? s.checklist : [false, false, false, false],
+      chatLogs: s.chatLogs.slice(0, 100),
+      approvedIds: s.approvedIds.slice(0, 50),
+      updatedAt: Date.now()
+    };
+  }
+
+  function saveTimerState() {
+    if (!OPS()) return;
+    OPS().patch(st.room, {
+      timer: {
+        durationSec: Math.max(1, Math.round((st.total || DEFAULT_TOTAL) / 1000)),
+        isRunning: !!st.running,
+        endTime: st.running ? Math.round(st.endAt) : 0,
+        remainingMs: Math.max(0, Math.round(st.remain))
+      }
+    });
+  }
+
+  function saveRoomState(part) {
+    if (!OPS()) return;
+    OPS().patch(st.room, part || {});
+  }
+
+  function restoreRoom() {
+    if (!OPS()) return;
+    OPS().migrateChat(st.room);
+    const s = OPS().read(st.room);
+    st.roomState = s;
+    // 타이머 — endTime 타임스탬프 기준이라 새로고침·재접속해도 오차 없이 이어진다
+    st.total = Math.max(60000, (Number(s.timer.durationSec) || 600) * 1000);
+    if (s.timer.isRunning && s.timer.endTime) {
+      st.endAt = Number(s.timer.endTime);
+      st.remain = Math.max(0, st.endAt - Date.now());
+      st.running = st.remain > 0;
+      if (!st.running) { st.remain = 0; OPS().patch(st.room, { timer: { isRunning: false, endTime: 0, remainingMs: 0 } }); }
+    } else {
+      st.running = false;
+      st.remain = Math.max(0, Number(s.timer.remainingMs) || st.total);
+      if (st.remain <= 0 && !s.timer.remainingMs) st.remain = st.total;
+    }
+    st.endTime = st.endAt;
+    st.step = Math.max(1, Math.min(6, Number(s.currentZone) || 1));
+    st.done = Array.isArray(s.zoneDone) && s.zoneDone.length === 6 ? s.zoneDone.slice() : [false, false, false, false, false, false];
+    st.waitCount = Math.max(0, Number(s.waitPeople) || 0);
+    st.waitTeams = Math.max(0, Number(s.waitTeams) || 0);
+    if (s.foundClues && Object.keys(s.foundClues).length) {
+      st.clues = Object.assign({}, st.clues || {}, s.foundClues);
+      saveClues();
+    }
+    global.__EO_ROOM_STATE = s;
+  }
+
+  function roomTick() {
+    if (!st.mounted) return;
+    // 200ms 마다 endTime - Date.now() 로 남은 시간을 다시 계산한다
+    if (st.running) {
+      const left = st.endAt - Date.now();
+      if (left <= 0) {
+        st.remain = 0;
+        st.running = false;
+        st.endTime = 0;
+        renderTimer();
+        saveTimerState();
+        publishTimer();
+        addLog('시간 종료', 'warn', 'system');
+      } else {
+        st.remain = left;
+        if (st.endTime !== st.endAt) st.endTime = st.endAt;
+        renderTimer();
+      }
+    }
+    // 하트비트: 새 기기가 타이머를 놓치지 않게 주기적으로 상태를 다시 뿌린다
+    syncBeat = (syncBeat || 0) + 1;
+    if (syncBeat % 50 === 0 && bus && bus.connected) publishTimer();  // 10초
+  }
+
+  function applyRoomPatch(part) {
+    if (!part || typeof part !== 'object') return;
+    if (typeof part.currentZone === 'number') {
+      st.step = Math.max(1, Math.min(6, part.currentZone));
+      renderProgress();
+    }
+    if (Array.isArray(part.zoneDone) && part.zoneDone.length === 6) {
+      st.done = part.zoneDone.slice();
+      renderProgress();
+    }
+    if (typeof part.waitPeople === 'number' || typeof part.waitTeams === 'number') {
+      if (typeof part.waitPeople === 'number') st.waitCount = Math.max(0, Math.round(part.waitPeople));
+      if (typeof part.waitTeams === 'number') st.waitTeams = Math.max(0, Math.round(part.waitTeams));
+      renderWait();
+      publishWait();
+    }
+    if (part.foundClues && typeof part.foundClues === 'object') {
+      st.clues = Object.assign({}, st.clues || {}, part.foundClues);
+      saveClues();
+      renderClues();
+    }
+    saveRoomState(part);
+  }
+
+  // 요청한 기기에 전체 ROOM_STATE 회신 (SYNC_REQ → SYNC_STATE)
+  function pushSync(target) {
+    if (!bus || !bus.connected) return false;
+    const state = currentRoomState();
+    return bus.pub('s', { k: 'sync_state', target: target || '', state: state, from: 'control' });
+  }
+
   /* ---------------- 타이머 ---------------- */
 
   function startTimer() {
     if (st.remain <= 0) st.remain = st.total;
-    st.endAt = performance.now() + st.remain;
+    st.endAt = Date.now() + st.remain;   // 벽시계 기준 (새로고침·재접속에도 이어짐)
+    st.endTime = st.endAt;
     st.running = true;
     publishTimer();
     renderTimer();
-    addLog('타이머 시작 · ' + EO.fmt(st.remain));
+    saveTimerState();
+    addLog('타이머 시작 · ' + EO.fmt(st.remain), 'system', 'system');
   }
 
   function pauseTimer() {
-    st.remain = Math.max(0, st.endAt - performance.now());
+    st.remain = Math.max(0, st.endAt - Date.now());
     st.running = false;
+    st.endTime = 0;
     publishTimer();
     renderTimer();
-    addLog('타이머 일시정지 · ' + EO.fmt(st.remain));
+    saveTimerState();
+    addLog('타이머 일시정지 · ' + EO.fmt(st.remain), 'system', 'system');
   }
 
   function bump(ms) {
     if (st.running) {
       st.endAt += ms;
-      st.remain = Math.max(0, st.endAt - performance.now());
+      st.remain = Math.max(0, st.endAt - Date.now());
     } else {
       st.remain = Math.max(0, st.remain + ms);
     }
     if (st.remain > 99 * 60000) st.remain = 99 * 60000;
     publishTimer();
     renderTimer();
-    addLog((ms > 0 ? '+1분' : '−1분') + ' · ' + EO.fmt(st.remain), 'dim');
+    saveTimerState();
+    addLog((ms > 0 ? '+1분' : '−1분') + ' · ' + EO.fmt(st.remain), 'dim', 'system');
   }
 
   function resetTimer() {
     st.running = false;
     st.total = DEFAULT_TOTAL;
     st.remain = DEFAULT_TOTAL;
+    st.endTime = 0;
     publishTimer();
     renderTimer();
-    addLog('타이머 리셋 · 10:00', 'dim');
+    saveTimerState();
+    addLog('타이머 리셋 · 10:00', 'dim', 'system');
   }
 
   function setStep(n) {
@@ -796,7 +961,7 @@
       st.running = false;
       startTimer();
       bus.pub('s', { k: 'fx', kind: 'sound', sound: 'heart', target: 'all' });
-      addLog('🎬 오프닝 · 구역 1 · 10:00 시작 · 심장박동 BGM', 'good');
+      addLog('🎬 오프닝 · 구역 1 · 10:00 시작 · 심장박동 BGM', 'good', 'system');
       EO.toast('🎬 오프닝 시작 · 1구역 · 10:00 · 심장박동');
     } else if (kind === 'powercut') {
       // TV/전체 암전 + 철문 쿵 + 귀신 속삭임
@@ -823,16 +988,18 @@
 
   function publishProgress() {
     bus.pub('s', { k: 'prog', step: st.step, done: st.done.slice() });
+    saveRoomState({ currentZone: st.step, zoneDone: st.done.slice() });
   }
 
   function tick() {
     if (st.running) {
-      const left = st.endAt - performance.now();
+      const left = st.endAt - Date.now();
       if (left <= 0) {
         st.remain = 0;
         st.running = false;
         publishTimer();
-        addLog('시간 종료', 'warn');
+        saveTimerState();
+        addLog('시간 종료', 'warn', 'system');
       } else {
         st.remain = left;
       }
@@ -888,7 +1055,8 @@
     if (tv) tv.textContent = '0% · 45 BPM';
     bus.pub('s', { k: 'panic', from: '관제실' });   // 3) 전 기기 브로드캐스트
     panicLocal('관제실');                    // 4) 이 화면도 즉시 정리
-    addLog('🛑 비상 정지 (PANIC) → 전 기기', 'warn');
+    saveTimerState();
+    addLog('🛑 비상 정지 (PANIC) → 전 기기', 'warn', 'panic');
     EO.toast('🛑 비상 정지 · 모든 사운드와 연출을 멈췄어요', { tone: 'warn', ms: 4200 });
   }
 
@@ -906,8 +1074,9 @@
     st.clues = {};
     saveClues();
     renderClues();
+    saveRoomState({ foundClues: {} });
     bus.pub('s', { k: 'clue_reset' });
-    addLog('📍 단서 현황 초기화', 'dim');
+    addLog('📍 단서 현황 초기화', 'dim', 'system');
     EO.toast('단서 현황을 초기화했어요');
   }
 
@@ -1037,7 +1206,62 @@
     global.__EO_APPROVAL_RES = { reqId: req.reqId, approved: !!approved, actionKey: req.actionKey };
     EO.toast((approved ? '✅ 허락 · ' : '❌ 거절 · ') + label + ' · ' + (req.sender || ''),
       { tone: approved ? undefined : 'warn' });
-    addLog((approved ? '✅ 허락 · ' : '❌ 거절 · ') + label + ' (' + (req.sender || '') + ')', approved ? 'good' : 'warn');
+    addLog((approved ? '✅ 허락 · ' : '❌ 거절 · ') + label + ' (' + (req.sender || '') + ')', approved ? 'good' : 'warn', 'system');
+  }
+
+  /* ---------------- 🚪 스태프 입장 승인 (JOIN_REQ / JOIN_RES) ---------------- */
+
+  function addJoinCard(msg) {
+    const q = EO.$('#ctrl-join-queue');
+    if (!q) return null;
+    const sid = msg.staffId || '';
+    const dup = Array.prototype.some.call(q.children, (c) => c.dataset.join === sid);
+    if (dup) return null;
+    const card = document.createElement('div');
+    card.className = 'apr-card join-card';
+    card.dataset.join = sid;
+    card.innerHTML = '<div class="apr-h">🚪 스태프 입장 요청</div>' +
+      '<div class="apr-who">닉네임: <b>' + esc(msg.nick || '스태프') + '</b></div>' +
+      '<div class="apr-t">' + clock(msg.time) + ' · ' + esc(String(sid).slice(0, 14)) + '</div>' +
+      '<div class="apr-btns">' +
+        '<button class="btn btn-sm btn-ok" data-join="ok">✅ 수락</button>' +
+        '<button class="btn btn-sm btn-ghost" data-join="no">❌ 거절</button>' +
+      '</div>';
+    card.querySelector('[data-join="ok"]').addEventListener('click', () => resolveJoin(msg, true, card));
+    card.querySelector('[data-join="no"]').addEventListener('click', () => resolveJoin(msg, false, card));
+    q.appendChild(card);
+    q.classList.add('on');
+    return card;
+  }
+
+  function onJoinReq(msg) {
+    if (!msg.staffId) return;
+    if (OPS().read(st.room).approvedIds.indexOf(msg.staffId) >= 0) {
+      // 이미 승인된 기기 — 조용히 다시 통과시킨다
+      bus.pub('stf', { k: 'join_res', targetId: msg.staffId, approved: true, nick: msg.nick || '', silent: true, from: '관제실' });
+      return;
+    }
+    addJoinCard(msg);
+    try { EO.Sound.beepTone(760, 'triangle', 150); } catch (e) { /* 무시 */ }
+    addLog('🚪 스태프 입장 요청 · ' + (msg.nick || '스태프'), 'system', 'system');
+    EO.toast('🚪 ' + (msg.nick || '스태프') + ' 입장 요청', { tone: 'warn', ms: 4200 });
+    global.__EO_JOIN_REQ = { staffId: msg.staffId, nick: msg.nick || '', at: Date.now() };
+  }
+
+  function resolveJoin(msg, approved, card) {
+    const sid = msg.staffId || '';
+    if (approved) {
+      const ids = OPS().read(st.room).approvedIds.slice();
+      if (sid && ids.indexOf(sid) < 0) ids.push(sid);
+      saveRoomState({ approvedIds: ids });
+      pushSync(msg.clientId || msg.cid || sid);
+    }
+    bus.pub('stf', { k: 'join_res', targetId: sid, approved: !!approved, nick: msg.nick || '', from: '관제실' });
+    if (card && card.parentNode) card.parentNode.removeChild(card);
+    const q = EO.$('#ctrl-join-queue');
+    if (q && !q.children.length) q.classList.remove('on');
+    addLog((approved ? '✅ 스태프 입장 수락 · ' : '❌ 스태프 입장 거절 · ') + (msg.nick || sid), 'system', 'system');
+    global.__EO_JOIN_RES = { staffId: sid, approved: !!approved, nick: msg.nick || '', at: Date.now() };
   }
 
   function renderLive() {
@@ -1565,30 +1789,57 @@
     return t ? t.label : st.target;
   }
 
-  function addLog(text, tone) {
-    const ul = EO.$('#log');
-    if (!ul) return;
-    const li = document.createElement('li');
-    if (tone) li.className = 't-' + tone;
-    const t = new Date();
-    li.innerHTML = '<time>' + ('0' + t.getHours()).slice(-2) + ':' + ('0' + t.getMinutes()).slice(-2) + '</time><span></span>';
-    li.querySelector('span').textContent = text;
-    ul.insertBefore(li, ul.firstChild);
-    while (ul.children.length > 40) ul.removeChild(ul.lastChild);
-    const c = EO.$('#logCount');
-    if (c) c.textContent = String(ul.children.length);
+  /* ---------------- 🗂 통합 운영 로그 ---------------- */
+
+  // 문구로 카테고리를 추정한다 (명시적으로 넘기면 그 값을 우선)
+  const PANIC_RE = /PANIC|비상 정지|예비 패닉|예비 경고/;
+  const EFFECT_RE = /^(사운드 |번개 연출|연출 |🎬|⚡|🏁|👣|📺 TV 귀신|📵 서랍|🤫 소음 감지|▶ 유튜브|유튜브 |텐션)/;
+
+  function guessCat(text, tone) {
+    const t = String(text || '');
+    if (PANIC_RE.test(t)) return 'panic';
+    if (EFFECT_RE.test(t)) return 'effect';
+    if (tone === 'staff') return 'staff';
+    return 'system';
+  }
+
+  function logOps(text, category, actor) {
+    const e = OPS().emit(st.room, {
+      text: text,
+      category: category || 'system',
+      actor: actor || '관제실'
+    });
+    renderOpsLog();
+    return e;
+  }
+
+  function renderOpsLog() {
+    if (!OPS()) return 0;
+    return OPS().renderOpsLogs('#log', st.room, {
+      limit: 100,
+      countEl: '#logCount',
+      empty: '아직 기록이 없어요'
+    });
+  }
+
+  // 기존 호출부 호환: addLog(문구, 톤) / addLog(문구, 톤, 카테고리)
+  function addLog(text, tone, category) {
+    const cat = category || guessCat(text, tone);
+    return logOps(text, cat);
   }
 
   /* ---------------- 대기 인원 / 대기 팀 ---------------- */
 
   function publishWait() {
     bus.pub('s', { k: 'wait', waitCount: st.waitCount, waitTeams: st.waitTeams });
+    saveRoomState({ waitPeople: st.waitCount, waitTeams: st.waitTeams });
   }
 
   function applyWait(msg) {
     if (typeof msg.waitCount === 'number') st.waitCount = Math.max(0, Math.min(999, Math.round(msg.waitCount)));
     if (typeof msg.waitTeams === 'number') st.waitTeams = Math.max(0, Math.min(999, Math.round(msg.waitTeams)));
     renderWait();
+    saveRoomState({ waitPeople: st.waitCount, waitTeams: st.waitTeams });
   }
 
   function setWait(count, teams, publish) {
@@ -1740,6 +1991,7 @@
     st.clues[id] = { title: title || '', at: at || Date.now() };
     saveClues();
     renderClues();
+    saveRoomState({ foundClues: st.clues });
   }
 
   function renderClues() {
@@ -1803,7 +2055,13 @@
     if (el) el.textContent = v + '% · ' + bpm + ' BPM';
     global.__EO_TENSION_SENT = v;
     clearTimeout(tensionTimer);
-    const send = () => bus.pub('s', { k: 'tension', level: v, target: st.target });
+    const send = () => {
+      bus.pub('s', { k: 'tension', level: v, target: st.target });
+      if (st.tensionShown !== v) {
+        st.tensionShown = v;
+        addLog('💓 공포 텐션 ' + v + '% → ' + targetLabel() + ' · ' + bpm + ' BPM', 'dim', 'effect');
+      }
+    };
     if (debounce) tensionTimer = setTimeout(send, debounce);
     else send();
   }
@@ -1937,7 +2195,7 @@
     EO.Alarm.fire(who);
     bus.pub('s', { k: 'page_all', from: who });
     pushRadio({ id: 'p' + Date.now().toString(36), kind: 'call', text: '전체 호출', from: who, at: Date.now(), dir: 'out' });
-    addLog('🚨 단체 호출 → 전 기기', 'warn');
+    addLog('🚨 단체 호출 → 전 기기', 'warn', 'system');
   }
 
   function sendStaffCall() {
@@ -1945,7 +2203,7 @@
     const id = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     bus.pub('stf', { k: 'radio', kind: 'text', text: body, call: true, from: '관제실', role: 'control', target: 'staff', id: id });
     pushRadio({ id: id, kind: 'call', text: body, from: '관제실', at: Date.now(), dir: 'out' });
-    addLog('🔔 스태프 호출 → 스태프 전체', 'warn');
+    addLog('🔔 스태프 호출 → 스태프 전체', 'warn', 'staff');
     EO.toast('🔔 스태프 전체에 호출을 보냈어요', { ms: 3600 });
     EO.haptic([40, 60, 40]);
   }
@@ -1953,6 +2211,7 @@
   function onRadio(msg) {
     if (!msg || !msg.k) return;
     if (msg.k === 'ptt_busy') { showPttBusy(msg.from || '스태프', !!msg.active); return; }
+    if (msg.k === 'join_req') { onJoinReq(msg); return; }
     if (msg.k === 'pre_panic') { onPrePanic(msg); return; }
     if (msg.k === 'approval_req') { onApprovalReq(msg); return; }
     if (msg.k !== 'radio') return;
@@ -1963,14 +2222,14 @@
       EO.Sound.play('chime');
       setTimeout(() => EO.Sound.playRadio(msg.data, msg.mime), 260);
       EO.toast('🔊 ' + from + ' 음성 무전', { ms: 3000 });
-      addLog('음성 무전 · ' + from, 'good');
+      addLog('음성 무전 · ' + from, 'good', 'staff');
       EO.haptic([30, 50, 30]);
     } else if (msg.kind === 'text' && msg.text) {
       pushRadio({ id: msg.id, kind: msg.call ? 'call' : 'text', text: msg.text, from: from, at: Date.now(), dir: 'in' });
       EO.Sound.play('chime');
       if (EO.Sound.armed) setTimeout(() => EO.Sound.speak('무전. ' + from + '. ' + msg.text, { rate: 1, pitch: 0.72 }), 650);
       EO.toast('📢 ' + from + ' · ' + msg.text, { ms: 6000 });
-      addLog('무전 · ' + from + ' "' + msg.text.slice(0, 18) + '"', 'good');
+      addLog('무전 · ' + from + ' "' + msg.text.slice(0, 18) + '"', 'good', 'staff');
       EO.haptic([40, 60, 40]);
     }
   }
@@ -1981,7 +2240,7 @@
     const id = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     bus.pub('stf', { k: 'radio', kind: 'text', text: body, from: '관제실', role: 'control', target: 'staff', id: id });
     pushRadio({ id: id, kind: 'text', text: body, from: '관제실', at: Date.now(), dir: 'out' });
-    addLog('무전 → 스태프 · "' + body.slice(0, 18) + '"');
+    addLog('무전 → 스태프 · "' + body.slice(0, 18) + '"', 'system', 'staff');
     const inp = EO.$('#staffText');
     if (inp) inp.value = '';
     EO.haptic(12);
@@ -2013,7 +2272,7 @@
       const id = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
       bus.pub('stf', { k: 'radio', kind: 'voice', mime: rec.mime, dur: rec.dur, data: rec.data, from: '관제실', role: 'control', target: 'staff', id: id });
       pushRadio({ id: id, kind: 'voice', mime: rec.mime, data: rec.data, dur: rec.dur, from: '관제실', at: Date.now(), dir: 'out' });
-      addLog('음성 무전 → 스태프 · ' + (Math.round(rec.dur / 100) / 10) + '초');
+      addLog('음성 무전 → 스태프 · ' + (Math.round(rec.dur / 100) / 10) + '초', 'system', 'staff');
     };
     EO.Radio.start().then((ok) => {
       if (!ok) { EO.toast('마이크를 열 수 없어요 · 텍스트 무전을 써 주세요', { tone: 'warn' }); return; }
@@ -2144,6 +2403,7 @@
   function unmount() {
     cancelAnimationFrame(rafId);
     clearInterval(uiTimer);
+    clearInterval(roomTimer);
     document.removeEventListener('keydown', onKey);
     document.removeEventListener('pointerdown', retryAllVideos, true);
     if (EO.Radio && EO.Radio.active) EO.Radio.stop();

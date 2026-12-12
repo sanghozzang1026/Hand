@@ -30,7 +30,14 @@
     controlSeen: 0,
     speakerOnly: false,
     chatOpen: false,
-    chatBound: false
+    chatBound: false,
+    // 🗂 운영 패널 + ROOM_STATE
+    opsOpen: false,
+    opsBound: false,
+    devices: {},
+    syncAt: 0,
+    roomState: null,
+    approvals: {}
   };
 
   let root = null;
@@ -43,6 +50,27 @@
   const snap = { on: false, timer: 0, cv: null, ctx: null, seq: 0, forced: false, sent: 0 };
 
   const AREA_NAMES = ['칠판', '사물함 12', '교탁 / 책장', '귀신의 관', '폐교 구역', '최종 도어락'];
+
+  // 🗂 운영 패널 (현장 폰에서도 스태프와 같은 무전·보고를 쓸 수 있게)
+  const QUICK = ['다음 팀 입장 준비', '방 정리 완료', '잠깐 대기요', '힌트/도움 필요'];
+  const ORDER = [
+    { key: 'quiet', icon: '🤫', label: '복도 정숙 부탁해요' },
+    { key: 'lineup', icon: '🚶', label: '다음 팀 줄 세우는 중' },
+    { key: 'bags', icon: '🎒', label: '짐/폰 보관 안내 완료' },
+    { key: 'check', icon: '🚨', label: '현장 확인 필요!' }
+  ];
+  const PRE_PANIC = [
+    { key: 'site', icon: '🌐', label: '사이트·연결 이상' },
+    { key: 'tv', icon: '📺', label: 'TV·소리 안 나옴' },
+    { key: 'player', icon: '😰', label: '참가자 중단·과호흡' },
+    { key: 'gear', icon: '🔧', label: '소품·장치 고장' }
+  ];
+  const GATED = [
+    { key: 'RESET_TIMER', icon: '⏱', label: '타이머 10:00 리셋' },
+    { key: 'RESET_CLUES', icon: '📍', label: '단서 현황 초기화' },
+    { key: 'NEXT_TEAM_ENTER', icon: '▶', label: '다음 팀 입장 · 오프닝' }
+  ];
+  const NICKS_ICON = { '복도 질서': '🚶', '입구 안내': '🧭', '소품/리셋': '🧰', '내부 대기': '⏳' };
 
   function mount(el, ctx) {
     root = el;
@@ -118,6 +146,44 @@
 
       '<div class="yt-host" id="ytHost" hidden></div>' +
       '<button class="yt-unlock" id="ytUnlock" hidden>▶ 유튜브 소리 켜기</button>' +
+
+      '<button class="cam-ops-btn" id="btnCamOps" type="button" aria-expanded="false" aria-controls="camOpsDock">🗂 운영</button>' +
+
+      '<div class="cam-ops" id="camOpsDock" hidden aria-label="운영 패널">' +
+        '<div class="cam-ops-head">' +
+          '<span>🗂 운영 패널</span>' +
+          '<button type="button" class="online-badge cam-ops-who" id="camWhoChip" title="접속 기기 보기">' +
+            '<span class="ob-ico" aria-hidden="true">👥</span><b id="camOnlinePeople">1</b><span class="ob-t">명 접속 중</span>' +
+          '</button>' +
+          '<button type="button" class="cam-ops-x" id="camOpsClose">닫기</button>' +
+        '</div>' +
+        '<div class="cam-ops-quick" id="camOpsQuick">' +
+          QUICK.map((q) => '<button class="staff-q" data-ops-quick="' + q + '">' + q + '</button>').join('') +
+        '</div>' +
+        '<div class="cam-ops-quick" id="camOpsOrder">' +
+          ORDER.map((o) => '<button class="staff-q order-q" data-ops-order="' + o.key + '">' + o.icon + ' ' + o.label + '</button>').join('') +
+        '</div>' +
+        '<div class="cam-ops-row">' +
+          '<input id="camOpsText" class="staff-input" placeholder="관제실·스태프에게 무전" maxlength="80">' +
+          '<button class="btn btn-sm btn-blood" id="camOpsSend">전송</button>' +
+        '</div>' +
+        '<div class="cam-ops-row">' +
+          '<button class="btn btn-sm" id="camOpsPtt">🎙 누르고 말하기</button>' +
+          '<button class="btn btn-sm btn-spk" id="camOpsSpeaker">🎧 스피커</button>' +
+        '</div>' +
+        '<div class="cam-ops-sec">⚠️ 예비 패닉 보고 (관제실 전용)</div>' +
+        '<div class="cam-ops-grid" id="camOpsPre">' +
+          PRE_PANIC.map((p) => '<button class="prepanic-btn" data-ops-prepanic="' + p.key + '">' +
+            '<b>' + p.icon + '</b><span>' + p.label + '</span></button>').join('') +
+        '</div>' +
+        '<div class="cam-ops-sec">🔐 총괄 승인 요청</div>' +
+        '<div class="cam-ops-grid" id="camOpsApr">' +
+          GATED.map((g) => '<button class="approve-btn" data-ops-approve="' + g.key + '">' +
+            '<b>' + g.icon + '</b><span>' + g.label + ' 요청</span></button>').join('') +
+        '</div>' +
+        '<div class="apr-pending" id="camOpsPending"></div>' +
+        '<ul class="ops-log-list" id="camOpsLog" aria-label="통합 운영 로그"></ul>' +
+      '</div>' +
 
       '<div class="cam-chat" id="camChat" hidden>' +
         '<div class="cam-chat-head"><span>💬 무전 · 대화방</span>' +
@@ -233,6 +299,52 @@
       if (e.key === 'Enter') { e.preventDefault(); sendChat($('#camChatText').value); }
     });
 
+    // 🗂 운영 패널 — 카메라 화면을 가리지 않는 접이식 패널
+    $('#btnCamOps').addEventListener('click', (e) => { e.stopPropagation(); toggleOps(); });
+    $('#camOpsClose').addEventListener('click', closeOps);
+    $('#camWhoChip').addEventListener('click', () => {
+      const list = onlineList();
+      EO.toast('👥 접속 중 ' + list.length + '기기 · ' + list.map(devLabel).join(' · '), { ms: 4000 });
+    });
+    EO.$$('#camOpsQuick [data-ops-quick]').forEach((b) => {
+      b.addEventListener('click', () => sendOps(b.dataset.opsQuick));
+    });
+    EO.$$('#camOpsOrder [data-ops-order]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const o = ORDER.find((x) => x.key === b.dataset.opsOrder);
+        if (o) { sendOps(o.label); EO.toast(o.icon + ' ' + o.label + ' · 무전 전송', { ms: 2600 }); }
+      });
+    });
+    $('#camOpsSend').addEventListener('click', () => {
+      const inp = $('#camOpsText');
+      const t = (inp.value || '').trim();
+      if (!t) { EO.toast('보낼 메시지를 입력하세요'); inp.focus(); return; }
+      sendOps(t);
+      inp.value = '';
+    });
+    $('#camOpsText').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); $('#camOpsSend').click(); }
+    });
+    $('#camOpsSpeaker').addEventListener('click', () => {
+      EO.Sound.arm();
+      EO.Sound.testSpeaker(st.cam + '번 폰 스피커 연결 확인');
+    });
+    EO.$$('#camOpsPre [data-ops-prepanic]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const p = PRE_PANIC.find((x) => x.key === b.dataset.opsPrepanic);
+        if (p) sendOpsPrePanic(p);
+      });
+    });
+    EO.$$('#camOpsApr [data-ops-approve]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const g = GATED.find((x) => x.key === b.dataset.opsApprove);
+        if (g) requestOpsApproval(g.key, g.label);
+      });
+    });
+    const ptt = $('#camOpsPtt');
+    ['pointerdown'].forEach((ev) => ptt.addEventListener(ev, (e) => { e.preventDefault(); startCamTalk(); }));
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => ptt.addEventListener(ev, () => stopCamTalk()));
+
     // 화면 터치하면 조작부가 다시 보인다
     $('#live').addEventListener('pointerdown', reveal);
     document.addEventListener('visibilitychange', () => {
@@ -242,13 +354,14 @@
 
   function startBus() {
     bus = EO.Bus;
-    bus.payload = { cam: st.cam };
+    bus.payload = { cam: st.cam, label: 'CAM ' + st.cam };
     bus.on('status', onBusStatus);
     bus.on('s', onState);
     bus.on('p', onPresence);
     bus.on('sig', onSignal);
     bus.on('up', () => {
       bus.pub('s', { k: 'hello', role: st.role });
+      requestSync();   // 재접속하면 ROOM_STATE(타이머·로그·단서) 복구
       if (st.armed && st.link !== 'live') setTimeout(() => offer(), 800);
     });
     bus.start({ room: st.room, role: st.role, prefix: 'cam' + st.cam });
@@ -269,6 +382,16 @@
   /* ---------------- 수신 ---------------- */
 
   function onState(msg) {
+    if (msg.k === 'sync_state') {
+      if (msg.target && bus && msg.target !== bus.clientId) return;
+      applyRoomState(msg.state);
+      return;
+    }
+    if (msg.k === 'ops_log') {
+      if (!st.opsOpen && !st.chatOpen) return;   // 패널이 닫혀 있으면 조용히
+      if (msg.entry && EO.OpsLog.mergeAndSaveLog(st.room, [msg.entry]).added) renderOpsLog();
+      return;
+    }
     if (msg.k === 'timer') {
       st.timer.apply(msg);
       renderTimer();
@@ -326,6 +449,8 @@
   }
 
   function onPresence(msg, cid) {
+    st.devices[cid] = { role: msg.role, at: Date.now(), label: msg.label || '' };
+    renderWho();
     if (msg.role === 'control') {
       st.controlSeen = Date.now();
       renderLink();
@@ -492,6 +617,243 @@
       if (st.armed) EO.Sound.play('chime');
       EO.toast('📢 ' + from + ' · ' + msg.text, { ms: 5000 });
     }
+  }
+
+  /* ---------------- 🗂 운영 패널 (스태프와 같은 무전·보고) ---------------- */
+
+  function toggleOps() {
+    if (st.opsOpen) closeOps();
+    else openOps();
+  }
+
+  function openOps() {
+    const d = EO.$('#camOpsDock');
+    if (!d) return;
+    d.hidden = false;
+    st.opsOpen = true;
+    const b = EO.$('#btnCamOps');
+    if (b) { b.classList.add('on'); b.setAttribute('aria-expanded', 'true'); }
+    if (!st.opsBound) {
+      st.opsBound = true;
+      if (bus) {
+        bus.on('stf', onOpsStf);
+        if (bus.joinStaff) bus.joinStaff();   // 무전 수신 채널 합류
+      }
+    }
+    requestSync();
+    renderOpsLog();
+    renderApprovals();
+    renderWho();
+    global.__EO_CAM_OPS = true;
+  }
+
+  function closeOps() {
+    const d = EO.$('#camOpsDock');
+    if (d) d.hidden = true;
+    st.opsOpen = false;
+    const b = EO.$('#btnCamOps');
+    if (b) { b.classList.remove('on'); b.setAttribute('aria-expanded', 'false'); }
+    global.__EO_CAM_OPS = false;
+  }
+
+  function requestSync() {
+    if (!bus || !bus.connected) return false;
+    bus.pub('s', { k: 'sync_req', from: bus.clientId, role: st.role, cam: st.cam });
+    global.__EO_SYNC_SENT = (global.__EO_SYNC_SENT || 0) + 1;
+    return true;
+  }
+
+  function renderOpsLog() {
+    if (!EO.OpsLog) return 0;
+    return EO.OpsLog.renderOpsLogs('#camOpsLog', st.room, {
+      limit: 60,
+      empty: '아직 기록이 없어요'
+    });
+  }
+
+  function applyRoomState(state) {
+    if (!state || typeof state !== 'object') return;
+    st.roomState = state;
+    st.syncAt = Date.now();
+    if (state.timer) {
+      const t = state.timer;
+      const remain = t.isRunning && t.endTime ? Math.max(0, t.endTime - Date.now()) : Math.max(0, Number(t.remainingMs) || 0);
+      st.timer.apply({
+        t: remain,
+        run: !!t.isRunning,
+        total: Math.max(60000, (Number(t.durationSec) || 600) * 1000),
+        ts: Date.now()
+      });
+      renderTimer();
+    }
+    if (typeof state.currentZone === 'number') {
+      st.step = Math.max(1, Math.min(6, state.currentZone));
+      if (Array.isArray(state.zoneDone) && state.zoneDone.length === 6) st.done = state.zoneDone.slice();
+      renderArea();
+    }
+    if (Array.isArray(state.chatLogs) && state.chatLogs.length) {
+      const r = EO.OpsLog.mergeAndSaveLog(st.room, state.chatLogs);
+      if (r.added) { renderOpsLog(); if (st.chatOpen) renderChat(); }
+    }
+    global.__EO_ROOM_STATE = state;
+  }
+
+  // 접속 인원·닉네임 칩
+  function onlineList() {
+    const now = Date.now();
+    const list = [{ role: st.role, self: true, label: 'CAM ' + st.cam }];
+    Object.keys(st.devices).forEach((cid) => {
+      const d = st.devices[cid];
+      if (d && now - d.at < 15000) list.push(d);
+    });
+    return list;
+  }
+
+  function devLabel(d) {
+    const r = (d && d.role) || '';
+    if (r === 'staff') return d.label || '스태프';
+    if (r === 'control') return '관제실';
+    if (r === 'tv') return 'TV';
+    if (r === 'clue') return '단서 폰';
+    if (r === 'drawer') return '서랍 폰';
+    const m = /^cam([123])$/.exec(r);
+    if (m) return (d && d.label) || ('CAM ' + m[1]);
+    return (d && d.label) || r || '기기';
+  }
+
+  function renderWho() {
+    const n = onlineList().length;
+    const b = EO.$('#camOnlinePeople');
+    if (b) b.textContent = String(n);
+    const chip = EO.$('#camWhoChip');
+    if (chip) chip.title = '👥 접속 중 ' + n + '기기 · ' + onlineList().map(devLabel).join(' · ');
+    global.__EO_CAM_ONLINE = n;
+  }
+
+  // 무전 전송 (운영 패널)
+  function sendOps(text) {
+    const body = String(text || '').trim();
+    if (!body) { EO.toast('보낼 메시지를 입력하세요'); return null; }
+    if (!bus) return null;
+    const from = 'CAM ' + st.cam;
+    const id = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    const entry = { id: id, kind: 'text', text: body, from: from, at: Date.now(), dir: 'out' };
+    bus.pub('stf', { k: 'radio', kind: 'text', text: body, from: from, role: st.role, target: 'all', id: id });
+    EO.Chat.add(st.room, entry);
+    if (st.chatOpen) renderChat();
+    EO.OpsLog.emit(st.room, { id: id, actor: from, text: body, category: 'staff', ts: entry.at });
+    renderOpsLog();
+    EO.haptic(10);
+    global.__EO_CAM_OPS_SENT = { id: id, text: body, at: entry.at };
+    return entry;
+  }
+
+  function sendOpsPrePanic(p) {
+    const from = 'CAM ' + st.cam;
+    if (bus) bus.pub('stf', { k: 'pre_panic', sender: from, reason: p.icon + ' ' + p.label, time: Date.now() });
+    EO.OpsLog.emit(st.room, { actor: from, text: '⚠️ 예비 패닉 요청 · ' + p.icon + ' ' + p.label, category: 'panic' });
+    renderOpsLog();
+    EO.toast('⚠️ 관제실에 예비 패닉을 보고했어요 · 지시를 기다리세요', { tone: 'warn', ms: 4200 });
+    EO.haptic([30, 60, 30]);
+    global.__EO_CAM_PRE_PANIC = { key: p.key, reason: p.icon + ' ' + p.label, sender: from, at: Date.now() };
+  }
+
+  function requestOpsApproval(key, label) {
+    const from = 'CAM ' + st.cam;
+    const reqId = 'aq' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+    st.approvals[reqId] = { key: key, label: label, at: Date.now() };
+    if (bus) bus.pub('stf', { k: 'approval_req', reqId: reqId, actionKey: key, actionLabel: label, sender: from, time: Date.now() });
+    EO.OpsLog.emit(st.room, { actor: from, text: '🔐 총괄 승인 요청 · ' + label, category: 'system' });
+    renderOpsLog();
+    renderApprovals();
+    EO.toast('⏳ [' + label + '] 총괄 허락 대기 중...', { tone: 'warn', ms: 4200 });
+    global.__EO_CAM_APPROVAL = { reqId: reqId, key: key, label: label, sender: from };
+  }
+
+  function onOpsApprovalRes(msg) {
+    const p = st.approvals[msg.reqId];
+    if (!p) return;
+    delete st.approvals[msg.reqId];
+    renderApprovals();
+    const text = msg.approved
+      ? '✅ [' + p.label + '] 총괄이 허락해서 실행됐습니다!'
+      : '❌ [' + p.label + '] 총괄이 보류(거절)했습니다.';
+    EO.toast(text, { tone: msg.approved ? undefined : 'warn', ms: 4200 });
+    global.__EO_CAM_APPROVAL_RES = { reqId: msg.reqId, approved: !!msg.approved, key: p.key };
+  }
+
+  function renderApprovals() {
+    const box = EO.$('#camOpsPending');
+    if (!box) return;
+    const keys = Object.keys(st.approvals);
+    if (!keys.length) { box.innerHTML = ''; return; }
+    box.innerHTML = keys.map((id) => {
+      const p = st.approvals[id];
+      const d = new Date(p.at);
+      const t = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+      return '<div class="apr-pending-row" data-req="' + id + '">⏳ ' + esc(p.label) +
+        ' · 총괄 허락 대기 중 <time>' + t + '</time></div>';
+    }).join('');
+  }
+
+  // 무전 수신 (운영 패널이 열려 있을 때만)
+  function onOpsStf(msg) {
+    if (!msg || !msg.k) return;
+    if (msg.k === 'approval_res') { onOpsApprovalRes(msg); return; }
+    if (msg.k !== 'radio') return;
+    if (msg.target === 'control') return;
+    if (!st.opsOpen) return;
+    const from = msg.from || '무전';
+    if (msg.kind === 'text' && msg.text) {
+      EO.OpsLog.mergeAndSaveLog(st.room, [{ id: msg.id, actor: from, text: msg.text, category: 'staff', ts: Date.now() }]);
+      renderOpsLog();
+      EO.toast('📢 ' + from + ' · ' + msg.text, { ms: 5000 });
+      EO.haptic([30, 50, 30]);
+    } else if (msg.kind === 'voice' && msg.data) {
+      EO.OpsLog.mergeAndSaveLog(st.room, [{
+        id: msg.id, actor: from,
+        text: '음성 무전 · ' + (Math.round((msg.dur || 0) / 100) / 10) + '초',
+        category: 'staff', ts: Date.now()
+      }]);
+      renderOpsLog();
+      EO.toast('🔊 ' + from + ' 음성 무전', { ms: 3000 });
+      if (st.armed) setTimeout(() => EO.Sound.playRadio(msg.data, msg.mime), 240);
+    }
+  }
+
+  function setCamPtt(on) {
+    const b = EO.$('#camOpsPtt');
+    if (!b) return;
+    b.classList.toggle('rec', on);
+    b.textContent = on ? '● 녹음 중 · 떼면 전송' : '🎙 누르고 말하기';
+  }
+
+  function startCamTalk() {
+    if (EO.Radio.active) return;
+    if (!EO.Radio.supported()) {
+      EO.toast('이 브라우저는 녹음을 지원하지 않아요 · 메시지로 보내 주세요', { tone: 'warn' });
+      return;
+    }
+    EO.Radio.onDone = (rec) => {
+      setCamPtt(false);
+      if (!rec || !rec.data) return;
+      const from = 'CAM ' + st.cam;
+      const id = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      if (bus) bus.pub('stf', { k: 'radio', kind: 'voice', mime: rec.mime, dur: rec.dur, data: rec.data, from: from, role: st.role, target: 'all', id: id });
+      EO.OpsLog.emit(st.room, { id: id, actor: from, text: '음성 무전 · ' + (Math.round(rec.dur / 100) / 10) + '초', category: 'staff' });
+      renderOpsLog();
+      global.__EO_CAM_LAST_RADIO = { mime: rec.mime, dur: rec.dur, len: rec.data.length };
+    };
+    EO.Radio.onFail = () => setCamPtt(false);
+    EO.Radio.start().then((ok) => {
+      if (!ok) { EO.toast('마이크를 열 수 없어요 · 메시지로 보내 주세요', { tone: 'warn' }); return; }
+      setCamPtt(true);
+      setTimeout(() => { if (EO.Radio.active) { EO.Radio.stop(); } }, 12300);
+    }).catch(() => EO.toast('마이크 권한을 확인해 주세요', { tone: 'warn' }));
+  }
+
+  function stopCamTalk() {
+    if (EO.Radio.active) EO.Radio.stop();
   }
 
   /* ---------------- 스냅샷 폴백 (WebRTC 막힘 대비) ---------------- */

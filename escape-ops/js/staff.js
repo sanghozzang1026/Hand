@@ -41,7 +41,13 @@
     devices: {},
     lastControl: 0,
     online: 1,
-    approvals: {}
+    approvals: {},
+    // 🚪 입장 승인 게이트 + ROOM_STATE 동기화
+    staffId: '',
+    approved: false,
+    joinSent: 0,
+    syncAt: 0,
+    roomState: null
   };
 
   let root = null;
@@ -50,6 +56,8 @@
   let uiTimer = 0;
   let recog = null;
   let holdTimer = 0;
+  let joinTimer = 0;
+  let beatTimer = 0;
   let checks = [false, false, false, false];
 
   function mount(el, ctx) {
@@ -64,6 +72,10 @@
     st.devices = {};
     st.approvals = {};
     st.nick = EO.store.get('staffNick', '') || '';
+    st.staffId = deviceId();
+    st.approved = false;
+    st.joinSent = 0;
+    st.syncAt = 0;
     checks = loadChecks();
     st.clues = loadClues();
     root.innerHTML = template();
@@ -71,10 +83,13 @@
     wire();
     startBus();
     renderAll();
+    renderOpsLog();
     tick();
     uiTimer = setInterval(renderLive, 1000);
     EO.Wake.auto();
-    if (!st.nick) setTimeout(() => openNickGate(), 260);
+    // 🚪 아직 승인되지 않은 기기는 본문을 숨기고 입장 승인 게이트를 띄운다
+    if (isLocalApproved()) enterStaff(false);
+    else openEntryGate();
   }
 
   function template() {
@@ -101,7 +116,7 @@
         '<span class="ptt-dot"></span><b id="pttBusyName">스태프</b><span>님이 무전 말하는 중…</span>' +
       '</div>' +
 
-      '<main class="staff-main">' +
+      '<main class="staff-main" id="staff-main-content">' +
         '<section class="panel staff-card">' +
           '<div class="panel-h"><span>실시간 상황판</span><small id="staffOnline">기기 1</small></div>' +
           '<div class="sv-time" id="svTime">10:00</div>' +
@@ -157,6 +172,10 @@
             '<button class="btn btn-sm btn-blood" id="btnRadioSend">전송</button>' +
           '</div>' +
           '<ul class="radio-log" id="radioLog"><li class="radio-empty">무전 기록이 여기에 쌓여요</li></ul>' +
+        '</section>' +
+        '<section class="panel staff-card staff-opslog">' +
+          '<div class="panel-h"><span>🗂 통합 운영 로그</span><small id="staffOpsCount">0</small></div>' +
+          '<ul class="ops-log-list" id="staffOpsLog" aria-label="통합 운영 로그"></ul>' +
         '</section>' +
         '<section class="panel staff-card staff-prep">' +
           '<div class="panel-h"><span>⚠️ 현장·웹사이트 이상 시 (관제실 보고)</span><small>실제 패닉 아님</small></div>' +
@@ -220,6 +239,8 @@
         checks[cb.dataset.check] = cb.checked;
         saveChecks();
         renderChecks();
+        // ROOM_STATE 에도 체크리스트를 반영 (새로고침·다른 기기 복구용)
+        if (bus) bus.pub('s', { k: 'room_patch', from: 'staff', patch: { checklist: checks.slice() } });
       });
     });
     $('#btnTeamReady').addEventListener('click', teamReady);
@@ -325,6 +346,279 @@
     });
   }
 
+  /* ---------------- 🚪 입장 승인 게이트 (JOIN_REQ / JOIN_RES) ---------------- */
+
+  function deviceId() {
+    let id = '';
+    try { id = localStorage.getItem('eo.staffId') || ''; } catch (e) { id = ''; }
+    if (!id) {
+      id = 'stf-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+      try { localStorage.setItem('eo.staffId', id); } catch (e) { /* 무시 */ }
+    }
+    return id;
+  }
+
+  function approvedKey() { return 'eo_join_ok_' + st.room; }
+
+  // 이 기기가 이미 승인되었는지 (세션 · 로컬 · ROOM_STATE.approvedIds)
+  function isLocalApproved() {
+    try {
+      if (sessionStorage.getItem(approvedKey()) === st.staffId) return true;
+      if (localStorage.getItem(approvedKey()) === st.staffId) return true;
+    } catch (e) { /* 무시 */ }
+    const s = (EO.OpsLog ? EO.OpsLog.read(st.room) : null);
+    return !!(s && Array.isArray(s.approvedIds) && s.approvedIds.indexOf(st.staffId) >= 0);
+  }
+
+  function openEntryGate() {
+    if (EO.$('#entry-gate-modal')) return;
+    const gate = document.createElement('div');
+    gate.className = 'entry-gate';
+    gate.id = 'entry-gate-modal';
+    gate.setAttribute('role', 'dialog');
+    gate.setAttribute('aria-modal', 'true');
+    gate.setAttribute('aria-labelledby', 'entryGateTitle');
+    gate.innerHTML =
+      '<div class="entry-gate-card">' +
+        '<div class="lock-brand"><b>ESCAPE</b><i>OPS</i><em>스태프</em></div>' +
+        '<h3 id="entryGateTitle">🚪 스태프 입장 승인</h3>' +
+        '<p class="entry-room">ROOM ' + esc(st.room) + ' · 기기 ' + esc(st.staffId) + '</p>' +
+        '<div class="entry-step" id="entryGateStepA">' +
+          '<p class="entry-sub">관제실(총괄)이 <b>수락</b>하면 스태프 화면이 열립니다. 닉네임을 골라 주세요.</p>' +
+          '<div class="nick-chips" id="entryGateChips">' +
+            NICKS.map((n) => '<button type="button" class="nick-chip" data-nick="' + n + '">' +
+              (NICKS_ICON[n] || '🕵️') + ' ' + n + '</button>').join('') +
+            '</div>' +
+          '<div class="nick-row">' +
+            '<input id="entryGateNick" class="staff-input" placeholder="직접 입력 (예: 복도)" maxlength="10" autocomplete="off" value="' + esc(st.nick || '') + '">' +
+          '</div>' +
+          '<button type="button" class="btn btn-blood entry-go" id="entryGateGo">입장 요청 보내기</button>' +
+          '<p class="nick-err" id="entryGateMsg"></p>' +
+        '</div>' +
+        '<div class="entry-step" id="entryGateStepB" hidden>' +
+          '<p class="entry-wait">⏳ 입장 승인 대기 중...</p>' +
+          '<p class="entry-who" id="entryGateWho"></p>' +
+          '<p class="entry-sub">관제실 우측 상단의 <b>🚪 스태프 입장 요청</b> 카드를 총괄이 수락하면 자동으로 열립니다.</p>' +
+          '<button type="button" class="btn btn-ghost btn-sm" id="entryGateRetry">요청 다시 보내기</button>' +
+        '</div>' +
+        '<div class="entry-step" id="entryGateStepC" hidden>' +
+          '<p class="entry-deny">🚫 입장이 거절되었습니다</p>' +
+          '<p class="entry-sub">닉네임을 바꾼 뒤 총괄에게 다시 요청할 수 있어요.</p>' +
+          '<button type="button" class="btn btn-blood btn-sm" id="entryGateAgain">다시 요청</button>' +
+        '</div>' +
+      '</div>';
+    document.body.appendChild(gate);
+    document.body.classList.add('staff-gated');
+    const main = EO.$('#staff-main-content');
+    if (main) main.hidden = true;
+
+    const inp = EO.$('#entryGateNick');
+    const msg = EO.$('#entryGateMsg');
+    EO.$$('#entryGateChips .nick-chip').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        EO.$$('#entryGateChips .nick-chip').forEach((c) => c.classList.toggle('on', c === chip));
+        inp.value = chip.dataset.nick;
+        if (msg) { msg.textContent = ''; msg.className = 'nick-err'; }
+      });
+    });
+    if (st.nick) {
+      EO.$$('#entryGateChips .nick-chip').forEach((c) => c.classList.toggle('on', c.dataset.nick === st.nick));
+    }
+    inp.addEventListener('input', () => {
+      EO.$$('#entryGateChips .nick-chip').forEach((c) => c.classList.toggle('on', c.dataset.nick === inp.value.trim()));
+      if (msg) { msg.textContent = ''; msg.className = 'nick-err'; }
+    });
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); sendJoinReq(); } });
+    EO.$('#entryGateGo').addEventListener('click', sendJoinReq);
+    EO.$('#entryGateRetry').addEventListener('click', sendJoinReq);
+    EO.$('#entryGateAgain').addEventListener('click', () => {
+      showJoinStep('A');
+      const i = EO.$('#entryGateNick');
+      if (i) { try { i.focus(); } catch (e) { /* 무시 */ } }
+    });
+
+    showJoinStep('A');
+    global.__EO_ENTRY_GATE = true;
+    setTimeout(() => { try { inp.focus(); } catch (e) { /* 무시 */ } }, 180);
+  }
+
+  function showJoinStep(step) {
+    const map = { A: 'entryGateStepA', B: 'entryGateStepB', C: 'entryGateStepC' };
+    Object.keys(map).forEach((k) => {
+      const el = EO.$('#' + map[k]);
+      if (el) el.hidden = k !== step;
+    });
+    const gate = EO.$('#entry-gate-modal');
+    if (gate) gate.dataset.step = step;
+    global.__EO_JOIN_STEP = step;
+  }
+
+  function closeEntryGate() {
+    const gate = EO.$('#entry-gate-modal');
+    if (gate && gate.parentNode) gate.parentNode.removeChild(gate);
+    document.body.classList.remove('staff-gated');
+    if (joinTimer) { clearInterval(joinTimer); joinTimer = 0; }
+    global.__EO_ENTRY_GATE = false;
+  }
+
+  function sendJoinReq() {
+    const inp = EO.$('#entryGateNick');
+    const nick = String((inp ? inp.value : '') || st.nick || '').trim().slice(0, 10);
+    const msg = EO.$('#entryGateMsg');
+    if (!nick) {
+      if (msg) { msg.textContent = '닉네임을 골라 주세요 (1~10자)'; msg.className = 'nick-err bad'; }
+      return false;
+    }
+    applyNick(nick, true);
+    if (bus) bus.pub('stf', {
+      k: 'join_req',
+      staffId: st.staffId,
+      clientId: bus.clientId,
+      nick: nick,
+      time: Date.now()
+    });
+    st.joinSent = Date.now();
+    showJoinStep('B');
+    const who = EO.$('#entryGateWho');
+    if (who) who.textContent = nick + ' · ' + st.staffId;
+    global.__EO_JOIN_SENT = {
+      staffId: st.staffId, nick: nick, at: st.joinSent,
+      sent: !!(bus && bus.connected)
+    };
+    if (!joinTimer) {
+      let tries = 0;
+      joinTimer = setInterval(() => {
+        if (st.approved || tries++ > 30) { clearInterval(joinTimer); joinTimer = 0; return; }
+        if (bus && bus.connected) {
+          bus.pub('stf', { k: 'join_req', staffId: st.staffId, clientId: bus.clientId, nick: st.nick || nick, time: Date.now() });
+        }
+      }, 4000);
+    }
+    return true;
+  }
+
+  function onJoinRes(msg) {
+    if (!msg) return;
+    if (msg.targetId && msg.targetId !== st.staffId) return;
+    if (msg.approved) {
+      enterStaff(!msg.silent);
+    } else if (!st.approved) {
+      showJoinStep('C');
+      global.__EO_JOIN_DENIED = { staffId: st.staffId, at: Date.now() };
+    }
+  }
+
+  function enterStaff(fromApproval) {
+    st.approved = true;
+    closeEntryGate();
+    const main = EO.$('#staff-main-content');
+    if (main) main.hidden = false;
+    try {
+      sessionStorage.setItem(approvedKey(), st.staffId);
+      localStorage.setItem(approvedKey(), st.staffId);
+    } catch (e) { /* 무시 */ }
+    if (EO.OpsLog) {
+      const s = EO.OpsLog.read(st.room);
+      if (s.approvedIds.indexOf(st.staffId) < 0) EO.OpsLog.patch(st.room, { approvedIds: [st.staffId] });
+    }
+    renderAll();
+    renderOpsLog();
+    requestSync();
+    startHeartbeat();
+    if (fromApproval) {
+      EO.toast('✅ 입장 승인 · 스태프 화면을 열었어요', { ms: 3200 });
+      EO.haptic([20, 40, 20]);
+    }
+    global.__EO_STAFF_ENTERED = { staffId: st.staffId, fromApproval: !!fromApproval, at: Date.now() };
+  }
+
+  function requestSync() {
+    if (!bus) return false;
+    if (!bus.connected) return false;
+    bus.pub('s', { k: 'sync_req', from: bus.clientId, role: 'staff', staffId: st.staffId, nick: st.nick || '' });
+    global.__EO_SYNC_SENT = (global.__EO_SYNC_SENT || 0) + 1;
+    return true;
+  }
+
+  function startHeartbeat() {
+    if (beatTimer) return;
+    beatTimer = setInterval(() => {
+      if (!st.approved) return;
+      // 6초 동안 ROOM_STATE 를 못 받았으면 다시 요청
+      if (Date.now() - (st.syncAt || 0) > 6000) requestSync();
+    }, 6000);
+  }
+
+  // 관제실이 보내준 ROOM_STATE 복구 (새로고침·재접속 후에도 그대로)
+  function applyRoomState(state) {
+    if (!state || typeof state !== 'object') return;
+    st.roomState = state;
+    st.syncAt = Date.now();
+    if (state.timer) {
+      const t = state.timer;
+      const remain = t.isRunning && t.endTime ? Math.max(0, t.endTime - Date.now()) : Math.max(0, Number(t.remainingMs) || 0);
+      st.timer.apply({
+        t: remain,
+        run: !!t.isRunning,
+        total: Math.max(60000, (Number(t.durationSec) || 600) * 1000),
+        ts: Date.now()
+      });
+      renderTimer();
+    }
+    if (typeof state.currentZone === 'number') {
+      st.step = Math.max(1, Math.min(6, state.currentZone));
+      if (Array.isArray(state.zoneDone) && state.zoneDone.length === 6) st.done = state.zoneDone.slice();
+      renderArea();
+    }
+    if (typeof state.waitPeople === 'number') st.waitCount = Math.max(0, state.waitPeople);
+    if (typeof state.waitTeams === 'number') st.waitTeams = Math.max(0, state.waitTeams);
+    renderWait();
+    if (state.foundClues && typeof state.foundClues === 'object') {
+      st.clues = state.foundClues;
+      saveClues();
+      renderClues();
+    }
+    if (Array.isArray(state.checklist) && state.checklist.length) {
+      checks = state.checklist.slice(0, 4);
+      saveChecks();
+      renderChecks();
+    }
+    if (Array.isArray(state.chatLogs) && state.chatLogs.length) {
+      const r = EO.OpsLog.mergeAndSaveLog(st.room, state.chatLogs);
+      if (r.added) { renderOpsLog(); renderRadioLog(); }
+    }
+    if (Array.isArray(state.approvedIds)) {
+      EO.OpsLog.patch(st.room, { approvedIds: state.approvedIds });
+      if (!st.approved && state.approvedIds.indexOf(st.staffId) >= 0) enterStaff(false);
+    }
+    global.__EO_ROOM_STATE = state;
+  }
+
+  function renderOpsLog() {
+    if (!EO.OpsLog) return 0;
+    return EO.OpsLog.renderOpsLogs('#staffOpsLog', st.room, {
+      limit: 100,
+      countEl: '#staffOpsCount',
+      empty: '아직 기록이 없어요'
+    });
+  }
+
+  // 무전·메시지를 통합 운영 로그에도 남긴다 (id 기준이라 중복 저장되지 않음)
+  function logRadioOps(entry) {
+    if (!EO.OpsLog || !entry) return null;
+    const cat = entry.kind === 'panic' ? 'panic' : (entry.kind === 'call' ? 'system' : 'staff');
+    const text = entry.kind === 'voice'
+      ? '음성 무전 · ' + (Math.round((entry.dur || 0) / 100) / 10) + '초'
+      : (entry.text || '무전');
+    return EO.OpsLog.emit(st.room, {
+      id: entry.id,
+      actor: entry.from || st.nick || '스태프',
+      text: text,
+      category: cat,
+      ts: entry.at || Date.now()
+    });
+  }
+
   /* ---------------- 🕵️ 스태프 입장 · 닉네임 ---------------- */
 
   function openNickGate(isChange) {
@@ -382,7 +676,7 @@
     setTimeout(() => { try { inp.focus(); } catch (e) { /* 무시 */ } }, 200);
   }
 
-  function applyNick(name) {
+  function applyNick(name, silent) {
     const v = String(name || '').trim().slice(0, 10);
     if (!v) return false;
     st.nick = v;
@@ -392,7 +686,7 @@
     if (inp) inp.value = v;
     if (bus) { bus.payload = { label: v }; bus.announce(); }
     renderOnline();
-    EO.toast('🕵️ ' + v + '(으)로 입장했어요', { ms: 2600 });
+    if (!silent) EO.toast('🕵️ ' + v + '(으)로 입장했어요', { ms: 2600 });
     return true;
   }
 
@@ -401,6 +695,14 @@
   function sendPrePanic(p) {
     const sender = st.nick || '스태프';
     bus.pub('stf', { k: 'pre_panic', sender: sender, reason: p.icon + ' ' + p.label, time: Date.now() });
+    if (EO.OpsLog) {
+      EO.OpsLog.emit(st.room, {
+        actor: sender,
+        text: '⚠️ 예비 패닉 요청 · ' + p.icon + ' ' + p.label,
+        category: 'panic'
+      });
+      renderOpsLog();
+    }
     const note = EO.$('#prePanicNote');
     const text = '✅ 관제실(총괄)에 예비 경고를 보냈습니다. 지시를 기다리세요.';
     if (note) { note.textContent = text; note.classList.add('sent'); }
@@ -420,6 +722,14 @@
       sender: sender, time: Date.now()
     });
     const pending = '⏳ [' + label + '] 총괄 허락 대기 중...';
+    if (EO.OpsLog) {
+      EO.OpsLog.emit(st.room, {
+        actor: sender,
+        text: '🔐 총괄 승인 요청 · ' + label,
+        category: 'system'
+      });
+      renderOpsLog();
+    }
     EO.toast(pending, { tone: 'warn', ms: 4200 });
     renderApprovals();
     global.__EO_APPROVAL_PENDING = { reqId: reqId, key: key, label: label, sender: sender, toast: pending };
@@ -485,6 +795,8 @@
     bus.on('up', () => {
       bus.payload = { label: st.nick || '스태프' };
       bus.pub('s', { k: 'hello', role: 'staff' });
+      if (st.approved) requestSync();
+      else if (st.joinSent) bus.pub('stf', { k: 'join_req', staffId: st.staffId, clientId: bus.clientId, nick: st.nick || '', time: Date.now() });
     });
     bus.start({ room: st.room, role: 'staff', prefix: 'stf' });
   }
@@ -498,7 +810,15 @@
   }
 
   function onState(msg) {
-    if (msg.k === 'timer') {
+    if (msg.k === 'sync_state') {
+      if (msg.target && bus && msg.target !== bus.clientId) return;
+      applyRoomState(msg.state);
+    } else if (msg.k === 'ops_log') {
+      if (msg.entry && EO.OpsLog.mergeAndSaveLog(st.room, [msg.entry]).added) {
+        renderOpsLog();
+        renderRadioLog();
+      }
+    } else if (msg.k === 'timer') {
       st.timer.apply(msg);
       renderTimer();
     } else if (msg.k === 'prog') {
@@ -739,6 +1059,7 @@
     renderChecks();
     renderClues();
     renderApprovals();
+    renderOpsLog();
   }
 
   function renderLive() {
@@ -855,6 +1176,7 @@
 
   function onRadio(msg) {
     if (!msg || !msg.k) return;
+    if (msg.k === 'join_res') { onJoinRes(msg); return; }
     if (msg.k === 'ptt_busy') { showPttBusy(msg.from || '스태프', !!msg.active); return; }
     if (msg.k === 'approval_res') { onApprovalRes(msg); return; }
     if (msg.k === 'approval_req') {
@@ -892,6 +1214,8 @@
     EO.Chat.add(st.room, Object.assign({ dir: 'in' }, entry));
     st.radioLog = EO.Chat.recent(st.room, 14);
     renderRadioLog();
+    logRadioOps(entry);
+    renderOpsLog();
   }
 
   function renderRadioLog() {
@@ -948,6 +1272,8 @@
     cancelAnimationFrame(rafId);
     clearInterval(uiTimer);
     clearInterval(holdTimer);
+    clearInterval(joinTimer);
+    clearInterval(beatTimer);
     stopTalk();
     document.removeEventListener('pointerdown', onAnyPointer, true);
     document.removeEventListener('keydown', onAnyKey, true);

@@ -2328,3 +2328,174 @@ body.drawer-body { background: #000; }
   .nick-wrap .staff-nick { width: auto; flex: 1 1 auto; order: 0; }
   .who-list { order: 5; }
 }
+
+/* =========================================================
+   🗂 통합 운영 로그 · ROOM_STATE · 🚪 입장 승인 게이트 · 폰 운영 패널
+   ========================================================= */
+
+.ops-log-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-y: auto;
+}
+.ops-log-item {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  padding: 3px 2px;
+  border-top: 1px dashed #1a1f2e;
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: var(--dim);
+}
+.ops-log-item:first-child { border-top: 0; }
+.ops-badge {
+  flex: 0 0 auto;
+  display: inline-block;
+  min-width: 46px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  color: #fff;
+  font-family: var(--mono);
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: .04em;
+  text-align: center;
+  line-height: 1.5;
+}
+.ops-log-item time { flex: 0 0 auto; font-family: var(--mono); font-size: 9px; color: #414a61; }
+.ops-actor { flex: 0 0 auto; font-size: 9.5px; color: var(--gold); max-width: 72px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ops-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; color: var(--dim); }
+.ops-log-item.cat-panic .ops-text { color: #ffb3bd; }
+.ops-log-item.cat-effect .ops-text { color: #d8c2ff; }
+.ops-log-item.cat-system .ops-text { color: #a8cbff; }
+.ops-empty { font-size: 10.5px; color: var(--faint); padding: 6px 2px; }
+
+/* 관제실 · 스태프 로그 패널은 통합 로그가 길어져도 스크롤로 본다 */
+.log.ops-log-list { max-height: 210px; }
+.staff-opslog .ops-log-list { max-height: 220px; }
+
+/* 🚪 스태프 입장 요청 대기열 (관제실 우측 상단) */
+.join-queue {
+  position: fixed;
+  right: 14px;
+  top: 58px;
+  z-index: 73;
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+  width: min(330px, calc(100vw - 24px));
+  max-height: min(58vh, 460px);
+  overflow-y: auto;
+  padding-right: 2px;
+}
+.join-queue.on { display: flex; }
+.join-card { border-color: #1c5f8a; background: linear-gradient(180deg, #08171f, #061016); box-shadow: 0 12px 34px rgba(0, 0, 0, .55), 0 0 22px rgba(56, 182, 255, .14); }
+.join-card .apr-h { color: #7fd3ff; }
+
+/* 🚪 스태프 입장 승인 게이트 */
+.entry-gate {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  background: radial-gradient(120% 90% at 50% 0%, rgba(28, 8, 14, .86), rgba(4, 5, 8, .97));
+  backdrop-filter: blur(6px);
+  overflow-y: auto;
+}
+.entry-gate-card {
+  width: min(420px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px 18px 18px;
+  border-radius: 18px;
+  border: 1px solid #3a1420;
+  background: linear-gradient(180deg, #120a0e, #0a0709);
+  box-shadow: 0 26px 80px rgba(0, 0, 0, .7), 0 0 30px rgba(255, 45, 70, .12);
+}
+.entry-gate-card h3 { margin: 2px 0 0; font-family: var(--font-display); font-size: 22px; color: #fff; font-weight: 400; letter-spacing: .01em; }
+.entry-room { margin: 0; font-family: var(--mono); font-size: 10.5px; color: var(--faint); letter-spacing: .04em; }
+.entry-sub { margin: 0; font-size: 12px; color: var(--dim); line-height: 1.55; }
+.entry-step { display: flex; flex-direction: column; gap: 10px; }
+.entry-step[hidden] { display: none; }
+.entry-go { width: 100%; min-height: 46px; font-size: 14px; }
+.entry-wait { margin: 0; font-size: 16px; font-weight: 800; color: var(--gold); }
+.entry-who { margin: 0; font-family: var(--mono); font-size: 11px; color: var(--dim); }
+.entry-deny { margin: 0; font-size: 16px; font-weight: 800; color: var(--blood2); }
+body.staff-gated .staff-main { display: none; }
+
+/* 🗂 폰 운영 패널 */
+.cam-ops-btn {
+  position: fixed;
+  right: 8px;
+  bottom: 96px;
+  z-index: 66;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 7px 11px;
+  border-radius: 999px;
+  border: 1px solid #2b3a52;
+  background: rgba(10, 14, 22, .88);
+  backdrop-filter: blur(8px);
+  color: #cfe6ff;
+  font-size: 11.5px;
+  font-weight: 800;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .5);
+}
+.cam-ops-btn.on { border-color: var(--cyan); color: #eafffb; box-shadow: 0 0 18px rgba(55, 224, 200, .35); }
+.camnode.ui-hidden .cam-ops-btn { opacity: 0; pointer-events: none; }
+
+.cam-ops {
+  position: fixed;
+  right: 8px;
+  bottom: 132px;
+  z-index: 67;
+  width: min(360px, calc(100vw - 16px));
+  max-height: min(62vh, 520px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px;
+  border-radius: 14px;
+  border: 1px solid #22304a;
+  background: rgba(8, 11, 18, .96);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, .65);
+}
+.cam-ops[hidden] { display: none; }
+.cam-ops-head { display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 800; color: var(--dim); letter-spacing: .05em; }
+.cam-ops-head > span:first-child { flex: 0 0 auto; }
+.cam-ops-who { margin-left: auto; font-size: 10.5px; padding: 3px 8px 3px 7px; }
+.cam-ops-who b { font-size: 12.5px; }
+.cam-ops-who .ob-t { font-size: 10px; }
+.cam-ops-x { border: 1px solid var(--line2); background: #0d1119; color: var(--dim); border-radius: 8px; padding: 4px 9px; font-size: 10.5px; }
+.cam-ops-quick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+.cam-ops-quick .staff-q { font-size: 10.5px; padding: 5px 6px; min-height: 30px; }
+.cam-ops-row { display: flex; gap: 6px; align-items: center; }
+.cam-ops-row .staff-input { flex: 1 1 auto; min-width: 0; }
+.cam-ops-sec { margin-top: 2px; font-size: 10px; font-weight: 800; letter-spacing: .04em; color: var(--faint); }
+.cam-ops-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+.cam-ops-grid .prepanic-btn { min-height: 44px; padding: 6px; }
+.cam-ops-grid .prepanic-btn b { font-size: 14px; }
+.cam-ops-grid .prepanic-btn span { font-size: 10px; }
+.cam-ops-grid .approve-btn { min-height: 38px; padding: 6px 8px; font-size: 10.5px; }
+.cam-ops-grid .approve-btn b { font-size: 13px; }
+.cam-ops .ops-log-list { max-height: 160px; }
+.cam-ops .ops-log-item { font-size: 10px; }
+
+@media (max-width: 760px) {
+  .join-queue { right: 8px; left: 8px; width: auto; top: 52px; }
+  .cam-ops { bottom: 116px; max-height: 66vh; }
+  .cam-ops-btn { bottom: 84px; }
+}

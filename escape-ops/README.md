@@ -13,12 +13,38 @@
 | 🎛️ 관제실 | `?mode=control&room=ROOM-1026` | **비밀번호 `131026`** 로 잠금. 타이머·구역·카메라·유튜브·모든 원격 연출(섬광·텐션·발소리·서랍 문자·TV 귀신·PANIC) |
 | 📱 폰 카메라 | `?mode=cam1` / `cam2` / `cam3` | 1탭으로 카메라 송출 + 효과음·힌트·TTS 수신, 스피커 패널, 소음 감지기, 호출/무전 서랍 |
 | 📺 TV | `?mode=tv` | 대형 타이머·현재 구역·힌트/경고 연출, 암전 대기 · 귀신 연출 |
-| 📢 스태프 | `?mode=staff` | 실시간 상황판·무전/대화방·단서 현황(읽기)·준비 점검·QR 공유·단체 호출 |
+| 📢 스태프 | `?mode=staff` | **관제실 입장 승인 후** 실시간 상황판·무전/대화방·통합 운영 로그·단서 현황(읽기)·준비 점검·QR 공유·단체 호출 |
 | 📜 단서 | `?mode=clue&id=1` | 플레이어용 단서 문서(CLASSIFIED RECORD) + 음성 기록 + 발견 보고(1~6) |
 | 📵 서랍 폰 | `?mode=drawer` | 완전 암전 + 무음 진동 문자(관제실에서만 발송) |
 
 관제실 상단 **QR · 링크** 버튼을 누르면 폰 3대·TV·스태프·서랍 폰·단서 1~3 QR이 한 번에 나옵니다.
 스태프·폰에서도 **📱 QR 공유**로 같은 QR을 바로 띄울 수 있습니다.
+
+## 🗂 통합 운영 로그 · ROOM_STATE
+
+모든 기기의 기록을 한 가지 모양으로 모읍니다. 항목은 `{ id, actor, text, category, ts, time }` 이고
+카테고리 배지는 **PANIC `#dc2626` · EFFECT `#9333ea` · SYSTEM `#2563eb` · STAFF `#27272a`** 입니다.
+
+- 관제실의 효과·타이머·단서·승인·패닉, 스태프/폰의 무전·퀵버튼·예비 패닉·승인 요청이 자동으로 기록됩니다.
+- `id` 기준 중복 제거 + 최신순 + 최대 100개 → 여러 기기가 동시에 기록해도 서로 덮어쓰지 않습니다 (`mergeAndSaveLog`).
+- 저장 키는 `ESCAPE_OPS_STATE_<ROOM>` (예: `ESCAPE_OPS_STATE_ROOM_1026`) 이고,
+  `timer{durationSec,isRunning,endTime,remainingMs}` · `currentZone` · `waitPeople/waitTeams` · `foundClues` ·
+  `checklist` · `chatLogs` · `approvedIds` 를 담습니다.
+- 타이머는 `endTime - Date.now()` 를 200ms마다 계산하므로 **새로고침·재접속해도 오차 없이** 이어집니다.
+- 스태프·폰·TV가 접속할 때 `SYNC_REQ` 를 보내면 관제실이 `SYNC_STATE` 로 전체 상태를 회신해 즉시 복구합니다.
+
+## 🚪 입장 승인 (스태프)
+
+`?mode=staff` 는 닉네임을 골라 **입장 요청(JOIN_REQ)** 을 보내고, 관제실 우측 상단 **🚪 스태프 입장 요청** 카드에서
+**✅ 수락** 을 눌러야 열립니다(거절 시 🚫). 한 번 승인된 기기는 새로고침해도 바로 열립니다.
+폰(`?mode=cam…`)·TV·단서·서랍은 현장 설치 기기라 승인 없이 열립니다.
+
+## 📱 폰 운영 패널
+
+폰 카메라 화면 오른쪽 아래 **🗂 운영** 버튼으로 접이식 패널을 열면, 영상을 가리지 않고
+`👥 접속 인원` · 빠른 무전 4 + 복도 퀵 4 · 직접 메시지 · 🎙 음성 무전 · ⚠️ 예비 패닉 보고 ·
+🔐 총괄 승인 요청 · 통합 운영 로그를 스태프와 똑같이 쓸 수 있습니다.
+**PANIC 발동과 원격 효과 조종은 여전히 관제실(비밀번호 `131026`)에만** 있습니다.
 
 ## 동작 방식
 
@@ -70,6 +96,7 @@ escape-ops/
   js/mqtt.js        의존성 없는 MQTT 3.1.1 over WebSocket 클라이언트
   js/bus.js         룸 버스(상태·접속·시그널링 라우팅, 브로커 페일오버)
   js/fx.js          WAV 합성 사운드 엔진 + 화면 연출(플래시/암전/경고/힌트)
+  js/opslog.js      통합 운영 로그(recordOpsLog/mergeAndSaveLog/renderOpsLogs) + ROOM_STATE 저장
   js/control.js     관제실
   js/cam.js         폰 카메라 노드
   js/tv.js          TV 디스플레이

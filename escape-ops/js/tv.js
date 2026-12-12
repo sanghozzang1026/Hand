@@ -157,7 +157,11 @@
     });
     bus.on('s', onState);
     bus.on('p', onPresence);
-    bus.on('up', () => bus.pub('s', { k: 'hello', role: 'tv' }));
+    bus.on('up', () => {
+      bus.pub('s', { k: 'hello', role: 'tv' });
+      // 재접속하면 ROOM_STATE 회신을 요청해 타이머·구역을 즉시 복구
+      bus.pub('s', { k: 'sync_req', from: bus.clientId, role: 'tv' });
+    });
     bus.start({ room: st.room, role: 'tv', prefix: 'tv' });
     EO.Yt.onChange = (state, vid) => {
       if (bus && bus.connected) bus.pub('s', { k: 'yt_state', role: 'tv', state: state, vid: vid });
@@ -172,6 +176,11 @@
   }
 
   function onState(msg) {
+    if (msg.k === 'sync_state') {
+      if (msg.target && bus && msg.target !== bus.clientId) return;
+      applyRoomState(msg.state);
+      return;
+    }
     if (msg.k === 'timer') {
       st.timer.apply(msg);
       renderTimer();
@@ -210,6 +219,31 @@
     } else if (msg.k === 'tension') {
       EO.Tension.set(msg.level);
     }
+  }
+
+  function applyRoomState(state) {
+    if (!state || typeof state !== 'object') return;
+    if (state.timer) {
+      const t = state.timer;
+      const remain = t.isRunning && t.endTime ? Math.max(0, t.endTime - Date.now()) : Math.max(0, Number(t.remainingMs) || 0);
+      st.timer.apply({
+        t: remain,
+        run: !!t.isRunning,
+        total: Math.max(60000, (Number(t.durationSec) || 600) * 1000),
+        ts: Date.now()
+      });
+      renderTimer();
+    }
+    if (typeof state.currentZone === 'number') {
+      st.step = Math.max(1, Math.min(6, state.currentZone));
+      if (Array.isArray(state.zoneDone) && state.zoneDone.length === 6) st.done = state.zoneDone.slice();
+      renderArea();
+    }
+    if (typeof state.waitTeams === 'number' || typeof state.waitPeople === 'number') {
+      const el = EO.$('#tvWait');
+      if (el) el.textContent = '대기 ' + (state.waitTeams || 0) + '팀 · ' + (state.waitPeople || 0) + '명';
+    }
+    global.__EO_ROOM_STATE = state;
   }
 
   function showHint(msg) {
