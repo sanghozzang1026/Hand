@@ -502,7 +502,8 @@
     else if (msg.kind === 'footstep') EO.Sound.footstep(msg.volume);
     else if (msg.kind === 'strobe') EO.Visual.strobe(layer, msg.pattern, st.stream);
     else if (msg.kind === 'glitch') EO.Visual.glitch(layer);
-    else if (msg.kind === 'blackout') EO.Visual.blackout(layer, msg.dur || 4500);
+    else if (msg.kind === 'blackout') EO.Visual.blackout(layer, (msg.dur === undefined || msg.dur === null) ? 4500 : msg.dur);
+    else if (msg.kind === 'blackout_off') EO.Visual.blackoutOff();
     else if (msg.kind === 'alert') { EO.Visual.alert(layer, '긴급 경고'); EO.Sound.play('siren'); }
     else if (msg.kind === 'stop') { EO.Sound.stop(); EO.Visual.clearAll(layer); }
   }

@@ -1391,6 +1391,465 @@
     });
   }
 
+  /* ================= 📺 글리치 — 디지털·CRT 노이즈 → 전원 꺼짐(암전) =================
+     캔버스에 매 프레임 매크로블록 리본·테어링·색수차·숫자 파편·스캔라인을 그려
+     진짜 깨진 영상처럼 격렬하게 흔든 뒤, CRT가 가로선으로 찌그러지며 꺼지고
+     완전한 검은 화면으로 퍽 하고 넘어간다. (탭하면 즉시 종료)
+     타임라인: 0~1.35초 노이즈 → 1.09~1.35초 CRT 수축 → 1.35초 암전 → +1.2초 유지 → 페이드 복귀 */
+
+  const GLITCH_MS = 1350;          // 노이즈 구간 전체
+  const GLITCH_COLLAPSE_MS = 260;  // 끝나기 직전 CRT 수축
+  const GLITCH_HOLD_MS = 1200;     // 완전한 검은 화면 유지
+  const GLITCH_FADE_MS = 200;      // 복귀 페이드
+
+  const GLITCH_PAL = ['#39ff14', '#00f0ff', '#ff00d4', '#ffffff', '#ff2d46', '#7a5cff', '#c8ff00', '#00ff9d', '#ffd400'];
+  const GLITCH_ACCENT = ['#ff00d4', '#7a5cff', '#00f0ff', '#ff2d46', '#ffffff', '#c8ff00'];
+  const GLITCH_GLYPHS = '01%&#@$*+=<>/|_-'.split('');
+
+  const Glitch = {
+    node: null,
+    cv: null,
+    ctx: null,
+    crt: null,
+    black: null,
+    W: 0,
+    H: 0,
+    dpr: 1,
+    raf: 0,
+    timers: [],
+    running: false,
+    phase: 'idle',
+    t0: 0,
+    last: 0,
+    frames: 0,
+    density: 1,
+    scanPat: null,
+    vig: null,
+    vigW: 0,
+    vigH: 0,
+
+    start() {
+      this.stop();
+      const node = document.createElement('div');
+      node.className = 'fx fx-glitch';
+      node.setAttribute('aria-hidden', 'true');
+      const cv = document.createElement('canvas');
+      cv.className = 'fx-glitch-canvas';
+      const black = document.createElement('div');
+      black.className = 'fx-glitch-black';
+      const crt = document.createElement('div');
+      crt.className = 'fx-glitch-crt';
+      node.appendChild(cv);
+      node.appendChild(black);   // 끊김 없는 검은 화면
+      node.appendChild(crt);     // 수축하는 CRT 빔(검은 화면 위)
+      document.body.appendChild(node);
+
+      this.node = node;
+      this.cv = cv;
+      this.ctx = cv.getContext('2d');
+      this.crt = crt;
+      this.black = black;
+      this.running = true;
+      this.phase = 'noise';
+      this.frames = 0;
+      this.density = 1;
+      this.t0 = (global.performance && global.performance.now) ? global.performance.now() : Date.now();
+      this.last = 0;
+      this.scanPat = null;
+      this.vig = null;
+      this.timers = [];
+      this.resize();
+
+      document.body.classList.add('glitching');
+      global.__EO_LAST_FX = 'glitch';
+      global.__EO_GLITCH = {
+        active: true, phase: 'noise', frames: 0, canvas: true,
+        startedAt: Date.now(), w: cv.width, h: cv.height
+      };
+
+      const dismiss = () => { if (this.running) this.stop(); };
+      node.addEventListener('pointerdown', dismiss);
+      node.addEventListener('touchstart', dismiss, { passive: true });
+      node.addEventListener('click', dismiss);
+
+      this.raf = requestAnimationFrame((ts) => this.frame(ts));
+      this.after(GLITCH_MS - GLITCH_COLLAPSE_MS, () => this.collapse());
+      this.after(GLITCH_MS, () => this.powerOff());
+      this.after(GLITCH_MS + GLITCH_HOLD_MS, () => this.fadeOut());
+      this.after(GLITCH_MS + GLITCH_HOLD_MS + GLITCH_FADE_MS + 40, () => this.stop());
+      return true;
+    },
+
+    after(ms, fn) {
+      const id = setTimeout(() => {
+        if (!this.running) return;
+        try { fn(); } catch (e) { /* 무시 */ }
+      }, ms);
+      this.timers.push(id);
+      return id;
+    },
+
+    // 화면 크기 = 뷰포트 + 흔들림 여유(±48px), 픽셀은 기기 해상도에 맞춘다
+    resize() {
+      if (!this.node || !this.cv) return;
+      const W = Math.max(320, this.node.clientWidth || ((global.innerWidth || 360) + 96));
+      const H = Math.max(240, this.node.clientHeight || ((global.innerHeight || 640) + 96));
+      const dpr = Math.min(2, Math.max(1, global.devicePixelRatio || 1));
+      this.W = W;
+      this.H = H;
+      this.dpr = dpr;
+      this.cv.width = Math.round(W * dpr);
+      this.cv.height = Math.round(H * dpr);
+      this.scanPat = null;
+      this.vig = null;
+    },
+
+    frame(ts) {
+      if (!this.running) return;
+      if (!this.node || !this.node.isConnected) { this.stop(); return; }
+      const dt = this.last ? ts - this.last : 16.7;
+      this.last = ts;
+      // 프레임이 밀리면 밀도만 낮춰 끊김 없이 1.35초를 채운다
+      if (dt > 34) this.density = Math.max(0.5, this.density - 0.05);
+      else if (dt < 20) this.density = Math.min(1.15, this.density + 0.02);
+      const el = ts - this.t0;
+      if (el > GLITCH_MS + 260) { this.raf = 0; return; }
+      this.frames++;
+      this.render(el);
+      if (global.__EO_GLITCH && (this.frames % 5 === 0 || this.frames === 1)) {
+        global.__EO_GLITCH.frames = this.frames;
+        global.__EO_GLITCH.density = Math.round(this.density * 100) / 100;
+      }
+      this.raf = requestAnimationFrame((t2) => this.frame(t2));
+    },
+
+    render(el) {
+      const ctx = this.ctx, W = this.W, H = this.H, dpr = this.dpr;
+      if (!ctx) return;
+      const t = el / 1000;
+      const ramp = Math.min(1, el / 320);
+      const inten = 0.68 + 0.32 * ramp;
+      const D = this.density;
+
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, 0, W, H);
+      ctx.globalAlpha = 0.26;
+      ctx.fillStyle = '#03140c';   // 살아있는 화면의 어두운 그린 헤이즈
+      ctx.fillRect(0, 0, W, H);
+      ctx.globalAlpha = 1;
+
+      this.ribbons(ctx, W, H, inten, D);
+      this.blocks(ctx, W, H, inten, D);
+      this.chroma(ctx, W, H, D);
+      this.tears(ctx, W, H, D);
+      this.scanlines(ctx, W, H, t);
+      this.glyphs(ctx, W, H, D);
+      this.streaks(ctx, W, H, inten);
+
+      // 싱크가 나간 듯한 순간 화이트 플래시 (짧고 드물게)
+      if (Math.random() < 0.03) {
+        ctx.globalAlpha = 0.16 + Math.random() * 0.24;
+        ctx.fillStyle = Math.random() < 0.5 ? '#ffffff' : '#c9fff2';
+        ctx.fillRect(0, 0, W, H);
+        ctx.globalAlpha = 1;
+      }
+      this.vignette(ctx, W, H);
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = 'source-over';
+    },
+
+    // ① 데이터 리본 — 가로로 흐르는 깨진 매크로블록 띠 (레퍼런스 IMG_9538 느낌)
+    ribbons(ctx, W, H, inten, D) {
+      const n = 4 + Math.round(Math.random() * (7 + 7 * D));
+      for (let i = 0; i < n; i++) {
+        const y0 = Math.random() * H;
+        const hMax = 4 + Math.random() * Math.min(H * 0.09, 78) * inten;
+        const base = GLITCH_PAL[(Math.random() * 3) | 0];   // 그린·시안·마젠타 중심
+        let x = -30 + Math.random() * 60;
+        while (x < W + 20) {
+          const bw = 2 + Math.random() * 8;
+          const hh = hMax * (0.4 + Math.random() * 0.95);
+          const yy = y0 + (Math.random() - 0.5) * hMax * 0.5;
+          const r = Math.random();
+          ctx.fillStyle = r < 0.62 ? base
+            : (r < 0.86 ? GLITCH_ACCENT[(Math.random() * GLITCH_ACCENT.length) | 0]
+              : (r < 0.94 ? '#ffffff' : '#000000'));
+          ctx.globalAlpha = 0.35 + Math.random() * 0.6;
+          ctx.fillRect(x, yy, bw, hh);
+          x += bw * (0.75 + Math.random() * 1.1);
+        }
+        // 띠 한가운데를 지나가는 밝은 주사 흔적
+        if (Math.random() < 0.55) {
+          ctx.globalAlpha = 0.45 + Math.random() * 0.45;
+          ctx.fillStyle = base;
+          ctx.fillRect(0, y0 + hMax * 0.5, W, 1 + Math.random() * 1.6);
+        }
+      }
+      ctx.globalAlpha = 1;
+    },
+
+    // ② 큰 매크로블록 · 깨진 픽셀 덩어리
+    blocks(ctx, W, H, inten, D) {
+      const n = 3 + Math.round(Math.random() * (5 + 8 * D));
+      for (let i = 0; i < n; i++) {
+        const bw = 8 + Math.random() * Math.min(160, W * 0.28);
+        const bh = 3 + Math.random() * Math.min(54, H * 0.12);
+        const x = Math.random() * W - bw * 0.5;
+        const y = Math.random() * H - bh * 0.5;
+        ctx.fillStyle = GLITCH_PAL[(Math.random() * GLITCH_PAL.length) | 0];
+        ctx.globalAlpha = 0.4 + Math.random() * 0.55 * inten;
+        ctx.fillRect(x, y, bw, bh);
+        if (Math.random() < 0.35) {
+          ctx.globalAlpha = 0.75;
+          ctx.strokeStyle = 'rgba(255,255,255,.85)';
+          ctx.lineWidth = Math.max(1, Math.random() * 2);
+          ctx.strokeRect(x + 0.5, y + 0.5, bw - 1, bh - 1);
+        }
+      }
+      ctx.globalAlpha = 1;
+    },
+
+    // ③ RGB 색수차 — 같은 띠를 좌우로 밀어 겹치고 적/청 테두리를 남긴다
+    chroma(ctx, W, H, D) {
+      const cv = this.cv, dpr = this.dpr;
+      const n = 2 + Math.round(Math.random() * (2 + 4 * D));
+      for (let i = 0; i < n; i++) {
+        const y = Math.random() * H * 0.94;
+        const h = 4 + Math.random() * Math.min(90, H * 0.14);
+        const dx = 3 + Math.random() * 18;
+        const sy = Math.max(0, Math.min(cv.height - 1, Math.round(y * dpr)));
+        const sh = Math.max(1, Math.min(cv.height - sy, Math.round(h * dpr)));
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.45;
+        try {
+          ctx.drawImage(cv, 0, sy, cv.width, sh, Math.round(dx * dpr), sy, cv.width, sh);
+          ctx.globalAlpha = 0.3;
+          ctx.drawImage(cv, 0, sy, cv.width, sh, Math.round(-dx * dpr), sy, cv.width, sh);
+        } catch (e) { /* 자기 복사 미지원 브라우저는 건너뛴다 */ }
+        ctx.restore();
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.5;
+        ctx.fillStyle = '#ff0040';
+        ctx.fillRect(0, y, W, Math.max(1, h * 0.12));
+        ctx.fillStyle = '#00e6ff';
+        ctx.fillRect(0, y + h * 0.88, W, Math.max(1, h * 0.12));
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = 1;
+      }
+    },
+
+    // ④ 수평 테어링 — 화면 일부를 좌우로 어긋나게 밀어 찢는다
+    tears(ctx, W, H, D) {
+      const cv = this.cv, dpr = this.dpr;
+      const n = 2 + Math.round(Math.random() * (3 + 4 * D));
+      for (let i = 0; i < n; i++) {
+        const y = Math.random() * H * 0.96;
+        const h = 3 + Math.random() * Math.min(70, H * 0.1);
+        const dx = (Math.random() < 0.5 ? -1 : 1) * (5 + Math.random() * W * 0.08);
+        const sy = Math.max(0, Math.min(cv.height - 1, Math.round(y * dpr)));
+        const sh = Math.max(1, Math.min(cv.height - sy, Math.round(h * dpr)));
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.globalAlpha = 0.9;
+        try { ctx.drawImage(cv, 0, sy, cv.width, sh, Math.round(dx * dpr), sy, cv.width, sh); } catch (e) { /* 무시 */ }
+        ctx.restore();
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.globalAlpha = 0.55;
+        ctx.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,.7)' : 'rgba(120,255,180,.6)';
+        ctx.fillRect(0, y, W, 1);
+        ctx.globalAlpha = 1;
+      }
+    },
+
+    // ⑤ 스캔라인 + 화면을 굴러 내려가는 밝은 주사선
+    scanlines(ctx, W, H, t) {
+      if (!this.scanPat) {
+        const c = document.createElement('canvas');
+        c.width = 1;
+        c.height = 4;
+        const g = c.getContext('2d');
+        if (g) {
+          g.fillStyle = 'rgba(255,255,255,0.05)'; g.fillRect(0, 0, 1, 1);
+          g.fillStyle = 'rgba(0,0,0,0.55)'; g.fillRect(0, 1, 1, 1);
+          g.fillStyle = 'rgba(0,0,0,0.22)'; g.fillRect(0, 2, 1, 2);
+          this.scanPat = ctx.createPattern(c, 'repeat');
+        }
+      }
+      if (this.scanPat) {
+        ctx.globalAlpha = 0.78;
+        ctx.fillStyle = this.scanPat;
+        ctx.fillRect(0, 0, W, H);
+        ctx.globalAlpha = 1;
+      }
+      const y = ((t * 1100) % (H + 80)) - 40;
+      const grd = ctx.createLinearGradient(0, y - 26, 0, y + 26);
+      grd.addColorStop(0, 'rgba(90,255,170,0)');
+      grd.addColorStop(0.5, 'rgba(150,255,200,.18)');
+      grd.addColorStop(1, 'rgba(90,255,170,0)');
+      ctx.fillStyle = grd;
+      ctx.fillRect(0, y - 26, W, 52);
+      ctx.globalAlpha = 0.5;
+      ctx.fillStyle = 'rgba(200,255,225,.55)';
+      ctx.fillRect(0, y, W, 1.4);
+      ctx.globalAlpha = 1;
+    },
+
+    // ⑥ 숫자·기호 파편 (레퍼런스 IMG_9537 느낌) + 데이터 라인
+    glyphs(ctx, W, H, D) {
+      const size = Math.max(7, Math.round(Math.min(12, H * 0.014)));
+      ctx.font = size + 'px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+      ctx.textBaseline = 'top';
+      const n = Math.round((40 + Math.random() * 70) * D);
+      for (let i = 0; i < n; i++) {
+        ctx.fillStyle = GLITCH_PAL[(Math.random() * GLITCH_PAL.length) | 0];
+        ctx.globalAlpha = 0.25 + Math.random() * 0.7;
+        ctx.fillText(GLITCH_GLYPHS[(Math.random() * GLITCH_GLYPHS.length) | 0], Math.random() * W, Math.random() * H);
+      }
+      // 같은 높이에 몰린 깨진 데이터 라인
+      const rows = 3 + Math.round(Math.random() * 5);
+      for (let r = 0; r < rows; r++) {
+        const len = 6 + Math.round(Math.random() * 20);
+        let s = '';
+        for (let k = 0; k < len; k++) s += GLITCH_GLYPHS[(Math.random() * GLITCH_GLYPHS.length) | 0];
+        ctx.fillStyle = GLITCH_PAL[(Math.random() * GLITCH_PAL.length) | 0];
+        ctx.globalAlpha = 0.3 + Math.random() * 0.55;
+        ctx.fillText(s, Math.random() * W * 0.85, Math.random() * H);
+      }
+      ctx.globalAlpha = 1;
+      ctx.textBaseline = 'alphabetic';
+    },
+
+    // ⑦ 밝은 수평 스트릭
+    streaks(ctx, W, H, inten) {
+      const n = Math.round(Math.random() * 4);
+      for (let i = 0; i < n; i++) {
+        const y = Math.random() * H;
+        const x0 = Math.random() * W * 0.5;
+        ctx.fillStyle = Math.random() < 0.5 ? '#ffffff' : GLITCH_PAL[(Math.random() * 3) | 0];
+        ctx.globalAlpha = 0.3 + Math.random() * 0.55 * inten;
+        ctx.fillRect(x0, y, W * (0.25 + Math.random() * 0.75), Math.random() < 0.4 ? 2 : 1);
+      }
+      ctx.globalAlpha = 1;
+    },
+
+    vignette(ctx, W, H) {
+      if (!this.vig || this.vigW !== W || this.vigH !== H) {
+        const g = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.25, W / 2, H / 2, Math.max(W, H) * 0.72);
+        g.addColorStop(0, 'rgba(0,0,0,0)');
+        g.addColorStop(1, 'rgba(0,0,0,0.82)');
+        this.vig = g;
+        this.vigW = W;
+        this.vigH = H;
+      }
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = this.vig;
+      ctx.fillRect(0, 0, W, H);
+    },
+
+    // 마지막 프레임을 CSS 가 세로로 찌그러뜨리기 시작한다
+    collapse() {
+      this.phase = 'collapse';
+      if (this.raf) { cancelAnimationFrame(this.raf); this.raf = 0; }
+      if (this.node) this.node.classList.add('crt');
+      if (global.__EO_GLITCH) global.__EO_GLITCH.phase = 'collapse';
+    },
+
+    // 퍽 — CRT 빔이 점으로 줄고 화면이 완전히 꺼진다
+    powerOff() {
+      this.phase = 'off';
+      if (this.node) this.node.classList.add('off');
+      document.body.classList.remove('glitching');
+      if (global.__EO_GLITCH) { global.__EO_GLITCH.phase = 'off'; global.__EO_GLITCH.blackAt = Date.now(); }
+    },
+
+    fadeOut() {
+      this.phase = 'fade';
+      if (this.node) this.node.classList.add('out');
+      if (global.__EO_GLITCH) global.__EO_GLITCH.phase = 'fade';
+    },
+
+    stop() {
+      const had = this.running;
+      this.running = false;
+      this.phase = 'idle';
+      if (this.raf) { cancelAnimationFrame(this.raf); this.raf = 0; }
+      for (let i = 0; i < this.timers.length; i++) clearTimeout(this.timers[i]);
+      this.timers = [];
+      document.body.classList.remove('glitching');
+      const n = this.node;
+      this.node = null;
+      this.cv = null;
+      this.ctx = null;
+      this.crt = null;
+      this.black = null;
+      if (n) {
+        try { n.remove(); } catch (e) { if (n.parentNode) n.parentNode.removeChild(n); }
+      }
+      if (global.__EO_GLITCH) {
+        global.__EO_GLITCH.active = false;
+        global.__EO_GLITCH.phase = 'idle';
+        global.__EO_GLITCH.endedAt = Date.now();
+      }
+      return had;
+    }
+  };
+
+  /* ================= ⬛ 암전 — 글씨 없는 순수 검은 화면 =================
+     ms > 0  : 그 시간 뒤 자동 복귀 (기존 방식 · 정전 매크로 등)
+     ms == 0 : 해제(clearAll · 정지 · blackout_off)할 때까지 계속 검은 화면 */
+
+  const Blackout = {
+    node: null,
+    timer: 0,
+    persistent: false,
+
+    on(layer, ms) {
+      if (this.node && !this.node.isConnected) this.node = null;
+      const dur = (ms === undefined || ms === null) ? 4500 : Number(ms);
+      const stay = !(dur > 0);   // 0 · Infinity · NaN → 해제할 때까지 유지
+      if (this.node) {
+        if (this.timer) { clearTimeout(this.timer); this.timer = 0; }
+      } else {
+        const n = document.createElement('div');
+        n.className = 'fx fx-blackout';
+        n.setAttribute('aria-hidden', 'true');
+        document.body.appendChild(n);
+        this.node = n;
+      }
+      this.persistent = stay;
+      global.__EO_LAST_FX = 'blackout';
+      global.__EO_BLACKOUT = { active: true, persistent: stay, at: Date.now() };
+      if (!stay) this.timer = setTimeout(() => this.off(), dur);
+      return true;
+    },
+
+    off() {
+      if (this.timer) { clearTimeout(this.timer); this.timer = 0; }
+      const n = this.node;
+      this.node = null;
+      this.persistent = false;
+      if (n) {
+        try { n.classList.add('out'); } catch (e) { /* 무시 */ }
+        setTimeout(() => { try { n.remove(); } catch (e) { /* 무시 */ } }, 650);
+      }
+      // 다른 경로로 붙어 남은 암전 노드도 함께 정리
+      document.querySelectorAll('.fx-blackout').forEach((x) => {
+        if (x === n) return;
+        try { x.remove(); } catch (e) { /* 무시 */ }
+      });
+      global.__EO_BLACKOUT = { active: false, persistent: false, at: Date.now() };
+      return !!n;
+    },
+
+    isOn() { return !!this.node && this.node.isConnected; }
+  };
+
   const Visual = {
     flash(layer) {
       if (!layer) return;
@@ -1401,15 +1860,10 @@
       global.__EO_LAST_FX = 'flash';
     },
 
-    blackout(layer, ms) {
-      if (!layer) return;
-      const n = document.createElement('div');
-      n.className = 'fx fx-blackout';
-      n.innerHTML = '<div class="fx-bo-text">암전<span>잠시 후 다시 시작됩니다</span></div>';
-      layer.appendChild(n);
-      setTimeout(() => { n.classList.add('out'); setTimeout(() => n.remove(), 700); }, ms || 4000);
-      global.__EO_LAST_FX = 'blackout';
-    },
+    // ⬛ 암전 — 글씨 없는 완전한 검은 화면 (ms 0 이면 해제할 때까지 유지)
+    blackout(layer, ms) { return Blackout.on(layer, ms); },
+    blackoutOff() { return Blackout.off(); },
+    blackoutOn() { return Blackout.isOn(); },
 
     alert(layer, text) {
       if (!layer) return;
@@ -1449,7 +1903,12 @@
       global.__EO_LAST_HINT = text;
     },
 
-    clearAll(layer) { clearFx(layer); },
+    // 🔇 정지 · clearAll — 글리치·암전을 포함한 모든 연출을 즉시 걷어낸다
+    clearAll(layer) {
+      Glitch.stop();
+      Blackout.off();
+      clearFx(layer);
+    },
 
     // ⚡ 번개 / 형광등 섬광 (single · double · flicker) + 지원 기기 손전등
     strobe(layer, pattern, stream) {
@@ -1504,20 +1963,10 @@
       setTimeout(() => n.remove(), 6000);
     },
 
-    // 📺 지지직거리는 TV 노이즈 / 색수차 글리치
-    glitch(layer) {
-      const host = layer || document.body;
-      clearFx(host, '.fx-glitch');
-      const n = document.createElement('div');
-      n.className = 'fx fx-glitch';
-      n.innerHTML = '<i></i><i></i><i></i><span></span>';
-      n.addEventListener('click', () => n.remove());
-      host.appendChild(n);
-      if (host === document.body) document.body.classList.add('glitching');
-      setTimeout(() => document.body.classList.remove('glitching'), 900);
-      setTimeout(() => n.remove(), 1500);
-      global.__EO_LAST_FX = 'glitch';
-    },
+    // 📺 고퀄리티 디지털·CRT 글리치 → 퍽 꺼지는 암전 (탭하면 즉시 종료)
+    glitch(layer) { return Glitch.start(layer); },
+    glitchStop() { return Glitch.stop(); },
+    glitchOn() { return !!Glitch.running; },
 
     // 🚨 단체 호출 배너 — 어느 화면(관제실·스태프·폰·TV)에서든 전체 화면 배너 + 플래시
     pageAll(from) {
@@ -2177,6 +2626,8 @@
   global.EO.playbackSession = playbackSession;
   global.EO.micError = micError;
   global.EO.Visual = Visual;
+  global.EO.Glitch = Glitch;
+  global.EO.Blackout = Blackout;
   global.EO.Alarm = Alarm;
   global.EO.Panic = Panic;
   global.EO.Wake = Wake;

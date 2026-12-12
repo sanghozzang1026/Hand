@@ -92,6 +92,7 @@
     tts: true,
     preview: true,        // 🔊 내 기기 미리듣기 — 관제실에서도 같은 소리를 함께 재생
     loop: false,          // 🔁 연속 재생 — 사운드 버튼을 누르면 멈출 때까지 반복
+    blackout: false,      // ⬛ 암전 송출 중 — 해제 버튼(다시 누름)까지 유지
     devices: {},
     cams: {},
     ytStates: {},
@@ -300,7 +301,7 @@
               '<button class="btn btn-sm" data-fx="strobe-single">⚡ 단발 섬광</button>' +
               '<button class="btn btn-sm" data-fx="strobe-double">⚡⚡ 2연타 번개</button>' +
               '<button class="btn btn-sm" data-fx="strobe-flicker">💀 형광등 점멸</button>' +
-              '<button class="btn btn-sm" data-fx="blackout">⬛ 암전</button>' +
+              '<button class="btn btn-sm" data-fx="blackout" data-on="0" aria-pressed="false">⬛ 암전</button>' +
               '<button class="btn btn-sm" data-fx="glitch">📺 글리치</button>' +
               '<button class="btn btn-sm btn-warn" data-fx="alert">⚠ 긴급 경고</button>' +
               '<button class="btn btn-sm btn-ghost" data-fx="stop">🔇 정지</button>' +
@@ -585,6 +586,7 @@
     EO.$$('.fx-row [data-fx]').forEach((b) => {
       b.addEventListener('click', () => sendFx(b.dataset.fx));
     });
+    renderBlackout();
     EO.$$('#macroRow [data-macro]').forEach((b) => {
       b.addEventListener('click', () => runMacro(b.dataset.macro));
     });
@@ -2100,6 +2102,19 @@
     EO.haptic(10);
   }
 
+  // ⬛ 암전 버튼 상태(라벨 · 활성 표시)를 현재 송출 상태에 맞춘다
+  function renderBlackout() {
+    const b = EO.$('.fx-row [data-fx="blackout"]');
+    if (b) {
+      b.classList.toggle('fx-on', !!st.blackout);
+      b.dataset.on = st.blackout ? '1' : '0';
+      b.setAttribute('aria-pressed', st.blackout ? 'true' : 'false');
+      b.textContent = st.blackout ? '⬛ 암전 해제' : '⬛ 암전';
+    }
+    global.__EO_CTL_BLACKOUT = !!st.blackout;
+    return !!st.blackout;
+  }
+
   function sendFx(kind) {
     if (kind.indexOf('strobe-') === 0) {
       const pattern = kind.slice(7);
@@ -2108,9 +2123,30 @@
       EO.haptic(10);
       return;
     }
-    if (kind === 'blackout') bus.pub('s', { k: 'fx', kind: 'blackout', target: st.target, dur: 4500 });
-    else if (kind === 'stop') bus.pub('s', { k: 'fx', kind: 'stop', target: st.target });
-    else bus.pub('s', { k: 'fx', kind: kind, target: st.target });
+    // ⬛ 암전 토글 — 켜면 관제실에서 해제를 누를 때까지 글씨 없는 완전한 검은 화면
+    if (kind === 'blackout') {
+      if (st.blackout) {
+        bus.pub('s', { k: 'fx', kind: 'blackout_off', target: st.target });
+        st.blackout = false;
+        renderBlackout();
+        addLog('암전 해제 → ' + targetLabel());
+        EO.toast('⬛ 암전 해제 — 화면이 돌아왔습니다', { ms: 2600 });
+      } else {
+        bus.pub('s', { k: 'fx', kind: 'blackout', target: st.target, dur: 0 });
+        st.blackout = true;
+        renderBlackout();
+        addLog('암전 → ' + targetLabel() + ' · 해제 눌를 때까지 유지');
+        EO.toast('⬛ 암전 ON · 같은 버튼(⬛ 암전 해제)을 누르면 풀려요', { ms: 3400 });
+      }
+      EO.haptic(10);
+      return;
+    }
+    if (kind === 'stop') {
+      bus.pub('s', { k: 'fx', kind: 'stop', target: st.target });
+      if (st.blackout) { st.blackout = false; renderBlackout(); }
+    } else {
+      bus.pub('s', { k: 'fx', kind: kind, target: st.target });
+    }
     // 소리가 동반되는 연출은 미리듣기 ON이면 관제실에서도 그대로 반영한다
     // (긴급 경고 = 사이렌, 정지 = 관제실에서 나던 소리까지 정지)
     if (kind === 'stop') previewSound('stop');
