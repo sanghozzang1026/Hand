@@ -440,7 +440,9 @@
 
     goBtn.addEventListener('click', run);
     document.getElementById('lockFaceBack').addEventListener('click', () => mountCtlLock(room));
-    setTimeout(run, 260);
+    // 카메라 방식만 바로 스캔을 시작한다 (Face ID 는 탭(사용자 제스처)이 있어야 창이 뜬다)
+    if (!bio) setTimeout(run, 260);
+    else status('🔐 아래 버튼을 누르면 아이폰 Face ID 창이 떠요');
   }
 
   // 2-B. 아직 등록 전 — 이번만 PIN으로 입장하거나 지금 등록
