@@ -323,6 +323,7 @@
   // 🍎 iOS Safari 무음 스위치가 켜져 있어도 Web Audio 가 나오도록 재생 세션을 'playback' 으로 올린다.
   // (AudioSession API — 지원 기기에서만 동작하고, 없는 브라우저는 조용히 건너뛴다)
   function playbackSession() {
+    if (sessionBusy()) return false;   // 🎙 마이크를 잡고 있는 동안은 재생 전용으로 되돌리지 않는다
     try {
       const ses = global.navigator && global.navigator.audioSession;
       if (!ses) return false;
@@ -332,6 +333,40 @@
     } catch (e) {
       return false;
     }
+  }
+
+  // 🎙 녹음·소음 감지처럼 마이크 입력이 필요한 동안은 'play-and-record' 로 올린다.
+  // (iPadOS 17+ 에서 재생 전용 세션이 잡혀 있으면 getUserMedia 가 막히거나 실패한다)
+  function recordSession() {
+    try {
+      const ses = global.navigator && global.navigator.audioSession;
+      if (!ses) return false;
+      ses.type = 'play-and-record';
+      global.__EO_AUDIO_SESSION = ses.type || 'play-and-record';
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  // 마이크를 쓰고 있는 중인가 (소음 감지 · 무전 녹음)
+  function sessionBusy() {
+    try {
+      const EO = global.EO;
+      if (!EO) return false;
+      if (EO.Noise && EO.Noise.enabled) return true;
+      if (EO.Radio && EO.Radio.active) return true;
+    } catch (e) { /* 무시 */ }
+    return false;
+  }
+
+  // 마이크 실패 원인을 남긴다 — 화면에서 권한 안내 문구를 골라 쓰기 위함
+  function micError(where, e) {
+    const name = (e && e.name) || 'Error';
+    global.__EO_MIC_ERR = {
+      where: where, name: name, message: (e && e.message) || '', at: Date.now()
+    };
+    return name;
   }
 
   function audioCtx() {
@@ -1231,6 +1266,7 @@
       if (!ctx) return false;
       this.ctx = ctx;
       resumeCtx(ctx);
+      recordSession();   // 🎙 마이크를 열기 직전에 input 가능한 세션으로 올린다
       try {
         this.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         const src = ctx.createMediaStreamSource(this.stream);
@@ -1245,6 +1281,8 @@
         return true;
       } catch (e) {
         global.__EO_NOISE = 'fail';
+        micError('noise', e);
+        if (!sessionBusy()) playbackSession();
         return false;
       }
     },
@@ -1259,6 +1297,7 @@
       }
       this.analyser = null;
       this.level = 0;
+      if (!sessionBusy()) playbackSession();   // 마이크를 놓았으니 재생 세션으로 복구
     },
 
     read() {
@@ -1988,7 +2027,14 @@
       if (this.active) return false;
       if (!this.supported()) return false;
       if (!this.stream) {
-        this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+        recordSession();   // 🎙 마이크를 열기 직전에 input 가능한 세션으로 올린다
+        try {
+          this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+        } catch (e) {
+          micError('radio', e);
+          if (!sessionBusy()) playbackSession();
+          return false;
+        }
       }
       this.mime = this.pickMime();
       this.chunks = [];
@@ -2033,6 +2079,7 @@
       const data = await blobToBase64(blob);
       this.last = { mime: type, data: data, dur: dur, bytes: blob.size };
       global.__EO_LAST_RADIO = { mime: type, dur: dur, bytes: blob.size, len: data.length };
+      if (!sessionBusy()) playbackSession();   // 녹음이 끝났으니 재생 세션으로 복구
       if (typeof this.onDone === 'function') { try { this.onDone(this.last); } catch (e) { /* 무시 */ } }
     }
   };
@@ -2126,6 +2173,9 @@
 
   global.EO = global.EO || {};
   global.EO.Sound = Sound;
+  global.EO.recordSession = recordSession;
+  global.EO.playbackSession = playbackSession;
+  global.EO.micError = micError;
   global.EO.Visual = Visual;
   global.EO.Alarm = Alarm;
   global.EO.Panic = Panic;

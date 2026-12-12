@@ -70,6 +70,8 @@
   function onState(msg) {
     if (!msg) return;
     if (msg.k === 'ghost_sms') {
+      // 이 폰은 '서랍 폰'에게 보낸 문자만 받는다 (다른 대상 메시지는 무시)
+      if (msg.target && msg.target !== 'drawer') return;
       const text = String(msg.text || '').trim();
       if (!text || text === 'clear') { hide(); return; }
       show(text);

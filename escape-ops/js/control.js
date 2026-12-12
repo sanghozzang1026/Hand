@@ -256,6 +256,19 @@
         '<div class="cams" id="cams">' + camTile(1) + camTile(2) + camTile(3) + extTile() + '</div>' +
 
         '<div class="ops">' +
+          '<div class="panel ops-panel drawer-panel" id="drawerPanel">' +
+            '<div class="panel-h"><span>📵 서랍 폰 연결 · 무음 문자</span><small id="drawerState">대기</small></div>' +
+            '<div class="drawer-conn">' +
+              '<span class="drawer-badge off" id="drawerConnBadge">⚪ 서랍 폰 미연결</span>' +
+              '<button type="button" class="btn btn-xs" id="btnDrawerQr">📱 서랍 폰 연결 QR</button>' +
+            '</div>' +
+            '<div class="mini-btns" id="drawerPresets">' +
+              DRAWER_SMS.map((s) => '<button class="btn btn-xs" data-sms="' + esc(s) + '">' + esc(s) + '</button>').join('') +
+              '<button class="btn btn-xs btn-ghost" data-sms="clear">clear · 다시 암전</button>' +
+            '</div>' +
+            '<div class="yt-row"><input id="drawerText" class="staff-input" placeholder="직접 문구" maxlength="60"><button class="btn btn-xs btn-blood" id="btnDrawerSend">전송</button></div>' +
+            '<p class="drawer-tip">이 문자는 <b>서랍 폰(?mode=drawer)</b>에만 도착합니다 · 폰 · TV · 스태프 화면으로는 가지 않아요</p>' +
+          '</div>' +
           '<div class="panel ops-panel">' +
             '<div class="panel-h"><span>원격 사운드 · 연출</span><small>폰 · 블루투스 스피커</small></div>' +
             '<div class="chips" id="targetChips">' +
@@ -321,15 +334,6 @@
                 '<button class="btn btn-xs btn-ghost" data-ghost-opt="eyes">👁️ 눈동자만</button>' +
               '</div>' +
               '<div class="yt-row"><input id="ghostText" class="staff-input" placeholder="직접 문구" maxlength="40"><button class="btn btn-xs btn-blood" id="btnGhostSend">2.5초 송출</button></div>' +
-            '</div>' +
-
-            '<div class="mini-sec">' +
-              '<div class="mini-h"><span>📵 서랍 폰 무음 문자</span><small id="drawerState">대기</small></div>' +
-              '<div class="mini-btns" id="drawerPresets">' +
-                DRAWER_SMS.map((s) => '<button class="btn btn-xs" data-sms="' + esc(s) + '">' + esc(s) + '</button>').join('') +
-                '<button class="btn btn-xs btn-ghost" data-sms="clear">clear · 다시 암전</button>' +
-              '</div>' +
-              '<div class="yt-row"><input id="drawerText" class="staff-input" placeholder="직접 문구" maxlength="60"><button class="btn btn-xs btn-blood" id="btnDrawerSend">전송</button></div>' +
             '</div>' +
 
             '<div class="mini-sec">' +
@@ -677,6 +681,9 @@
       sendGhostSms(t);
       EO.$('#drawerText').value = '';
     });
+    // 📱 서랍 폰 전용 연결 QR — ?mode=drawer 링크를 바로 띄운다
+    EO.$('#btnDrawerQr').addEventListener('click', () => openQr('drawer'));
+    renderDrawerState();
 
     // 🤫 소음 감지기 원격 설정
     const nth = EO.$('#noiseThr');
@@ -1568,6 +1575,7 @@
     renderStaffCount();
     renderYtStatus();
     renderStaffReqPanel();
+    renderDrawerState();
     // 뒤늦게 접속한 기기가 상태를 놓치지 않도록 주기적으로 현재 상태를 다시 뿌린다
     st.beat = (st.beat || 0) + 1;
     if (st.beat % 5 === 0 && bus.connected) publishTimer();
@@ -1631,6 +1639,7 @@
     renderStaffCount();
     renderClues();
     renderStaffReqPanel();
+    renderDrawerState();
   }
 
   // 🔋 폰 배터리 잔량 (getBattery 지원 기기만 payload.bat으로 보내온다)
@@ -2474,11 +2483,39 @@
   function sendGhostSms(text) {
     const body = String(text || '').trim();
     if (!body) return;
-    bus.pub('s', { k: 'ghost_sms', text: body === 'clear' ? 'clear' : body, target: 'drawer' });
+    // target: 'drawer' — 서랍에 있는 폰(?mode=drawer)에게만 간다
+    const ok = bus.pub('s', { k: 'ghost_sms', text: body === 'clear' ? 'clear' : body, target: 'drawer' });
     const d = EO.$('#drawerState');
     if (d) d.textContent = body === 'clear' ? '암전 복귀' : '전송됨';
     addLog('📵 서랍 폰 문자 · ' + (body === 'clear' ? 'clear' : '"' + body.slice(0, 16) + '"'), 'good');
-    EO.toast(body === 'clear' ? '📵 서랍 화면을 다시 암전했어요' : '📵 서랍 폰에 문자를 보냈어요', { ms: 3200 });
+    const conn = drawerCount();
+    if (!ok) EO.toast('📵 실시간 연결이 끊겼어요 · 다시 시도해 주세요', { tone: 'warn', ms: 3200 });
+    else if (!conn) EO.toast('📵 서랍 폰이 아직 연결되지 않았어요 · [📱 서랍 폰 연결 QR]로 먼저 연결해 주세요', { tone: 'warn', ms: 4200 });
+    else EO.toast(body === 'clear' ? '📵 서랍 화면을 다시 암전했어요' : '📵 서랍 폰에 문자를 보냈어요', { ms: 3200 });
+  }
+
+  // 📵 지금 연결된 서랍 폰 수 (15초 안에 presence를 보낸 기기)
+  function drawerCount() {
+    const now = Date.now();
+    let n = 0;
+    Object.keys(st.devices).forEach((cid) => {
+      const d = st.devices[cid];
+      if (d && d.role === 'drawer' && now - d.at < 15000) n++;
+    });
+    return n;
+  }
+
+  // 📵 서랍 폰 연결 상태 배지 · QR 버튼 강조
+  function renderDrawerState() {
+    const badge = EO.$('#drawerConnBadge');
+    if (!badge) return;
+    const n = drawerCount();
+    const text = n ? '🟢 서랍 폰 연결됨 (' + n + '대)' : '⚪ 서랍 폰 미연결';
+    if (badge.textContent !== text) badge.textContent = text;
+    badge.className = 'drawer-badge ' + (n ? 'on' : 'off');
+    const btn = EO.$('#btnDrawerQr');
+    if (btn) btn.classList.toggle('hot', !n);
+    global.__EO_DRAWER_CONN = n;
   }
 
   function sendNoiseCfg(enabled) {
@@ -2716,8 +2753,15 @@
 
   /* ---------------- QR 모달 ---------------- */
 
+  function openQr(mode) { return showQr(mode); }
+
   function showQr(onlyCam, clueOnly) {
-    const rooms = onlyCam
+    // 문자열을 넣으면 그 모드 하나만 QR로 띄운다 (예: openQr('drawer'))
+    const single = typeof onlyCam === 'string' && onlyCam ? onlyCam : '';
+    const singleLabel = { drawer: '📵 서랍 폰 · 무음 문자', staff: '📢 스태프 · 무전', tv: 'TV · 노트북/디스플레이' };
+    const rooms = single
+      ? [{ mode: single, label: singleLabel[single] || single }]
+      : onlyCam
       ? [{ mode: 'cam' + onlyCam, label: 'CAM ' + onlyCam + ' (폰)' }]
       : [
           { mode: 'cam1', label: 'CAM 1 · 1번 폰' },
@@ -2729,7 +2773,7 @@
           { mode: 'control', label: '관제실 · 아이패드' }
         ];
     const clueItems = [{ mode: 'clue1', label: '📜 단서 1' }, { mode: 'clue2', label: '📜 단서 2' }, { mode: 'clue3', label: '📜 단서 3' }];
-    const items = clueOnly ? clueItems : (onlyCam ? rooms : rooms.concat(clueItems));
+    const items = clueOnly ? clueItems : (single || onlyCam ? rooms : rooms.concat(clueItems));
 
     const wrap = document.createElement('div');
     wrap.className = 'qr-grid';
@@ -2756,12 +2800,16 @@
       wrap.appendChild(cell);
     });
 
-    const m = EO.modal(clueOnly ? '룸 ' + st.room + ' · 단서 QR' : '룸 ' + st.room + ' · 기기 접속', wrap);
+    const m = EO.modal(clueOnly ? '룸 ' + st.room + ' · 단서 QR'
+      : (single ? '룸 ' + st.room + ' · ' + (singleLabel[single] || single) + ' 연결'
+        : '룸 ' + st.room + ' · 기기 접속'), wrap);
     const hint = document.createElement('p');
     hint.className = 'qr-foot';
     hint.textContent = clueOnly
       ? '단서 문서를 인쇄해 방에 붙이고, 플레이어가 QR을 찍으면 그 자리에서 단서를 열람합니다.'
-      : '같은 와이파이에서 QR을 스캔하면 바로 그 모드로 열립니다.';
+      : (single === 'drawer'
+        ? '서랍에 넣을 폰에서 이 QR을 찍으면 암전 대기 화면이 열립니다. 이 폰에만 무음 문자가 도착합니다.'
+        : '같은 와이파이에서 QR을 스캔하면 바로 그 모드로 열립니다.');
     EO.$('.eo-modal-body', m).appendChild(hint);
   }
 

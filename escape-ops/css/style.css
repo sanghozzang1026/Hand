@@ -807,20 +807,24 @@ small { font-size: 11px; }
 .camnode.ui-hidden .live-top, .camnode.ui-hidden .live-bottom, .camnode.ui-hidden .live-armed, .camnode.ui-hidden .live-area { opacity: 0; pointer-events: none; }
 .camnode.ui-hidden .live-bottom { transform: translateY(8px); }
 
+/* 🕰 위장 모드 — 완전한 검은 화면(아무 곳이나 탭하면 복귀). 글자·시계는 일절 보이지 않는다 */
 .stealth {
   position: fixed;
   inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  background: #05060a;
-  z-index: 40;
+  display: block;
+  background: #000;
+  z-index: 90;
 }
-.stealth-clock { font-family: var(--mono); font-size: clamp(56px, 20vw, 130px); letter-spacing: -.04em; color: #7d8598; font-variant-numeric: tabular-nums; }
-.stealth-sub { font-size: 11px; letter-spacing: .22em; color: #2c3344; font-family: var(--mono); }
-.stealth-tap { position: absolute; bottom: 28px; font-size: 10.5px; color: #232a3a; letter-spacing: .1em; }
+.stealth-clock,
+.stealth-sub,
+.stealth-tap { display: none !important; }
+/* 위장 중에는 현장 폰의 뜨는 UI(운영·서랍·소음·효과 레이어)도 함께 숨긴다 */
+.camnode.is-stealth .cam-ops-btn,
+.camnode.is-stealth .cam-ops,
+.camnode.is-stealth .cam-chat,
+.camnode.is-stealth .noise-card,
+.camnode.is-stealth .fx-layer { display: none !important; }
+body.cam-stealth .eo-toast { display: none !important; }
 
 /* ==========================================================================
    TV 디스플레이
@@ -2159,6 +2163,104 @@ body.drawer-body { background: #000; }
 .ptt.rec { animation: recPulse 1s ease-in-out infinite; }
 @keyframes recPulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(255, 45, 70, .55); } 50% { box-shadow: 0 0 0 10px rgba(255, 45, 70, 0); } }
 .ptt-tip { margin: 0; font-size: 10.5px; color: var(--faint); line-height: 1.5; }
+
+/* 📹 스태프 현장 캠 로이터 ------------------------------------------------ */
+.staff-cam-panel { gap: 6px; }
+.staff-cam-panel .panel-h { flex-wrap: wrap; margin-bottom: 4px; }
+.scam-tools { margin-left: auto; display: inline-flex; gap: 6px; }
+.staff-cam-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.staff-cam-tile {
+  position: relative;
+  display: block;
+  margin: 0;
+  padding: 0;
+  aspect-ratio: 16 / 9;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #04050a radial-gradient(circle at 50% 42%, #0c1018, #04050a 72%);
+  overflow: hidden;
+  cursor: zoom-in;
+}
+.staff-cam-tile:focus-visible { outline: 2px solid var(--blood2); outline-offset: 1px; }
+.staff-cam-tile.is-live { border-color: #2b7a4b; box-shadow: inset 0 0 0 1px rgba(43, 122, 75, .35); }
+.scam-shot { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.scam-off {
+  position: absolute;
+  inset: 0 0 17px;
+  display: grid;
+  place-content: center;
+  gap: 2px;
+  text-align: center;
+  color: var(--faint);
+  font-size: 10px;
+  letter-spacing: .06em;
+}
+.scam-off b { font-family: var(--mono); font-size: 11px; letter-spacing: .18em; color: #475066; }
+.scam-cap {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 6px;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0), rgba(0, 0, 0, .82));
+  font-size: 9.5px;
+}
+.scam-cap b { font-family: var(--mono); letter-spacing: .12em; color: #cfd7e8; }
+.scam-cap time { font-family: var(--mono); font-size: 8.5px; color: #79839a; }
+.scam-badge {
+  margin-left: auto;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 8.5px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.scam-badge.live { background: rgba(12, 62, 34, .85); border: 1px solid #2f8552; color: #96e8b5; }
+.scam-badge.idle { background: rgba(0, 0, 0, .5); border: 1px solid var(--line2); color: #98a1b6; }
+.scam-badge.off { background: rgba(78, 12, 22, .6); border: 1px solid #6d1b28; color: #e69faa; }
+.staff-cam-tile.big { grid-column: 1 / -1; order: -1; cursor: zoom-out; }
+.staff-cam-tile.big .scam-badge { font-size: 10px; padding: 2px 8px; }
+.scam-tip { margin: 0; font-size: 10.5px; color: var(--faint); line-height: 1.5; }
+
+@media (max-width: 760px) {
+  .staff-cam-grid { gap: 6px; }
+  .staff-cam-tile { border-radius: 8px; }
+  .scam-cap { padding: 2px 4px; }
+  .scam-cap b, .scam-cap time { display: none; }
+  .scam-badge { margin: 0 auto; }
+  .scam-off span { display: none; }
+  .scam-tools .btn { padding: 3px 7px; }
+}
+
+/* 📵 관제실 · 서랍 폰 연결 · 무음 문자 ------------------------------------- */
+.drawer-panel .drawer-conn { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.drawer-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--line2);
+  background: #0b0e14;
+  color: var(--dim);
+  font-size: 10.5px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.drawer-badge.on { border-color: #2f8552; background: rgba(12, 62, 34, .5); color: #96e8b5; }
+.drawer-badge.off { border-color: #3a3038; color: #9aa1b2; }
+#btnDrawerQr { margin-left: auto; }
+#btnDrawerQr.hot { border-color: #6b4a12; color: #ffd79a; background: #1d1508; }
+.drawer-tip { margin: 0; font-size: 10px; color: var(--faint); line-height: 1.5; }
+.drawer-tip b { color: #b9c2d6; }
 
 @media (max-width: 760px) {
   .staff-main { grid-template-columns: minmax(0, 1fr); }

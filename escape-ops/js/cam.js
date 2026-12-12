@@ -28,6 +28,7 @@
     done: [false, false, false, false, false, false],
     retryTimer: 0,
     controlSeen: 0,
+    staffSnapUntil: 0,   // 스태프 화면이 캠을 보고 있는 동안 (snapoff 로도 끄지 않는다)
     speakerOnly: false,
     chatOpen: false,
     chatBound: false,
@@ -46,8 +47,11 @@
   let uiTimer = 0;
   let hideTimer = 0;
 
-  // 스냅샷 폴백 — WebRTC가 막힌 네트워크에서도 관제실에 화면이 보이게 한다
-  const snap = { on: false, timer: 0, cv: null, ctx: null, seq: 0, forced: false, sent: 0 };
+  // 스냅샷 폴백 — WebRTC가 막힌 네트워크에서도 관제실·스태프에 화면이 보이게 한다
+  const snap = { on: false, timer: 0, cv: null, ctx: null, seq: 0, forced: false, ctlForce: false, sent: 0 };
+
+  // 스태프 화면이 snapreq 를 보낸 뒤 이 시간 동안은 스냅샷 송출을 유지한다
+  const STAFF_SNAP_MS = 20000;
 
   const AREA_NAMES = ['칠판', '사물함 12', '교탁 / 책장', '귀신의 관', '폐교 구역', '최종 도어락'];
 
@@ -211,10 +215,10 @@
         '<div class="noise-state" id="noiseState">대기</div>' +
       '</div>' +
 
-      '<div class="stealth" id="stealth" hidden>' +
-        '<div class="stealth-clock" id="stealthClock">00:00</div>' +
-        '<div class="stealth-sub" id="stealthSub">CAM ' + n + ' · 송출 중</div>' +
-        '<div class="stealth-tap">탭하면 돌아갑니다</div>' +
+      '<div class="stealth" id="stealth" hidden aria-label="위장 화면 · 아무 곳이나 탭하면 돌아갑니다">' +
+        '<div class="stealth-clock" id="stealthClock" hidden></div>' +
+        '<div class="stealth-sub" id="stealthSub" hidden></div>' +
+        '<div class="stealth-tap" hidden></div>' +
       '</div>' +
 
       '<div class="fx-layer" id="fxLayer"></div>' +
@@ -418,10 +422,14 @@
     } else if (msg.k === 'snapreq') {
       if (msg.cam && msg.cam !== st.cam) return;
       // 관제실이 실제 화면을 못 받아서 요청한 것이므로, 영상이 살아남는 것과 무관하게 계속 보낸다
+      if (msg.force) snap.ctlForce = true;
+      // 📢 스태프 화면 요청 — 스태프가 보고 있는 동안은 snapoff 가 와도 송출을 유지한다
+      if (msg.from === 'staff') st.staffSnapUntil = Date.now() + STAFF_SNAP_MS;
       startSnap(true);
     } else if (msg.k === 'snapoff') {
       if (msg.cam && msg.cam !== st.cam) return;
       // 관제실이 스냅샷 모드를 끄면 20초 동안 자동 재개도 멈춘다
+      snap.ctlForce = false;
       stopSnap(20000);
     } else if (msg.k === 'yt_play') {
       if (!targeted(msg.target)) return;
@@ -515,7 +523,7 @@
       if (s) s.textContent = '⚠ 소음 초과 ' + v;
     };
     const ok = await EO.Noise.start(thr);
-    if (!ok) { EO.toast('마이크를 열 수 없어요 · 권한을 확인해 주세요', { tone: 'warn' }); return false; }
+    if (!ok) { EO.toast(micFailText('noise'), { tone: 'warn', ms: 5600 }); return false; }
     const s = EO.$('#noiseState');
     if (s) s.textContent = '감지 중 · 기준 ' + thr;
     global.__EO_NOISE_STARTED = Date.now();
@@ -884,13 +892,25 @@
     snap.timer = setInterval(sendSnapFrame, 1200);
   }
 
-  function stopSnap(offMs) {
+  // 관제실 스냅샷 모드 또는 스태프 화면이 지금 캠을 보고 있는지
+  function snapWanted() {
+    return !!snap.ctlForce || Date.now() < (st.staffSnapUntil || 0);
+  }
+
+  function stopSnap(offMs, hard) {
+    // 보는 사람이 남아 있으면 끄지 않는다 (관제실이 영상 복구 후 snapoff 를 보내도 유지)
+    if (!hard && snapWanted()) {
+      snap.forced = true;
+      return false;
+    }
     if (snap.timer) clearInterval(snap.timer);
     snap.timer = 0;
     snap.on = false;
     snap.forced = false;
+    if (hard) { snap.ctlForce = false; st.staffSnapUntil = 0; }
     snap.offUntil = offMs ? Date.now() + offMs : 0;
     renderSnapBadge();
+    return true;
   }
 
   function sendSnapFrame() {
@@ -1072,14 +1092,25 @@
       return;
     }
     try {
+      if (EO.recordSession) EO.recordSession();   // 🎙 마이크 입력 세션으로 올린 뒤에 요청한다
       const a = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
       st.audioStream = a;
       st.mic = true;
       updateMicBtn();
       await offer();
     } catch (e) {
-      EO.toast('마이크를 열 수 없어요');
+      if (EO.micError) EO.micError('mic', e);
+      EO.toast(micFailText('mic'), { tone: 'warn', ms: 5600 });
     }
+  }
+
+  // 마이크가 왜 안 열렸는지 — 권한 거부면 어디서 켜야 하는지까지 알려 준다
+  function micFailText(where) {
+    const err = global.__EO_MIC_ERR;
+    if (err && (!where || err.where === where) && /NotAllowed/i.test(String(err.name || ''))) {
+      return '마이크 권한이 꺼져 있어요 · 주소창 왼쪽 ≡ → 웹사이트 설정에서 마이크를 허용해 주세요';
+    }
+    return '마이크를 열 수 없어요 · 권한을 확인해 주세요';
   }
 
   function updateMicBtn() {
@@ -1104,7 +1135,7 @@
     if (EO.Noise) EO.Noise.stop();
     if (EO.Tension) EO.Tension.set(0);
     closePc();
-    stopSnap();
+    stopSnap(0, true);
     if (st.stream) { st.stream.getTracks().forEach((t) => t.stop()); st.stream = null; }
     if (st.audioStream) { st.audioStream.getTracks().forEach((t) => t.stop()); st.audioStream = null; }
     if (st.wakeLock) { try { st.wakeLock.release(); } catch (e) { /* 무시 */ } st.wakeLock = null; }
@@ -1112,6 +1143,10 @@
     EO.$('#idle').hidden = false;
     EO.$('#stealth').hidden = true;
     st.stealth = false;
+    const node = EO.$('#camNode');
+    if (node) node.classList.remove('is-stealth');
+    document.body.classList.remove('cam-stealth');
+    global.__EO_CAM_STEALTH = false;
     st.link = 'idle';
     renderLink();
   }
@@ -1158,6 +1193,11 @@
     st.stealth = on;
     const s = EO.$('#stealth');
     s.hidden = !on;
+    // 위장 중에는 운영 버튼·무전 서랍·효과 레이어까지 모두 가려 순수 검은 화면을 만든다
+    const node = EO.$('#camNode');
+    if (node) node.classList.toggle('is-stealth', !!on);
+    document.body.classList.toggle('cam-stealth', !!on);
+    global.__EO_CAM_STEALTH = !!on;
     if (on) renderStealth();
   }
 
@@ -1195,6 +1235,8 @@
 
   function renderLive() {
     renderTimer();
+    // 스태프가 보기를 끝냈으면 원래 동작(WebRTC 복구 시 스냅샷 종료)으로 돌아간다
+    if (snap.forced && !snapWanted()) snap.forced = false;
     // WebRTC가 5초 안에 붙지 않으면 스냅샷 폴백을 시작한다
     if (st.armed) {
       if (st.link === 'live' && !snap.forced) {
@@ -1203,7 +1245,7 @@
         startSnap(false);
       }
     } else if (snap.on) {
-      stopSnap();
+      stopSnap(0, true);
     }
     // 15초 이상 "연결 중"이면 다시 제안 (관제실 재접속/네트워크 변경 대비)
     if (st.armed && st.link === 'connecting') {

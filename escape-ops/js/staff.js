@@ -47,7 +47,13 @@
     approved: false,
     joinSent: 0,
     syncAt: 0,
-    roomState: null
+    roomState: null,
+    // 📹 현장 캠 모니터
+    cams: {},
+    camFold: false,
+    camFocus: 0,
+    snapReqAt: 0,
+    snapFrames: 0
   };
 
   let root = null;
@@ -58,7 +64,14 @@
   let holdTimer = 0;
   let joinTimer = 0;
   let beatTimer = 0;
+  let camReqTimer = 0;
   let checks = [false, false, false, false];
+
+  // 📹 캠 스냅샷 — 캠 폰이 보내는 1.2초 간격 JPEG(320×180)를 그대로 보여 준다
+  const CAM_IDS = [1, 2, 3];
+  const SNAP_FRESH = 6000;    // 이 시간 안에 프레임이 오면 '수신 중'
+  const SNAP_OFFLINE = 30000; // 이 시간 넘게 조용하면 '오프라인'
+  const SNAP_REQ_EVERY = 12000;
 
   function mount(el, ctx) {
     root = el;
@@ -71,6 +84,11 @@
     st.radioLog = [];
     st.devices = {};
     st.approvals = {};
+    st.cams = {};
+    st.camFold = false;
+    st.camFocus = 0;
+    st.snapReqAt = 0;
+    st.snapFrames = 0;
     st.nick = EO.store.get('staffNick', '') || '';
     st.staffId = deviceId();
     st.approved = false;
@@ -137,6 +155,21 @@
       '</div>' +
 
       '<main class="staff-main" id="staff-main-content">' +
+        '<section class="panel staff-card staff-cam-panel" id="staffCamPanel">' +
+          '<div class="panel-h">' +
+            '<span>📹 현장 캠 모니터</span>' +
+            '<small id="staffCamState">신호 대기</small>' +
+            '<span class="scam-tools">' +
+              '<button type="button" class="btn btn-xs btn-ghost" id="btnStaffCamReq">📡 화면 요청</button>' +
+              '<button type="button" class="btn btn-xs btn-ghost" id="btnStaffCamFold" aria-expanded="true" aria-controls="staffCamGrid">접기</button>' +
+            '</span>' +
+          '</div>' +
+          '<div class="staff-cam-grid" id="staffCamGrid" data-focus="0">' +
+            CAM_IDS.map(camTileHTML).join('') +
+          '</div>' +
+          '<p class="scam-tip" id="staffCamTip">캠 폰이 켜져 있으면 1~2초마다 화면이 갱신돼요 · 타일을 탭하면 크게 볼 수 있어요</p>' +
+        '</section>' +
+
         '<section class="panel staff-card">' +
           '<div class="panel-h"><span>실시간 상황판</span><small id="staffOnline">기기 1</small></div>' +
           '<div class="sv-time" id="svTime">10:00</div>' +
@@ -219,6 +252,18 @@
     '</div>';
   }
 
+  function camTileHTML(n) {
+    return '<figure class="staff-cam-tile" data-cam="' + n + '" tabindex="0" role="button" aria-pressed="false" aria-label="CAM ' + n + ' 크게 보기">' +
+      '<img class="scam-shot" id="staffSnap' + n + '" alt="CAM ' + n + ' 현장 화면" hidden>' +
+      '<div class="scam-off" id="staffCamOff' + n + '"><b>CAM ' + n + '</b><span>신호 대기</span></div>' +
+      '<figcaption class="scam-cap">' +
+        '<b>CAM ' + n + '</b>' +
+        '<time id="staffCamTime' + n + '"></time>' +
+        '<span class="scam-badge off" id="staffCamBadge' + n + '">오프라인</span>' +
+      '</figcaption>' +
+    '</figure>';
+  }
+
   function wire() {
     const $ = EO.$;
     const nick = $('#nickInput');
@@ -251,6 +296,21 @@
       EO.shareQr(st.room);
       global.__EO_STAFF_QR = Date.now();
     });
+
+    // 📹 현장 캠 모니터 — 화면 요청 / 접기 / 타일 크게 보기
+    $('#btnStaffCamReq').addEventListener('click', () => {
+      const ok = requestCams();
+      EO.toast(ok ? '📡 캠에 화면을 요청했어요 · 1~2초 뒤 갱신됩니다' : '아직 실시간 연결이 아니에요 · 잠시 뒤 다시 시도해 주세요',
+        { ms: 2600 });
+    });
+    $('#btnStaffCamFold').addEventListener('click', toggleCamFold);
+    EO.$$('#staffCamGrid .staff-cam-tile').forEach((t) => {
+      t.addEventListener('click', () => focusCam(parseInt(t.dataset.cam, 10)));
+      t.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); focusCam(parseInt(t.dataset.cam, 10)); }
+      });
+    });
+    renderCamBadges();
 
     // ✅ 다음 팀 준비 점검 체크리스트
     EO.$$('[data-check]').forEach((cb) => {
@@ -619,6 +679,9 @@
     renderOpsLog();
     requestSync();
     startHeartbeat();
+    // 📹 승인 직후 바로 캠 화면을 요청해 둔다 (관제실이 꺼져 있어도 캠 폰이 직접 보낸다)
+    startCamReq();
+    requestCams();
     if (fromApproval) {
       EO.toast('✅ 입장 승인 · 스태프 화면을 열었어요', { ms: 3200 });
       EO.haptic([20, 40, 20]);
@@ -866,6 +929,134 @@
     }).join('');
   }
 
+  /* ---------------- 📹 현장 캠 모니터 ---------------- */
+
+  // 캠 폰이 보낸 스냅샷 1장을 해당 타일에 칠해 넣는다 (관제실과 같은 320×180 JPEG)
+  function onSnapFrame(msg) {
+    if (!msg || !msg.d) return;
+    const n = parseInt(msg.cam, 10);
+    if (!(n >= 1 && n <= 3)) return;
+    const c = st.cams[n] || (st.cams[n] = { at: 0, seq: 0, frames: 0 });
+    if (msg.seq && c.seq && msg.seq < c.seq) return;   // 늦게 도착한 옛 프레임은 버린다
+    if (msg.seq) c.seq = msg.seq;
+    c.at = Date.now();
+    c.frames++;
+    st.snapFrames++;
+    const img = EO.$('#staffSnap' + n);
+    if (img) {
+      img.src = msg.d;
+      img.hidden = false;
+    }
+    const off = EO.$('#staffCamOff' + n);
+    if (off) off.hidden = true;
+    const t = EO.$('#staffCamTime' + n);
+    if (t) t.textContent = clockShort(c.at);
+    renderCamBadges();
+    global.__EO_STAFF_SNAP = { cam: n, at: c.at, seq: c.seq, frames: st.snapFrames };
+  }
+
+  function clockShort(ts) {
+    const d = new Date(ts);
+    return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2) +
+      ':' + ('0' + d.getSeconds()).slice(-2);
+  }
+
+  // 이 캠 폰이 지금 접속해 있는지 (hello/presence 기준 15초)
+  function camOnline(n) {
+    const now = Date.now();
+    let on = false;
+    Object.keys(st.devices).forEach((cid) => {
+      const d = st.devices[cid];
+      if (d && d.role === 'cam' + n && now - d.at < 15000) on = true;
+    });
+    return on;
+  }
+
+  function camBadgeOf(n) {
+    const now = Date.now();
+    const c = st.cams[n] || {};
+    const age = c.at ? now - c.at : Infinity;
+    if (age < SNAP_FRESH) return { key: 'live', text: '스냅샷 수신 중' };
+    if (camOnline(n) || age < SNAP_OFFLINE) return { key: 'idle', text: '대기 중' };
+    return { key: 'off', text: '오프라인' };
+  }
+
+  function renderCamBadges() {
+    let live = 0;
+    let wait = 0;
+    CAM_IDS.forEach((n) => {
+      const b = camBadgeOf(n);
+      if (b.key === 'live') live++;
+      else if (b.key === 'idle') wait++;
+      const el = EO.$('#staffCamBadge' + n);
+      if (el && el.textContent !== b.text) {
+        el.textContent = b.text;
+        el.className = 'scam-badge ' + b.key;
+      }
+      const tile = EO.$('#staffCamGrid .staff-cam-tile[data-cam="' + n + '"]');
+      if (tile) tile.classList.toggle('is-live', b.key === 'live');
+    });
+    const sum = EO.$('#staffCamState');
+    if (sum) {
+      const text = live ? live + '대 수신 중' : (wait ? '신호 대기' : '오프라인');
+      if (sum.textContent !== text) sum.textContent = text;
+    }
+    const tip = EO.$('#staffCamTip');
+    if (tip) tip.hidden = !!live;
+    global.__EO_STAFF_CAM_BADGES = CAM_IDS.map((n) => camBadgeOf(n).key);
+  }
+
+  // 관제실이 없거나 WebRTC로만 보고 있어도 스냅샷이 끊기지 않게 주기적으로 요청한다
+  function requestCams() {
+    if (!bus || !bus.connected) return false;
+    const ok = bus.pub('s', { k: 'snapreq', cam: 0, from: 'staff', role: 'staff', target: 'all' });
+    st.snapReqAt = Date.now();
+    const prev = global.__EO_STAFF_SNAPREQ || { count: 0 };
+    global.__EO_STAFF_SNAPREQ = {
+      at: st.snapReqAt, cam: 0, from: 'staff', sent: !!ok, count: (prev.count || 0) + 1
+    };
+    return !!ok;
+  }
+
+  function startCamReq() {
+    if (camReqTimer) return;
+    camReqTimer = setInterval(() => {
+      if (!st.approved) return;
+      if (st.camFold) return;            // 접혀 있으면 요청도 쉰다 (배터리·트래픽)
+      requestCams();
+    }, SNAP_REQ_EVERY);
+  }
+
+  function toggleCamFold() {
+    st.camFold = !st.camFold;
+    const grid = EO.$('#staffCamGrid');
+    if (grid) grid.hidden = st.camFold;
+    const b = EO.$('#btnStaffCamFold');
+    if (b) {
+      b.textContent = st.camFold ? '펼치기' : '접기';
+      b.setAttribute('aria-expanded', st.camFold ? 'false' : 'true');
+    }
+    const tip = EO.$('#staffCamTip');
+    if (tip) tip.hidden = st.camFold || !!(EO.$('#staffCamBadge1') && EO.$('#staffCamBadge1').classList.contains('live'));
+    global.__EO_STAFF_CAM_FOLD = st.camFold;
+    if (!st.camFold) requestCams();
+    EO.haptic(8);
+  }
+
+  function focusCam(n) {
+    if (!(n >= 1 && n <= 3)) return;
+    st.camFocus = st.camFocus === n ? 0 : n;
+    const grid = EO.$('#staffCamGrid');
+    if (grid) grid.dataset.focus = String(st.camFocus);
+    EO.$$('#staffCamGrid .staff-cam-tile').forEach((t) => {
+      const on = parseInt(t.dataset.cam, 10) === st.camFocus;
+      t.classList.toggle('big', on);
+      t.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    global.__EO_STAFF_CAM_FOCUS = st.camFocus;
+    if (st.camFocus) requestCams();
+  }
+
   /* ---------------- 🎙 무전 겹침 방지 상태바 ---------------- */
 
   let pttBusyTimer = 0;
@@ -894,10 +1085,11 @@
     bus.on('s', onState);
     bus.on('p', onPresence);
     bus.on('stf', onRadio);
+    bus.on('snap', onSnapFrame);
     bus.on('up', () => {
       bus.payload = { label: st.nick || '스태프' };
       bus.pub('s', { k: 'hello', role: 'staff' });
-      if (st.approved) requestSync();
+      if (st.approved) { requestSync(); requestCams(); }
       else if (st.joinSent) bus.pub('stf', { k: 'join_req', staffId: st.staffId, clientId: bus.clientId, nick: st.nick || '', time: Date.now() });
     });
     bus.start({ room: st.room, role: 'staff', prefix: 'stf' });
@@ -1101,6 +1293,9 @@
     checks = [false, false, false, false];
     saveChecks();
     renderChecks();
+    // 다른 기기·관제실 ROOM_STATE 에도 초기화된 점검표를 반영한다
+    // (이걸 보내지 않으면 잠시 뒤 sync_state 가 옛 체크리스트를 되돌려 놓는다)
+    if (bus) bus.pub('s', { k: 'room_patch', from: 'staff', patch: { checklist: checks.slice() } });
     sendText('다음 팀 준비 완료');
     EO.toast('✅ 다음 팀 준비 완료 · 점검표를 초기화했어요');
     EO.haptic([30, 40, 30]);
@@ -1162,11 +1357,13 @@
     renderClues();
     renderApprovals();
     renderOpsLog();
+    renderCamBadges();
   }
 
   function renderLive() {
     renderTimer();
     renderOnline();
+    renderCamBadges();
     const now = Date.now();
     Object.keys(st.devices).forEach((cid) => {
       if (now - st.devices[cid].at > 20000) delete st.devices[cid];
@@ -1376,6 +1573,8 @@
     clearInterval(holdTimer);
     clearInterval(joinTimer);
     clearInterval(beatTimer);
+    clearInterval(camReqTimer);
+    camReqTimer = 0;
     document.removeEventListener('visibilitychange', onShowChange);
     global.removeEventListener('pageshow', onShowPage);
     stopTalk();
