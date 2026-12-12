@@ -55,24 +55,73 @@
   function y_limit(x) { return x > 1.4 ? 1.4 : (x < -1.4 ? -1.4 : x); }
 
   const builders = {
-    // 😱 비명 / 점프스케어
+    // 😱 비명 / 점프스케어 — '그림자 복도의 살기누나'(증오를 흩뿌리는 그림자) 스타일 고음 비명
     scream() {
-      const dur = 1.7, n = Math.floor(dur * SR), s = new Float32Array(n);
-      let ph = 0, lp = 0, lp2 = 0;
+      const dur = 2.6, n = Math.floor(dur * SR), s = new Float32Array(n);
+      const F_LO = 950, F_HI = 1320;   // 낮게 깔리던 신음이 고음 비명으로 치솟는 두 끝
+      let ph = 0;                      // 성대 기본 주파수 위상
+      let f1l = 0, f1b = 0, f2l = 0, f2b = 0;   // 성대 포르만트(F1·F2) 밴드패스 상태
+      let low = 0, band = 0;           // 1800~2800Hz 비명 공명 밴드패스 상태
+      let low2 = 0, band2 = 0;         // 3200Hz 날카로운 호흡/비명 성분
       for (let i = 0; i < n; i++) {
         const t = i / SR;
-        const f = 780 * Math.pow(0.5, Math.min(1, t / 1.25)) * (1 + 0.05 * Math.sin(2 * Math.PI * 6.1 * t));
+        // ① 0~0.38초: 950Hz 에서 1320Hz 까지 폭발적으로 치솟는다
+        const rise = Math.min(1, t / 0.38);
+        // ② 1.05초부터는 떨리다 꺾여 0.42배까지 주저앉는다 (숨이 끊기는 듯한 하강)
+        const brk = Math.min(1, Math.max(0, t - 1.05) / 0.85);
+        // ③ 불규칙한 성대 떨림 — 11Hz 이중 비브라토 + 31Hz 거친 래습(보컬 프라이)
+        const vib = 0.021 * Math.sin(2 * Math.PI * 11 * t + 1.3 * Math.sin(2 * Math.PI * 2.7 * t))
+                  + 0.016 * Math.sin(2 * Math.PI * 31 * t) * (0.55 + 0.45 * Math.sin(2 * Math.PI * 1.7 * t + 0.6));
+        const f = (F_LO + (F_HI - F_LO) * Math.pow(rise, 0.7)) * (1 - 0.42 * brk * brk) * (1 + vib);
         ph += 2 * Math.PI * f / SR;
         const saw = 2 * ((ph / (2 * Math.PI)) % 1) - 1;
+        // 성대 포르만트: F1 950→1150Hz(가슴을 울리는 비명 몸통), F2 2250→2600Hz(이를 드러내는 날)
+        const bf1 = 2 * Math.sin(Math.PI * (950 + 200 * rise) / SR);
+        const h1 = saw - f1l - 0.32 * f1b; f1b += bf1 * h1; f1l += bf1 * f1b;
+        const bf2 = 2 * Math.sin(Math.PI * (2250 + 350 * rise) / SR);
+        const h2 = saw - f2l - 0.24 * f2b; f2b += bf2 * h2; f2l += bf2 * f2b;
         const noise = Math.random() * 2 - 1;
-        lp += 0.3 * (noise - lp);
-        lp2 += 0.09 * (lp - lp2);
-        let x = saw * 0.45 + (lp - lp2) * 1.6 + Math.sin(ph * 2.03) * 0.22;
-        x += Math.sin(ph * 3.01) * 0.08 * Math.sin(t * 40);
-        const env = Math.min(1, t / 0.045) * Math.exp(-Math.max(0, t - 1.1) * 3.4);
-        s[i] = Math.tanh(x * 2.4) * env;
+        // 1800~2800Hz 대역을 훑는 비명 공명 (2300Hz 중심 ±500Hz)
+        const bp = 2 * Math.sin(Math.PI * (2300 + 500 * Math.sin(2 * Math.PI * 3.1 * t)) / SR);
+        const hp = noise - low - 0.3 * band;
+        band += bp * hp; low += bp * band;
+        // 3200Hz: 이빨 사이로 새는 날카로운 비명 숨결
+        const bp2 = 2 * Math.sin(Math.PI * (3200 + 240 * Math.sin(2 * Math.PI * 5.3 * t + 1.1)) / SR);
+        const hp2 = noise - low2 - 0.55 * band2;
+        band2 += bp2 * hp2; low2 += bp2 * band2;
+        // 31Hz 래습 변조 — 성대가 찢어지는 듯한 거친 떨림
+        const rasp = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(2 * Math.PI * 31 * t)) * (0.5 + 0.5 * Math.sin(2 * Math.PI * 1.9 * t + 2.1));
+        let x = f1b * 0.5 + f2b * 0.42
+              + saw * 0.14
+              + Math.sin(ph * 1.51) * 0.16      // 불협화 고배음
+              + Math.sin(ph * 2.03) * 0.12
+              + band * 0.4 * (0.4 + 0.6 * rasp)
+              + band2 * 0.3 * (0.3 + 0.7 * rise);
+        x += noise * 0.035 * rasp;
+        // 숨이 끊기고 다시 터지는 대강: 폭발 → 유지 → 꺾임(1.5초 숨 고르는 골) → 재폭발 → 소멸
+        const dip = 1 - 0.5 * Math.exp(-Math.pow((t - 1.52) / 0.15, 2));
+        const swell = Math.min(1, t / 0.013) * (0.72 + 0.28 * Math.min(1, t / 0.9));
+        const sob = 0.86 + 0.14 * Math.sin(2 * Math.PI * 3.3 * t + 0.9 * Math.sin(2 * Math.PI * 0.7 * t));
+        const env = swell * dip * sob * Math.min(1, Math.max(0, (dur - t) / 0.3));
+        s[i] = Math.tanh(x * 2.0) * env;
       }
-      return normalize(reverb(s, 1.0), 0.95);
+      const out = reverb(s, 1.35);
+      // 잔향이 만든 저역 웅웅거림(콤 공진 30~70Hz)과 한쪽 쏠림을 걸러 스피커가 뭉개지지 않게 한다
+      let hp1 = 0, hp2 = 0, px1 = 0, px2 = 0;
+      const a = 0.975;
+      for (let i = 0; i < n; i++) {
+        const xn = out[i];
+        hp1 = a * (hp1 + xn - px1); px1 = xn;
+        hp2 = a * (hp2 + hp1 - px2); px2 = hp1;
+        out[i] = hp2;
+      }
+      // 잔향 꼬리 끝은 부드럽게 닫는다 (끊김 클릭 방지)
+      const fadeN = Math.floor(0.04 * SR);
+      for (let i = 0; i < n; i++) {
+        const k = n - i;
+        if (k < fadeN) out[i] *= k / fadeN;
+      }
+      return normalize(out, 0.96);
     },
 
     // 👻 귀신 속삭임
@@ -95,20 +144,66 @@
       return normalize(reverb(s, 0.55), 0.8);
     },
 
-    // 🚪 철문 쾅
+    // 🚪 철문 쿵 — 오콘스 대형 철문: 경첩 삐걱임 → 문이 닫히는 묵직한 충격 + 걸쇠 찰칵 → 철판 울림·복도 잔향
     slam() {
-      const dur = 1.6, n = Math.floor(dur * SR), s = new Float32Array(n);
+      const dur = 2.2, n = Math.floor(dur * SR), s = new Float32Array(n);
+      const HIT = 0.27;                 // 문이 닫히는 순간
+      let cLow = 0, cBand = 0, cLow2 = 0, cBand2 = 0;   // 경첩 마찰 밴드패스 상태
+      let creakPh = 0, subPh = 0;
       for (let i = 0; i < n; i++) {
         const t = i / SR;
-        const thud = Math.sin(2 * Math.PI * (72 * Math.exp(-t * 6.5) + 34) * t) * Math.exp(-t * 6.2) * 1.0;
-        const crash = (Math.random() * 2 - 1) * Math.exp(-t * 30) * 0.9;
-        const ring =
-          (Math.sin(2 * Math.PI * 1180 * t) * 0.3 +
-           Math.sin(2 * Math.PI * 1970 * t) * 0.2 +
-           Math.sin(2 * Math.PI * 3040 * t) * 0.12) * Math.exp(-t * 3.4);
-        s[i] = thud + crash + ring * 0.7;
+        let x = 0;
+
+        /* ① 0~0.26초: 경첩이 삐걱이는 마찰음 (280→460Hz 스틱-슬립) */
+        if (t < 0.26) {
+          const k = Math.min(1, t / 0.2);
+          const cf = 280 + 180 * k + 26 * Math.sin(2 * Math.PI * 7.3 * t) + 12 * Math.sin(2 * Math.PI * 23 * t);
+          creakPh += 2 * Math.PI * cf / SR;
+          const slip = Math.pow(Math.max(0, Math.sin(2 * Math.PI * 11.5 * t + 1.1 * Math.sin(2 * Math.PI * 3.7 * t))), 1.6);
+          const noise = Math.random() * 2 - 1;
+          const bp = 2 * Math.sin(Math.PI * cf / SR);
+          const hp = noise - cLow - 0.5 * cBand;
+          cBand += bp * hp; cLow += bp * cBand;
+          const bp2 = 2 * Math.sin(Math.PI * Math.min(0.95, cf * 2.7 / SR));
+          const hp2 = noise - cLow2 - 0.4 * cBand2;
+          cBand2 += bp2 * hp2; cLow2 += bp2 * cBand2;
+          const cenv = Math.min(1, t / 0.03) * Math.min(1, (0.26 - t) / 0.035);
+          x += (Math.sin(creakPh) * 0.16 + cBand * 0.5 + cBand2 * 0.16) * (0.25 + 0.75 * slip) * cenv;
+        }
+
+        /* ② 0.27초: 묵직한 대형 철문이 닫히는 순간 */
+        if (t >= HIT) {
+          const u = t - HIT;
+          // 서브 펀치 140Hz → 36Hz 로 빠르게 가라앉는 울림
+          const fsub = 36 + 104 * Math.exp(-u / 0.075);
+          subPh += 2 * Math.PI * fsub / SR;
+          x += Math.sin(subPh) * Math.exp(-u * 7.5) * 0.72;
+          // 문틀에 부딪히는 광대역 크래시와 철판 울림(비정수 배음 모드)
+          x += (Math.random() * 2 - 1) * Math.exp(-u * 30) * 0.42;
+          x += (Math.sin(2 * Math.PI * 137 * u) * 0.26
+              + Math.sin(2 * Math.PI * 219 * u) * 0.22
+              + Math.sin(2 * Math.PI * 331 * u) * 0.18) * Math.exp(-u * 2.3);
+          // 철판이 팽팽하게 지그시 우는 중·고역 모드
+          x += (Math.sin(2 * Math.PI * 610 * u) * 0.14
+              + Math.sin(2 * Math.PI * 1180 * u) * 0.1) * Math.exp(-u * 3.0);
+          // 걸쇠 '찰칵' — 900Hz/2300Hz 비정수 금속 타격, 충격 직후 짧게 링잉
+          const ck = u - 0.035;
+          if (ck > 0) {
+            x += (Math.sin(2 * Math.PI * 900 * ck) * 0.5
+                + Math.sin(2 * Math.PI * 2300 * ck) * 0.4
+                + Math.sin(2 * Math.PI * 3400 * ck) * 0.16) * Math.exp(-ck * 12);
+          }
+        }
+        s[i] = x;
       }
-      return normalize(reverb(s, 0.85), 0.95);
+      // 잔향 꼬리 끝을 부드럽게 닫는다 (끊김 클릭 방지)
+      const out = reverb(s, 1.15);
+      const fadeN = Math.floor(0.06 * SR);
+      for (let i = 0; i < n; i++) {
+        const k = n - i;
+        if (k < fadeN) out[i] *= k / fadeN;
+      }
+      return normalize(out, 0.95);
     },
 
     // 💓 심장박동 BGM (4초 루프)
