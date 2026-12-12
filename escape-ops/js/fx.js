@@ -193,17 +193,36 @@
 
   let sharedCtx = null;
 
+  // 🍎 iOS Safari 무음 스위치가 켜져 있어도 Web Audio 가 나오도록 재생 세션을 'playback' 으로 올린다.
+  // (AudioSession API — 지원 기기에서만 동작하고, 없는 브라우저는 조용히 건너뛴다)
+  function playbackSession() {
+    try {
+      const ses = global.navigator && global.navigator.audioSession;
+      if (!ses) return false;
+      ses.type = 'playback';
+      global.__EO_AUDIO_SESSION = ses.type || 'playback';
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
   function audioCtx() {
+    playbackSession();
     if (sharedCtx) return sharedCtx;
     const AC = global.AudioContext || global.webkitAudioContext;
     if (!AC) return null;
     try { sharedCtx = new AC(); } catch (e) { return null; }
+    playbackSession();
     return sharedCtx;
   }
 
   function resumeCtx(ctx) {
     if (!ctx) return;
-    if (ctx.state === 'suspended') { try { ctx.resume(); } catch (e) { /* 무시 */ } }
+    // 'suspended' 는 물론, iOS 백그라운드 복귀의 'interrupted' 도 다시 깨워 준다
+    if (ctx.state === 'suspended' || ctx.state === 'interrupted') {
+      try { ctx.resume(); } catch (e) { /* 무시 */ }
+    }
   }
 
   // 샘플레이트가 다르면 선형 보간으로 맞춘다 (22050 → 44100/48000)
@@ -286,6 +305,7 @@
     // 반드시 사용자 제스처(탭) 안에서 호출
     async arm() {
       this.build();
+      playbackSession();       // 🍎 무음 모드에서도 소리가 나도록 재생 세션 유지
       if (this.armed) return true;
       const armAt = Date.now();
       const mk = (src, loop, vol) => {
@@ -388,14 +408,9 @@
       return buf;
     },
 
-    // Web Audio 로 즉시 재생. 실패하면 false 를 돌려 <audio> 풀 폴백을 쓰게 한다.
-    playBuffer(name, opts) {
+    // 버퍼를 AudioBufferSourceNode 로 걸어 두기만 한다 (장부 기록 포함)
+    startBuffer(ctx, name, buf, opts) {
       opts = opts || {};
-      const ctx = audioCtx();
-      if (!ctx) return false;
-      if (ctx.state === 'suspended') { resumeCtx(ctx); }
-      const buf = this.bufferFor(name);
-      if (!buf) return false;
       let src = null;
       let gain = null;
       try {
@@ -440,6 +455,27 @@
         playing: this.srcNodes.length + (this.heartNode ? 1 : 0),
         total: this.ctxPlays
       };
+      return true;
+    },
+
+    // Web Audio 로 즉시 재생. 실패하면 false 를 돌려 <audio> 풀 폴백을 쓰게 한다.
+    playBuffer(name, opts) {
+      opts = opts || {};
+      const ctx = audioCtx();
+      if (!ctx) return false;
+      playbackSession();
+      const suspended = ctx.state !== 'running';
+      if (suspended) resumeCtx(ctx);
+      const buf = this.bufferFor(name);
+      if (!buf) return false;
+      if (!suspended && ctx.state === 'running') return this.startBuffer(ctx, name, buf, opts);
+      // 🍎 무음 모드·백그라운드 복귀 등으로 suspended/interrupted 인 상태에서는
+      //    resume() 이 끝난 뒤에 소스를 걸어야 소리가 난다. (안 되면 다시 resume)
+      const p = Promise.resolve(ctx.resume ? ctx.resume() : null);
+      p.catch(() => { /* 무시 */ }).then(() => {
+        if (ctx.state !== 'running') resumeCtx(ctx);
+        this.startBuffer(ctx, name, buf, opts);
+      });
       return true;
     },
 
@@ -603,9 +639,9 @@
       }, 1200);
       setTimeout(() => {
         if (this.blocked || !this.armed) {
-          EO.toast('소리가 안 들리면 아이폰 설정 > 블루투스에서 스피커 연결을 확인하고, 무음 모드를 꺼 주세요.', { ms: 6500, tone: 'warn' });
+          EO.toast('소리가 안 들리면 아이폰 설정 > 블루투스에서 스피커 연결을 확인해 주세요. (무음 모드에서도 재생되게 맞춰 두었어요)', { ms: 6500, tone: 'warn' });
         } else {
-          EO.toast('테스트 소리를 보냈어요 · 안 들리면 설정 > 블루투스 · 무음 모드를 확인', { ms: 3800 });
+          EO.toast('테스트 소리를 보냈어요 · 안 들리면 설정 > 블루투스 · 출력 스피커를 확인해 주세요', { ms: 3800 });
         }
       }, 1500);
       return msg;

@@ -77,6 +77,7 @@
     done: [false, false, false, false, false, false],
     target: 'all',
     tts: true,
+    preview: true,        // 🔊 내 기기 미리듣기 — 관제실에서도 같은 소리를 함께 재생
     devices: {},
     cams: {},
     ytStates: {},
@@ -122,6 +123,7 @@
     st.ytPending = null;
     st.ytNone = null;
     st.clues = loadClues();
+    st.preview = EO.store.get('soundPreview', true) !== false;   // 기본값 ON
     st.waitCount = 0;
     st.waitTeams = 0;
     st.radioLog = [];
@@ -237,6 +239,14 @@
             '<div class="panel-h"><span>원격 사운드 · 연출</span><small>폰 · 블루투스 스피커</small></div>' +
             '<div class="chips" id="targetChips">' +
               TARGETS.map((t, i) => '<button class="chip' + (i === 0 ? ' active' : '') + '" data-target="' + t.key + '">' + t.label + '</button>').join('') +
+            '</div>' +
+            '<div class="pv-row" id="previewRow" data-on="1">' +
+              '<label class="switch pv-sw" title="관제실 기기에서도 같은 소리를 함께 들어요">' +
+                '<input type="checkbox" id="previewOn" checked>' +
+                '<i aria-hidden="true"></i>' +
+                '<span id="previewLbl">🔊 내 기기 미리듣기</span>' +
+              '</label>' +
+              '<small class="pv-hint">끄면 원격 기기로만</small>' +
             '</div>' +
             '<div class="sound-grid" id="soundGrid">' +
               SOUNDS.map((s) =>
@@ -474,6 +484,26 @@
         EO.$$('#targetChips .chip').forEach((x) => x.classList.toggle('active', x === c));
       });
     });
+
+    // 🔊 내 기기 미리듣기 토글 (기본값 ON · 끄면 원격 기기로만 조용히 전송)
+    const pv = EO.$('#previewOn');
+    if (pv) {
+      pv.addEventListener('change', () => {
+        st.preview = !!pv.checked;
+        EO.store.set('soundPreview', st.preview);
+        renderPreview();
+        global.__EO_PREVIEW_CHANGED = { on: st.preview, at: Date.now() };
+        if (st.preview) {
+          EO.toast('🔊 관제실에서도 같은 소리를 재생해요', { ms: 2400 });
+        } else {
+          // 조용히 조종 모드 — 관제실에서 울리던 소리도 함께 멈춘다 (원격 기기는 그대로)
+          try { EO.Sound.stop(); } catch (e) { /* 무시 */ }
+          try { EO.Tension.set(0); } catch (e) { /* 무시 */ }
+          EO.toast('🔇 관제실 소리 끔 · 원격 기기로만 전송해요', { ms: 2800 });
+        }
+      });
+    }
+    renderPreview();
 
     EO.$$('#soundGrid .sound-btn').forEach((b) => {
       b.addEventListener('click', () => sendSound(b.dataset.sound, b));
@@ -960,22 +990,23 @@
       st.remain = DEFAULT_TOTAL;
       st.running = false;
       startTimer();
-      bus.pub('s', { k: 'fx', kind: 'sound', sound: 'heart', target: 'all' });
+      pubSound('heart', 'all');
       addLog('🎬 오프닝 · 구역 1 · 10:00 시작 · 심장박동 BGM', 'good', 'system');
       EO.toast('🎬 오프닝 시작 · 1구역 · 10:00 · 심장박동');
     } else if (kind === 'powercut') {
       // TV/전체 암전 + 철문 쿵 + 귀신 속삭임
       bus.pub('s', { k: 'fx', kind: 'blackout', target: 'all', dur: 5200 });
-      setTimeout(() => bus.pub('s', { k: 'fx', kind: 'sound', sound: 'slam', target: 'all' }), 250);
-      setTimeout(() => bus.pub('s', { k: 'fx', kind: 'sound', sound: 'whisper', target: 'all' }), 1600);
+      setTimeout(() => pubSound('slam', 'all'), 250);
+      setTimeout(() => pubSound('whisper', 'all'), 1600);
       addLog('⚡ 정전 연출 · 암전 + 철문 쿵 + 속삭임', 'good');
       EO.toast('⚡ 정전 연출 송출');
     } else if (kind === 'ending') {
       // 타이머 정지 + BGM 정지 + 사이렌/알림
       if (st.running) pauseTimer();
       bus.pub('s', { k: 'fx', kind: 'stop', target: 'all' });
-      setTimeout(() => bus.pub('s', { k: 'fx', kind: 'sound', sound: 'siren', target: 'all' }), 220);
-      setTimeout(() => bus.pub('s', { k: 'fx', kind: 'sound', sound: 'chime', target: 'all' }), 1700);
+      previewSound('stop');
+      setTimeout(() => pubSound('siren', 'all'), 220);
+      setTimeout(() => pubSound('chime', 'all'), 1700);
       addLog('🏁 엔딩 · 타이머 정지 · 사이렌 + 알림', 'good');
       EO.toast('🏁 엔딩 연출 · 타이머 정지 + 사이렌');
     }
@@ -1719,10 +1750,54 @@
     else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
   }
 
+  /* ---------------- 🔊 내 기기 미리듣기 ---------------- */
+
+  // 토글 UI(체크박스·라벨·행 상태)를 현재 st.preview 에 맞춘다
+  function renderPreview() {
+    const on = st.preview !== false;
+    const cb = EO.$('#previewOn');
+    const lbl = EO.$('#previewLbl');
+    const row = EO.$('#previewRow');
+    if (cb) cb.checked = on;
+    if (lbl) lbl.textContent = on ? '🔊 내 기기 미리듣기' : '🔇 내 기기 미리듣기 꺼짐';
+    if (row) { row.classList.toggle('off', !on); row.dataset.on = on ? '1' : '0'; }
+    global.__EO_PREVIEW = on;
+    return on;
+  }
+
+  // 미리듣기 ON일 때 관제실(아이패드)에서도 같은 효과음을 재생한다.
+  // 첫 탭 전(iOS 자동재생 잠금)에는 arm() 을 마친 뒤 재생한다.
+  function previewSound(name) {
+    if (st.preview === false) return false;
+    if (!global.EO || !EO.Sound) return false;
+    try {
+      if (name === 'stop') { EO.Sound.stop(); return true; }
+      if (!EO.Sound.armed) {
+        const p = EO.Sound.arm();
+        if (p && typeof p.then === 'function') {
+          p.then(() => { try { EO.Sound.play(name); } catch (e) { /* 무시 */ } })
+            .catch(() => { /* 무시 */ });
+          return true;
+        }
+      }
+      return EO.Sound.play(name);
+    } catch (e) {
+      return false;
+    }
+  }
+
+  // 원격 사운드 1발 — 전송 + (미리듣기 ON이면) 관제실에서도 재생
+  function pubSound(name, target) {
+    bus.pub('s', { k: 'fx', kind: 'sound', sound: name, target: target || st.target });
+    previewSound(name);
+    return name;
+  }
+
   /* ---------------- 명령 전송 ---------------- */
 
   function sendSound(name, btn) {
     bus.pub('s', { k: 'fx', kind: 'sound', sound: name, target: st.target });
+    previewSound(name);            // 🔊 미리듣기 ON이면 관제실에서도 같이 재생
     if (btn) {
       btn.classList.add('hit');
       setTimeout(() => btn.classList.remove('hit'), 420);
@@ -1742,6 +1817,10 @@
     if (kind === 'blackout') bus.pub('s', { k: 'fx', kind: 'blackout', target: st.target, dur: 4500 });
     else if (kind === 'stop') bus.pub('s', { k: 'fx', kind: 'stop', target: st.target });
     else bus.pub('s', { k: 'fx', kind: kind, target: st.target });
+    // 소리가 동반되는 연출은 미리듣기 ON이면 관제실에서도 그대로 반영한다
+    // (긴급 경고 = 사이렌, 정지 = 관제실에서 나던 소리까지 정지)
+    if (kind === 'stop') previewSound('stop');
+    else if (kind === 'alert') previewSound('siren');
     addLog('연출 ' + kind + ' → ' + targetLabel());
     EO.haptic(10);
   }
@@ -2057,6 +2136,9 @@
     clearTimeout(tensionTimer);
     const send = () => {
       bus.pub('s', { k: 'tension', level: v, target: st.target });
+      if (st.preview !== false) {   // 🔊 미리듣기 ON이면 관제실에서도 드론·박동이 들린다
+        try { EO.Tension.set(v); } catch (e) { /* 무시 */ }
+      }
       if (st.tensionShown !== v) {
         st.tensionShown = v;
         addLog('💓 공포 텐션 ' + v + '% → ' + targetLabel() + ' · ' + bpm + ' BPM', 'dim', 'effect');
