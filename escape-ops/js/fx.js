@@ -148,6 +148,22 @@
       return normalize(reverb(s, 0.5), 0.8);
     },
 
+    // 🔔 스피커 확인용 2톤 "띵-동" (짧고 또렷한 확인음)
+    chime2() {
+      const dur = 1.6, n = Math.floor(dur * SR), s = new Float32Array(n);
+      const tone = (t0, f, amp) => {
+        const start = Math.floor(t0 * SR);
+        for (let i = start; i < n; i++) {
+          const t = i / SR - t0;
+          s[i] += (Math.sin(2 * Math.PI * f * t) + 0.35 * Math.sin(2 * Math.PI * f * 2 * t))
+            * Math.exp(-t * 3.4) * amp;
+        }
+      };
+      tone(0, 880, 0.75);
+      tone(0.22, 1318.5, 0.6);
+      return normalize(s, 0.85);
+    },
+
     // ⚠ 긴급 경고 (사이렌)
     siren() {
       const dur = 3.0, n = Math.floor(dur * SR), s = new Float32Array(n);
@@ -167,6 +183,7 @@
     slam: '철문 쾅',
     heart: '심장박동 BGM',
     chime: '힌트 알림음',
+    chime2: '스피커 확인음',
     siren: '긴급 사이렌'
   };
 
@@ -269,7 +286,9 @@
     // 반드시 사용자 제스처(탭) 안에서 호출
     async arm() {
       this.build();
-      if (this.armed) return true;      const mk = (src, loop, vol) => {
+      if (this.armed) return true;
+      const armAt = Date.now();
+      const mk = (src, loop, vol) => {
         const a = new Audio();
         a.preload = 'auto';
         a.setAttribute('playsinline', '');
@@ -312,8 +331,15 @@
           speechSynthesis.cancel();
         }
         // 무음 재생 후 정지 (요소는 열린 상태로 유지)
+        // — arm 도중에 이미 play()가 시작된 소리(chime 등)는 건드리지 않는다
         setTimeout(() => {
-          this.pool.forEach((a) => { try { a.pause(); a.currentTime = 0; } catch (e) { /* 무시 */ } });
+          this.pool.forEach((a) => {
+            try {
+              if ((a.__eoPlayAt || 0) >= armAt) return;
+              a.pause();
+              a.currentTime = 0;
+            } catch (e) { /* 무시 */ }
+          });
           try {
             if (this.radioEl) {
               this.radioEl.pause();
@@ -324,6 +350,7 @@
           } catch (e) { /* 무시 */ }
         }, 130);
         this.armed = true;
+        refreshSpeakerPanels();
         return true;
       } catch (e) {
         console.warn('[escape-ops] audio arm 실패', e);
@@ -526,6 +553,7 @@
         a.src = this.urls[name];
         a.currentTime = 0;
         a.volume = opts.volume === undefined ? this.volume : opts.volume;
+        a.__eoPlayAt = Date.now();
         const p = a.play();
         if (p && p.catch) p.catch(() => { this.blocked = true; });
       } catch (e) {
@@ -557,17 +585,29 @@
       this.build();
       global.__EO_LAST_SPEAKER = { text: msg, at: Date.now() };
       global.__EO_LAST_SOUND = 'chime';
-      this.arm().then(() => {
-        this.play('chime', { volume: 0.95 });
-        setTimeout(() => this.speak(msg, { rate: 0.95, pitch: 0.62, volume: 1 }), 650);
-        setTimeout(() => {
-          if (this.blocked || !this.armed) {
-            EO.toast('소리가 안 들리면 아이폰 설정 > 블루투스에서 스피커 연결을 확인하고, 무음 모드를 꺼 주세요.', { ms: 6500, tone: 'warn' });
-          } else {
-            EO.toast('테스트 소리를 보냈어요 · 안 들리면 설정 > 블루투스 · 무음 모드를 확인', { ms: 3800 });
-          }
-        }, 1500);
-      });
+      // ① 제스처 안에서 즉시: 요소 풀을 열고(arm) → 확인음 + 음성을 바로 시작한다.
+      //    (arm 의 130ms 정리 타이머는 방금 시작한 소리를 건드리지 않도록 가드되어 있다)
+      this.arm();
+      this.play('chime', { volume: 0.95 });
+      try { this.speak(msg, { rate: 0.95, pitch: 0.62, volume: 1 }); } catch (e) { /* 무시 */ }
+      // ② Web Audio 로 한 번 더 또렷한 2톤 확인음 (제스처 없이도 재생됨)
+      setTimeout(() => {
+        this.play('chime2', { volume: 0.9 });
+        refreshSpeakerPanels('✅ 연결 완료 · 원격 재생 대기 중');
+      }, 620);
+      // ③ 음성이 제스처에서 막혔다면 1.2초 뒤 한 번 더 시도
+      setTimeout(() => {
+        if (global.__EO_LAST_SPEECH !== msg) {
+          try { this.speak(msg, { rate: 0.95, pitch: 0.62, volume: 1 }); } catch (e) { /* 무시 */ }
+        }
+      }, 1200);
+      setTimeout(() => {
+        if (this.blocked || !this.armed) {
+          EO.toast('소리가 안 들리면 아이폰 설정 > 블루투스에서 스피커 연결을 확인하고, 무음 모드를 꺼 주세요.', { ms: 6500, tone: 'warn' });
+        } else {
+          EO.toast('테스트 소리를 보냈어요 · 안 들리면 설정 > 블루투스 · 무음 모드를 확인', { ms: 3800 });
+        }
+      }, 1500);
       return msg;
     },
 
@@ -1212,6 +1252,16 @@
   }
 
   // root: 셀렉터 또는 요소. opts: { onArm, testText, volume, wakeLock }
+  const spkPanels = [];
+
+  // 어느 버튼이든 오디오 잠금이 풀리면 페이지의 모든 스피커 패널 상태를 함께 갱신
+  function refreshSpeakerPanels(text) {
+    spkPanels.forEach((p) => {
+      try { p.paint(text); } catch (e) { /* 무시 */ }
+    });
+    return spkPanels.length;
+  }
+
   function bindSpeakerPanel(root, opts) {
     opts = opts || {};
     const panel = typeof root === 'string' ? document.querySelector(root) : root;
@@ -1226,7 +1276,7 @@
       const on = !!Sound.armed;
       panel.dataset.state = on ? 'on' : 'idle';
       if (armBtn) armBtn.classList.toggle('done', on);
-      if (stateEl) stateEl.textContent = text || (on ? '✅ 연결 완료 · 원격 재생 대기 중' : '대기 중');
+      if (stateEl) stateEl.textContent = on ? (text || '✅ 연결 완료 · 원격 재생 대기 중') : '대기 중';
     }
 
     async function refreshOutputs() {
@@ -1251,7 +1301,10 @@
       });
     }
     if (testBtn) {
-      testBtn.addEventListener('click', () => Sound.testSpeaker(opts.testText || '스피커 테스트'));
+      testBtn.addEventListener('click', () => {
+        Sound.testSpeaker(opts.testText || '스피커 테스트');
+        refreshSpeakerPanels('✅ 연결 완료 · 원격 재생 대기 중');
+      });
     }
     if (sel) {
       sel.addEventListener('change', () => {
@@ -1262,6 +1315,7 @@
     refreshOutputs();
     paint();
     panel.__eoSpk = { paint, refreshOutputs, panel };
+    spkPanels.push(panel.__eoSpk);
     return panel.__eoSpk;
   }
 
@@ -1740,6 +1794,7 @@
   global.EO.Chat = Chat;
   global.EO.speakerPanelHTML = speakerPanelHTML;
   global.EO.bindSpeakerPanel = bindSpeakerPanel;
+  global.EO.refreshSpeakerPanels = refreshSpeakerPanels;
   global.EO.Yt = Yt;
   global.EO.Radio = Radio;
   global.EO.parseYtId = parseYtId;

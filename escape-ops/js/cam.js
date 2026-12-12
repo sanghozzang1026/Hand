@@ -229,9 +229,13 @@
     $('#btnStealth').addEventListener('click', () => setStealth(true));
     $('#stealth').addEventListener('click', () => setStealth(false));
     $('#btnStop').addEventListener('click', stopAll);
-    const spk = () => EO.Sound.testSpeaker(st.cam + '번 폰 스피커 연결 확인');
+    const spk = () => {
+      EO.Sound.testSpeaker(st.cam + '번 폰 스피커 연결 확인');
+      EO.Sound.arm();
+      if (EO.refreshSpeakerPanels) EO.refreshSpeakerPanels('✅ 연결 완료 · 원격 재생 대기 중');
+      refreshSpkState();
+    };
     if ($('#btnSpeaker')) $('#btnSpeaker').addEventListener('click', spk);
-    if ($('#btnSpeakerIdle')) $('#btnSpeakerIdle').addEventListener('click', spk);
 
     // 🔊 스피커 연결 패널 (대기 / 생중계) · setSinkId 지원 시 출력 스피커 선택 표시
     EO.bindSpeakerPanel('#camNode [data-spk="cam-idle"]', {
@@ -240,7 +244,7 @@
     });
     EO.bindSpeakerPanel('#camNode [data-spk="cam-live"]', {
       testText: st.cam + '번 폰 스피커 연결 확인', volume: 0.95,
-      onArm: () => { keepAwake(); refreshSpkState(); }
+      onArm: () => { keepAwake(); refreshSpkState(); EO.refreshSpeakerPanels(); }
     });
     const only = $('#btnSpeakerOnly');
     if (only) {
@@ -248,6 +252,7 @@
         st.speakerOnly = true;
         await EO.Sound.arm();
         EO.Sound.setVolume(0.95);
+        if (EO.refreshSpeakerPanels) EO.refreshSpeakerPanels('✅ 연결 완료 · 원격 재생 대기 중');
         keepAwake();
         refreshSpkState();
         EO.toast('🔊 스피커 전용 모드 · 카메라 없이 효과음·TTS를 받아요', { ms: 3600 });
