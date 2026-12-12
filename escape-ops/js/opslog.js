@@ -62,6 +62,9 @@
       checklist: [false, false, false, false],
       chatLogs: [],
       approvedIds: [],
+      // 🚪 승인된 스태프 목록 [{ staffId, nick, at }] + 해제/거절된 기기 목록
+      approvedStaff: [],
+      revokedIds: [],
       migrated: false
     };
   }
@@ -81,6 +84,8 @@
     out.checklist = Array.isArray(obj.checklist) ? obj.checklist.slice(0, 4) : base.checklist;
     out.foundClues = (obj.foundClues && typeof obj.foundClues === 'object') ? obj.foundClues : {};
     out.approvedIds = Array.isArray(obj.approvedIds) ? obj.approvedIds.slice(0, 50) : [];
+    out.approvedStaff = normalizeApprovedStaff(obj.approvedStaff);
+    out.revokedIds = Array.isArray(obj.revokedIds) ? obj.revokedIds.filter((x) => typeof x === 'string').slice(-50) : [];
     out.chatLogs = Array.isArray(obj.chatLogs) ? obj.chatLogs.filter((e) => e && e.id).map(normalize) : [];
     out.chatLogs.sort((a, b) => (b.ts || 0) - (a.ts || 0));
     if (out.chatLogs.length > MAX_LOG) out.chatLogs = out.chatLogs.slice(0, MAX_LOG);
@@ -112,11 +117,80 @@
         const set = {};
         state.approvedIds.concat(part.approvedIds).forEach((id) => { if (id) set[id] = true; });
         state.approvedIds = Object.keys(set);
+      } else if (k === 'approvedStaff') {
+        const byId = {};
+        approvedStaffOf(state).forEach((e) => { byId[e.staffId] = e; });
+        normalizeApprovedStaff(part.approvedStaff).forEach((e) => { byId[e.staffId] = e; });
+        state.approvedStaff = Object.keys(byId).map((id) => byId[id]).slice(-50);
+      } else if (k === 'revokedIds' && Array.isArray(part.revokedIds)) {
+        const set = {};
+        (state.revokedIds || []).concat(part.revokedIds).forEach((id) => { if (id) set[id] = true; });
+        state.revokedIds = Object.keys(set).slice(-50);
       } else {
         state[k] = part[k];
       }
     });
     return write(room, state);
+  }
+
+  /* ---------------- 🚪 승인된 스태프 (approvedStaff) ---------------- */
+
+  // [{ staffId, nick, at }] — 같은 staffId 는 하나만, 형식이 깨진 항목은 버린다
+  function normalizeApprovedStaff(list) {
+    const out = [];
+    const seen = {};
+    (Array.isArray(list) ? list : []).forEach((e) => {
+      if (!e || typeof e !== 'object') return;
+      const staffId = String(e.staffId || '');
+      if (!staffId || seen[staffId]) return;
+      seen[staffId] = true;
+      out.push({ staffId: staffId, nick: String(e.nick || '').slice(0, 24), at: Number(e.at) || 0 });
+    });
+    return out.slice(-50);
+  }
+
+  function approvedStaffOf(state) {
+    return normalizeApprovedStaff(state && state.approvedStaff);
+  }
+
+  // 스태프 승인 — approvedIds 와 approvedStaff 양쪽에 기록하고 해제 목록에서 뺀다
+  function approveStaff(room, entry) {
+    const staffId = String((entry && entry.staffId) || '');
+    const state = read(room);
+    if (!staffId) return state;
+    const now = Number(entry.at) || Date.now();
+    const nick = String(entry.nick || '').slice(0, 24);
+    if (state.approvedIds.indexOf(staffId) < 0) state.approvedIds.push(staffId);
+    state.approvedIds = state.approvedIds.slice(-50);
+    state.approvedStaff = approvedStaffOf(state).filter((e) => e.staffId !== staffId)
+      .concat([{ staffId: staffId, nick: nick, at: now }]).slice(-50);
+    state.revokedIds = (state.revokedIds || []).filter((x) => x !== staffId);
+    return write(room, state);
+  }
+
+  // 스태프 승인 해제 — 승인 목록에서 빼고 해제 기록을 남긴다 (같은 기기 재승인은 관리자가 직접)
+  function revokeStaff(room, staffId) {
+    const sid = String(staffId || '');
+    const state = read(room);
+    if (!sid) return state;
+    state.approvedIds = state.approvedIds.filter((x) => x !== sid);
+    state.approvedStaff = approvedStaffOf(state).filter((e) => e.staffId !== sid);
+    state.revokedIds = (state.revokedIds || []).filter((x) => x !== sid).concat([sid]).slice(-50);
+    return write(room, state);
+  }
+
+  // 이 기기(또는 닉네임)가 이미 승인되어 있는지 — 관제실 자동 재입장 판정에 쓴다
+  function approvedFor(state, staffId, nick) {
+    const sid = String(staffId || '');
+    const nm = String(nick || '').trim();
+    const revoked = Array.isArray(state && state.revokedIds) ? state.revokedIds : [];
+    if (sid && (state.approvedIds || []).indexOf(sid) >= 0 && revoked.indexOf(sid) < 0) {
+      return { via: 'id', entry: approvedStaffOf(state).filter((e) => e.staffId === sid)[0] || null };
+    }
+    if (!nm) return null;
+    const list = approvedStaffOf(state).filter((e) => e.nick && e.nick === nm && revoked.indexOf(e.staffId) < 0);
+    if (!list.length) return null;
+    return { via: 'nick', entry: list.sort((a, b) => (b.at || 0) - (a.at || 0))[0] };
   }
 
   /* ---------------- 🗂 운영 로그 ---------------- */
@@ -285,6 +359,10 @@
     onChange: onChange,
     notify: notify,
     renderOpsLogs: renderOpsLogs,
+    approvedStaffOf: approvedStaffOf,
+    approveStaff: approveStaff,
+    revokeStaff: revokeStaff,
+    approvedFor: approvedFor,
     timerRemain: timerRemain,
     setTimer: setTimer,
     migrateChat: migrateChat,

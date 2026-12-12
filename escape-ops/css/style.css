@@ -1828,6 +1828,117 @@ body.drawer-body { background: #000; }
 .lock-go { width: 100%; }
 .lock-back { text-align: center; font-size: 11px; color: var(--faint); text-decoration: none; }
 .lock-back:hover { color: var(--ink); }
+.lock-step {
+  text-align: center;
+  font-size: 10px;
+  letter-spacing: .06em;
+  color: #5a6478;
+  font-family: var(--mono);
+}
+
+/* 🔐 2단계 얼굴 인증 */
+.lock-methods { display: flex; flex-direction: column; gap: 7px; }
+.lock-method {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 11px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line2);
+  background: linear-gradient(180deg, #141822, #0d1018);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.lock-method b { font-size: 13px; font-weight: 800; }
+.lock-method small { font-size: 10.5px; color: var(--faint); }
+.lock-method.on { border-color: #ff5a6e; background: linear-gradient(180deg, #24121a, #150b10); box-shadow: 0 0 0 1px rgba(255, 90, 110, .25) inset; }
+.lock-method.on b { color: #fff; }
+.lock-rec {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  font-style: normal;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: .06em;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(255, 200, 87, .16);
+  border: 1px solid rgba(255, 200, 87, .45);
+  color: var(--gold);
+}
+.lock-face {
+  position: relative;
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid var(--line2);
+  background: #05060a;
+  min-height: 168px;
+}
+.lock-video { width: 100%; height: 190px; object-fit: cover; transform: scaleX(-1); background: #05060a; }
+.lock-face-ic { font-size: 52px; padding: 34px 0; filter: drop-shadow(0 0 16px rgba(255, 90, 110, .5)); }
+.lock-back-btn { width: 100%; }
+.face-lock-btn.on { color: var(--gold); border-color: rgba(255, 200, 87, .45); }
+
+/* 🔐 얼굴 잠금 설정 모달 */
+.face-setup { display: flex; flex-direction: column; gap: 9px; }
+.face-state { margin: 0; font-size: 11.5px; line-height: 1.55; color: var(--dim); }
+.face-state.on { color: #8fe0ae; }
+.face-setup-btns { display: flex; gap: 8px; }
+.face-setup-btns .btn { flex: 1 1 0; min-width: 0; }
+.face-setup-tip { margin: 0; font-size: 10.5px; line-height: 1.5; color: var(--faint); }
+
+/* 🚪 관제실 전용 스태프 요청창 */
+.staff-req-panel .panel-h small.hot { color: #ffb3bd; }
+.sr-sec { display: flex; flex-direction: column; gap: 5px; margin-top: 7px; }
+.sr-sec:first-of-type { margin-top: 2px; }
+.sr-h { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.sr-h span { font-size: 10px; font-weight: 800; letter-spacing: .08em; color: var(--dim); text-transform: uppercase; }
+.sr-h small { font-family: var(--mono); font-size: 9.5px; color: var(--faint); }
+.sr-list { display: flex; flex-direction: column; gap: 5px; max-height: 168px; overflow-y: auto; }
+.sr-list::-webkit-scrollbar { width: 5px; }
+.sr-list::-webkit-scrollbar-thumb { background: #232a3b; border-radius: 3px; }
+.sr-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 8px;
+  border-radius: 9px;
+  border: 1px solid var(--line2);
+  background: #0b0e15;
+}
+.sr-row.sr-join { border-color: #1c5f8a; background: linear-gradient(180deg, #08171f, #061016); animation: srIn .2s ease-out; }
+.sr-row.sr-apr { border-color: #6a4c17; background: linear-gradient(180deg, #1d1508, #110d06); animation: srIn .2s ease-out; }
+@keyframes srIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.sr-main { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.sr-main b { font-size: 12px; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sr-main span { font-family: var(--mono); font-size: 9.5px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sr-btns { display: flex; gap: 4px; flex: 0 0 auto; }
+.sr-btn {
+  padding: 5px 7px;
+  border-radius: 8px;
+  border: 1px solid var(--line2);
+  background: #141822;
+  color: var(--ink);
+  font-size: 10.5px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.sr-btn.ok { background: linear-gradient(180deg, #1d8a4c, #146034); border-color: #2aa961; color: #fff; }
+.sr-btn.no { background: #1a1014; border-color: #4a2530; color: #ffb3bd; }
+.sr-btn.rel { background: transparent; border-color: #4a2530; color: #ffb3bd; }
+.sr-btn:hover { filter: brightness(1.12); }
+.sr-empty { margin: 0; padding: 5px 2px; font-size: 10.5px; color: var(--faint); }
+
+@media (max-width: 700px) {
+  .lock-card { gap: 8px; padding: 18px 15px 14px; }
+  .lock-video { height: 150px; }
+}
 
 /* 💬 폰 무전 서랍 */
 .cam-chat {

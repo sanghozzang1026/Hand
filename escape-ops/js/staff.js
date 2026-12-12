@@ -90,6 +90,26 @@
     // 🚪 아직 승인되지 않은 기기는 본문을 숨기고 입장 승인 게이트를 띄운다
     if (isLocalApproved()) enterStaff(false);
     else openEntryGate();
+    // 앱 전환·되돌아오기(visibilitychange / pageshow)에도 승인이 풀리지 않게 다시 확인한다
+    document.addEventListener('visibilitychange', onShowChange);
+    global.addEventListener('pageshow', onShowPage);
+  }
+
+  function onShowChange() {
+    if (document.visibilityState === 'hidden') return;
+    recheckEntry();
+  }
+
+  function onShowPage() { recheckEntry(); }
+
+  // 이미 승인된 기기면 게이트를 다시 띄우지 않고 조용히 동기화만 한다
+  function recheckEntry() {
+    if (st.approved) {
+      if (bus && bus.connected) requestSync();
+      return;
+    }
+    if (isLocalApproved()) { enterStaff(false); return; }
+    openEntryGate();
   }
 
   function template() {
@@ -351,26 +371,82 @@
   function deviceId() {
     let id = '';
     try { id = localStorage.getItem('eo.staffId') || ''; } catch (e) { id = ''; }
-    if (!id) {
-      id = 'stf-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-      try { localStorage.setItem('eo.staffId', id); } catch (e) { /* 무시 */ }
-    }
+    if (!id) { try { id = sessionStorage.getItem('eo.staffId') || ''; } catch (e) { id = ''; } }
+    if (!id) id = cookieGet(COOKIE_ID);
+    if (!id) id = 'stf-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+    // 한 곳이라도 지워져도 살아남도록 세 곳에 함께 남긴다
+    try { localStorage.setItem('eo.staffId', id); } catch (e) { /* 무시 */ }
+    try { sessionStorage.setItem('eo.staffId', id); } catch (e) { /* 무시 */ }
+    cookieSet(COOKIE_ID, id);
     return id;
   }
 
   function approvedKey() { return 'eo_join_ok_' + st.room; }
 
-  // 이 기기가 이미 승인되었는지 (세션 · 로컬 · ROOM_STATE.approvedIds)
-  function isLocalApproved() {
+  /* 아이폰 인앱 브라우저·앱 전환에서도 살아남는 쿠키 (30일) */
+  const COOKIE_ID = 'eo_staffId';
+  const COOKIE_MAX = 2592000;   // 30일
+
+  function cookieGet(name) {
     try {
-      if (sessionStorage.getItem(approvedKey()) === st.staffId) return true;
-      if (localStorage.getItem(approvedKey()) === st.staffId) return true;
+      const all = String(document.cookie || '').split(';');
+      for (let i = 0; i < all.length; i++) {
+        const s = all[i];
+        const eq = s.indexOf('=');
+        if (eq < 0) continue;
+        if (s.slice(0, eq).trim() !== name) continue;
+        return decodeURIComponent(s.slice(eq + 1).trim());
+      }
     } catch (e) { /* 무시 */ }
+    return '';
+  }
+
+  function cookieSet(name, val) {
+    try {
+      document.cookie = name + '=' + encodeURIComponent(String(val || '')) +
+        '; path=/; SameSite=Lax; max-age=' + COOKIE_MAX;
+    } catch (e) { /* 무시 */ }
+  }
+
+  function cookieDel(name) {
+    try { document.cookie = name + '=; path=/; SameSite=Lax; max-age=0'; } catch (e) { /* 무시 */ }
+  }
+
+  // 이 기기가 이미 승인되었는지 (세션 · 로컬 · 쿠키 · ROOM_STATE) — 해제된 기기는 제외
+  function isLocalApproved() {
+    let revoked = false;
     const s = (EO.OpsLog ? EO.OpsLog.read(st.room) : null);
-    return !!(s && Array.isArray(s.approvedIds) && s.approvedIds.indexOf(st.staffId) >= 0);
+    if (s && Array.isArray(s.revokedIds) && s.revokedIds.indexOf(st.staffId) >= 0) {
+      // 관제실에서 승인을 해제한 기기 — 저장된 표시가 남아 있어도 들여보내지 않는다
+      clearApprovalMarks();
+      revoked = true;
+    }
+    if (!revoked) {
+      try {
+        if (sessionStorage.getItem(approvedKey()) === st.staffId) return true;
+        if (localStorage.getItem(approvedKey()) === st.staffId) return true;
+      } catch (e) { /* 무시 */ }
+      if (cookieGet(approvedKey()) === st.staffId) return true;
+      return !!(s && Array.isArray(s.approvedIds) && s.approvedIds.indexOf(st.staffId) >= 0);
+    }
+    return false;
+  }
+
+  function clearApprovalMarks() {
+    try { sessionStorage.removeItem(approvedKey()); } catch (e) { /* 무시 */ }
+    try { localStorage.removeItem(approvedKey()); } catch (e) { /* 무시 */ }
+    cookieDel(approvedKey());
+  }
+
+  function saveApprovalMarks() {
+    try { sessionStorage.setItem(approvedKey(), st.staffId); } catch (e) { /* 무시 */ }
+    try { localStorage.setItem(approvedKey(), st.staffId); } catch (e) { /* 무시 */ }
+    cookieSet(approvedKey(), st.staffId);
   }
 
   function openEntryGate() {
+    // 이미 승인된 기기면 어떤 경우에도 게이트를 다시 띄우지 않는다
+    if (st.approved) return;
     if (EO.$('#entry-gate-modal')) return;
     const gate = document.createElement('div');
     gate.className = 'entry-gate';
@@ -502,10 +578,28 @@
     if (msg.targetId && msg.targetId !== st.staffId) return;
     if (msg.approved) {
       enterStaff(!msg.silent);
-    } else if (!st.approved) {
+      return;
+    }
+    if (msg.revoked) {
+      // 🚫 관제실이 승인을 해제 — 저장된 승인 표시를 지우고 게이트를 다시 띄운다
+      revokeLocal(false);
+      return;
+    }
+    if (!st.approved) {
       showJoinStep('C');
       global.__EO_JOIN_DENIED = { staffId: st.staffId, at: Date.now() };
     }
+  }
+
+  // 승인 해제 — 기기에 남은 승인 흔적을 모두 지운다
+  function revokeLocal(silent) {
+    st.approved = false;
+    clearApprovalMarks();
+    if (EO.OpsLog && EO.OpsLog.revokeStaff) EO.OpsLog.revokeStaff(st.room, st.staffId);
+    if (beatTimer) { clearInterval(beatTimer); beatTimer = 0; }
+    openEntryGate();
+    if (!silent) EO.toast('🚫 입장 승인이 해제되었습니다 · 다시 요청해 주세요', { tone: 'warn', ms: 4200 });
+    global.__EO_STAFF_REVOKED = { staffId: st.staffId, at: Date.now() };
   }
 
   function enterStaff(fromApproval) {
@@ -513,13 +607,13 @@
     closeEntryGate();
     const main = EO.$('#staff-main-content');
     if (main) main.hidden = false;
-    try {
-      sessionStorage.setItem(approvedKey(), st.staffId);
-      localStorage.setItem(approvedKey(), st.staffId);
-    } catch (e) { /* 무시 */ }
+    saveApprovalMarks();
     if (EO.OpsLog) {
-      const s = EO.OpsLog.read(st.room);
-      if (s.approvedIds.indexOf(st.staffId) < 0) EO.OpsLog.patch(st.room, { approvedIds: [st.staffId] });
+      if (EO.OpsLog.approveStaff) EO.OpsLog.approveStaff(st.room, { staffId: st.staffId, nick: st.nick || '', at: Date.now() });
+      else {
+        const s = EO.OpsLog.read(st.room);
+        if (s.approvedIds.indexOf(st.staffId) < 0) EO.OpsLog.patch(st.room, { approvedIds: [st.staffId] });
+      }
     }
     renderAll();
     renderOpsLog();
@@ -586,6 +680,14 @@
     if (Array.isArray(state.chatLogs) && state.chatLogs.length) {
       const r = EO.OpsLog.mergeAndSaveLog(st.room, state.chatLogs);
       if (r.added) { renderOpsLog(); renderRadioLog(); }
+    }
+    if (Array.isArray(state.revokedIds) && state.revokedIds.indexOf(st.staffId) >= 0) {
+      // 관제실이 해제한 기기 — 승인 목록이 와도 다시 들어가지 않는다
+      if (st.approved) revokeLocal(true);
+      return;
+    }
+    if (Array.isArray(state.approvedStaff)) {
+      EO.OpsLog.patch(st.room, { approvedStaff: state.approvedStaff });
     }
     if (Array.isArray(state.approvedIds)) {
       EO.OpsLog.patch(st.room, { approvedIds: state.approvedIds });
@@ -1274,6 +1376,8 @@
     clearInterval(holdTimer);
     clearInterval(joinTimer);
     clearInterval(beatTimer);
+    document.removeEventListener('visibilitychange', onShowChange);
+    global.removeEventListener('pageshow', onShowPage);
     stopTalk();
     document.removeEventListener('pointerdown', onAnyPointer, true);
     document.removeEventListener('keydown', onAnyKey, true);
