@@ -291,7 +291,15 @@
     ghost_scream:        { url: './assets/sfx/ghost_scream.mp3',        label: '귀신 비명 (리얼)',       icon: '👻' },
     creepy_fx:           { url: './assets/sfx/creepy_fx.mp3',           label: '섬뜩한 효과음',          icon: '🤡' },
     girl_singing:        { url: './assets/sfx/girl_singing.mp3',        label: '소녀의 동요',            icon: '👧' },
-    girl_singing_climax: { url: './assets/sfx/girl_singing_climax.mp3', label: '소녀 동요 (클라이맥스)', icon: '🕯️' }
+    girl_singing_climax: { url: './assets/sfx/girl_singing_climax.mp3', label: '소녀 동요 (클라이맥스)', icon: '🕯️' },
+    whisper_scary:       { url: './assets/sfx/whisper_scary.mp3',       label: '귀신 속삭임 (리얼)',      icon: '🗣️' },
+    ecg_monitor:         { url: './assets/sfx/ecg_monitor.mp3',         label: '심전도 삐- 소리',       icon: '📟' },
+    heartbeat_real:      { url: './assets/sfx/heartbeat_real.mp3',      label: '리얼 심장박동',          icon: '💓' },
+    bell_ding:           { url: './assets/sfx/bell_ding.mp3',           label: '종소리 (딩)',            icon: '🔔' },
+    quiz_ding:           { url: './assets/sfx/quiz_ding.mp3',           label: '정답 딩!',               icon: '✨' },
+    door_knock_real:     { url: './assets/sfx/door_knock_real.mp3',     label: '나무문 노크',            icon: '🚪' },
+    iron_gate:           { url: './assets/sfx/iron_gate.mp3',           label: '녹슨 철문 삐걱',         icon: '⛓️' },
+    siren_zombie:        { url: './assets/sfx/siren_zombie.mp3',        label: '사일런트힐 사이렌',      icon: '🚨' }
   };
 
   // './assets/sfx/x.mp3' → 페이지(escape-ops/index.html) 기준 절대 URL
@@ -581,6 +589,8 @@
       this.pool.forEach((a) => { a.volume = this.volume; });
       if (this.loopEl) this.loopEl.volume = this.volume * 0.75;
       if (this.radioEl) this.radioEl.volume = this.volume;
+      if (this.mp3El) { try { this.mp3El.volume = this.volume; } catch (e) { /* 무시 */ } }
+      if (this.loopGain) { try { this.loopGain.gain.value = this.volume; } catch (e) { /* 무시 */ } }
       if (this.heartGain) { try { this.heartGain.gain.value = this.volume; } catch (e) { /* 무시 */ } }
     },
 

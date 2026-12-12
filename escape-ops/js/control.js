@@ -28,11 +28,19 @@
     { key: 'heart', icon: '💓', label: '심장박동 BGM' },
     { key: 'chime', icon: '🔔', label: '힌트 알림음' },
     { key: 'siren', icon: '🚨', label: '긴급 사이렌' },
-    // 🎧 사용자가 직접 녹화한 영상에서 뽑아낸 MP3 4종 (assets/sfx/*.mp3)
+    // 🎧 사용자가 직접 녹화한 영상에서 뽑아낸 MP3 12종 (assets/sfx/*.mp3)
     { key: 'ghost_scream', icon: '👻', label: '귀신 비명 (리얼)', mp3: true },
     { key: 'creepy_fx', icon: '🤡', label: '섬뜩한 효과음', mp3: true },
     { key: 'girl_singing', icon: '👧', label: '소녀의 동요', mp3: true },
-    { key: 'girl_singing_climax', icon: '🕯️', label: '소녀 동요 (클라이맥스)', mp3: true }
+    { key: 'girl_singing_climax', icon: '🕯️', label: '소녀 동요 (클라이맥스)', mp3: true },
+    { key: 'whisper_scary', icon: '🗣️', label: '귀신 속삭임 (리얼)', mp3: true },
+    { key: 'ecg_monitor', icon: '📟', label: '심전도 삐- 소리', mp3: true },
+    { key: 'heartbeat_real', icon: '💓', label: '리얼 심장박동', mp3: true },
+    { key: 'bell_ding', icon: '🔔', label: '종소리 (딩)', mp3: true },
+    { key: 'quiz_ding', icon: '✨', label: '정답 딩!', mp3: true },
+    { key: 'door_knock_real', icon: '🚪', label: '나무문 노크', mp3: true },
+    { key: 'iron_gate', icon: '⛓️', label: '녹슨 철문 삐걱', mp3: true },
+    { key: 'siren_zombie', icon: '🚨', label: '사일런트힐 사이렌', mp3: true }
   ];
 
   const TARGETS = [
