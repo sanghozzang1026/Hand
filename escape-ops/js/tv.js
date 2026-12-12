@@ -175,6 +175,21 @@
     }
   }
 
+  // 👻 소음 초과 — TV 화면 가득 귀신 문 두드림 + (스피커 연결 시) 비명·문 치는 소리
+  let noiseScareAt = 0;
+  function fireNoiseScare(cam, volume) {
+    const now = Date.now();
+    if (now - noiseScareAt < 1200) {   // 폰 3대가 거의 동시에 감지해도 한 번만
+      global.__EO_TV_NOISE_SCARE_SKIP = (global.__EO_TV_NOISE_SCARE_SKIP || 0) + 1;
+      return false;
+    }
+    noiseScareAt = now;
+    EO.Visual.noiseScare(EO.$('#fxLayer'));
+    if (st.armed) EO.Sound.noiseScare();
+    global.__EO_TV_NOISE_SCARE = { cam: cam || 0, volume: volume || 0, at: now, sound: !!st.armed };
+    return true;
+  }
+
   function onState(msg) {
     if (msg.k === 'sync_state') {
       if (msg.target && bus && msg.target !== bus.clientId) return;
@@ -218,6 +233,9 @@
       showGhost(msg.text, msg.showEyes, msg.opacity, msg.durationMs);
     } else if (msg.k === 'tension') {
       EO.Tension.set(msg.level);
+    } else if (msg.k === 'noise_alert') {
+      // 👻 폰이 소음 초과를 알리면 TV 화면에도 즉시 띄운다
+      fireNoiseScare(msg.cam, msg.volume);
     }
   }
 

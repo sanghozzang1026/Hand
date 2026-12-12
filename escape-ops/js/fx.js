@@ -935,6 +935,31 @@
       return true;
     },
 
+    /* ---------- 👻 소음 초과 — 비명 + 문 치는 소리 ---------- */
+
+    // 비명(녹화 MP3 ghost_scream · 없으면 내장 scream)과 묵직한 문 타격(slam)을
+    // 같은 순간에 겹쳐 터뜨린다. 여러 소리가 동시에 나도 서로 끊기지 않는다.
+    noiseScare(opts) {
+      opts = opts || {};
+      const vol = opts.volume === undefined ? 1 : Math.max(0, Math.min(1, Number(opts.volume) || 0));
+      const rec = this.customRec('ghost_scream');
+      const at = Date.now();
+      let scream = '';
+      if (rec && rec.buffer) {
+        if (this.play('ghost_scream', { volume: vol })) scream = 'ghost_scream';
+      }
+      if (!scream) {
+        // 아직 MP3 를 못 받았거나 재생 실패 → 내장 비명으로 즉시 대신 울린다
+        this.play('scream', { volume: vol });
+        scream = 'scream';
+        if (rec && !rec.buffer && !rec.failed) { try { this.fetchCustom('ghost_scream'); } catch (e) { /* 무시 */ } }
+      }
+      this.play('slam', { volume: vol });   // 문을 치는 묵직한 타격
+      const out = { scream: scream, slam: 'slam', at: at, volume: vol };
+      global.__EO_NOISE_SCARE_SOUND = out;
+      return out;
+    },
+
     stop() {
       // Web Audio 로 재생 중인 소리도 모두 정지
       this.srcNodes.forEach((s) => { try { s.stop(); } catch (e) { /* 무시 */ } });
@@ -1276,6 +1301,8 @@
         this.analyser = an;
         this.data = new Uint8Array(an.fftSize);
         this.enabled = true;
+        // 시작 직후 마이크 워밍업 잡음으로 바로 터지지 않게 1.5초 유예
+        this.lastAlert = Date.now() - this.cooldown + 1500;
         global.__EO_NOISE_ON = true;
         this.loop();
         return true;
@@ -1850,6 +1877,73 @@
     isOn() { return !!this.node && this.node.isConnected; }
   };
 
+  /* ================= 👻 소음 초과 — 귀신 문 두드림 =================
+     소음 감지기가 기준을 넘으면 화면 전체를 검은 오버레이로 덮고
+     귀신이 문을 두드리는 GIF 를 꽉 차게(object-fit: cover) 띄운 뒤,
+     문을 치는 타격감에 맞춰 화면을 격렬하게 흔든다.
+     탭하면 즉시 닫히고, 기본 4.5초 뒤 자동 종료, clearAll · 🔇 정지 · PANIC 에서 정리된다. */
+
+  const NOISE_SCARE_MS = 4500;
+
+  function noiseGifUrl() {
+    try {
+      const base = (global.document && global.document.baseURI) || global.location.href;
+      return new URL('./assets/img/noise_ghost.gif', base).href;
+    } catch (e) {
+      return './assets/img/noise_ghost.gif';
+    }
+  }
+
+  const NoiseScare = {
+    node: null,
+    timer: 0,
+
+    on(layer, ms) {
+      const dur = (ms === undefined || ms === null) ? NOISE_SCARE_MS : Number(ms);
+      const hold = dur > 0 ? dur : NOISE_SCARE_MS;
+      this.off();   // 겹쳐 뜨지 않게 이전 연출을 먼저 걷어낸다
+      const n = document.createElement('div');
+      n.className = 'fx fx-noise-scare';
+      n.setAttribute('aria-hidden', 'true');
+      const img = document.createElement('img');
+      img.className = 'fx-noise-gif';
+      img.setAttribute('alt', '');
+      img.setAttribute('draggable', 'false');
+      img.src = noiseGifUrl();
+      n.appendChild(img);
+      // 탭하면 즉시 닫힌다 (문 두드림이 멈추고 화면이 돌아온다)
+      n.addEventListener('click', (e) => { e.stopPropagation(); this.off(); });
+      document.body.appendChild(n);
+      this.node = n;
+      global.__EO_LAST_FX = 'noise_scare';
+      global.__EO_NOISE_SCARE = {
+        active: true, at: Date.now(), ms: hold, gif: img.src,
+        z: 2147483000, cover: true
+      };
+      this.timer = setTimeout(() => this.off(), hold);
+      return true;
+    },
+
+    off() {
+      if (this.timer) { clearTimeout(this.timer); this.timer = 0; }
+      const n = this.node;
+      this.node = null;
+      // 탭 · 자동 종료 · 정지 · PANIC 모두 즉시 걷어낸다
+      if (n) { try { n.remove(); } catch (e) { if (n.parentNode) n.parentNode.removeChild(n); } }
+      // 다른 경로로 붙어 남은 오버레이도 함께 정리
+      document.querySelectorAll('.fx-noise-scare').forEach((x) => {
+        try { x.remove(); } catch (e) { /* 무시 */ }
+      });
+      if (global.__EO_NOISE_SCARE) {
+        global.__EO_NOISE_SCARE.active = false;
+        global.__EO_NOISE_SCARE.endedAt = Date.now();
+      }
+      return !!n;
+    },
+
+    isOn() { return !!this.node && this.node.isConnected; }
+  };
+
   const Visual = {
     flash(layer) {
       if (!layer) return;
@@ -1903,10 +1997,16 @@
       global.__EO_LAST_HINT = text;
     },
 
-    // 🔇 정지 · clearAll — 글리치·암전을 포함한 모든 연출을 즉시 걷어낸다
+    // 👻 소음 초과 — 귀신 문 두드림 GIF 풀스크린 (탭하면 닫힘 · 기본 4.5초)
+    noiseScare(layer, ms) { return NoiseScare.on(layer, ms); },
+    noiseScareOff() { return NoiseScare.off(); },
+    noiseScareOn() { return NoiseScare.isOn(); },
+
+    // 🔇 정지 · clearAll — 글리치·암전·소음 연출을 포함한 모든 연출을 즉시 걷어낸다
     clearAll(layer) {
       Glitch.stop();
       Blackout.off();
+      NoiseScare.off();
       clearFx(layer);
     },
 
@@ -2004,7 +2104,8 @@
       try { Sound.stop(); } catch (e) { /* 무시 */ }
       try { if (global.EO && global.EO.Yt && global.EO.Yt.stop) global.EO.Yt.stop(); } catch (e) { /* 무시 */ }
       try { if ('speechSynthesis' in window) speechSynthesis.cancel(); } catch (e) { /* 무시 */ }
-      // 플래시·암전·힌트·단체 호출 배너까지 전부 지운다
+      // 플래시·암전·힌트·단체 호출 배너·소음 연출까지 전부 지운다
+      try { NoiseScare.off(); } catch (e) { /* 무시 */ }
       try { document.querySelectorAll('.fx, .page-all, .panic-banner').forEach((n) => n.remove()); } catch (e) { /* 무시 */ }
       try { Tension.set(0); } catch (e) { /* 무시 */ }
       try { Noise.stop(); } catch (e) { /* 무시 */ }

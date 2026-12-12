@@ -967,6 +967,59 @@ body.cam-stealth .eo-toast { display: none !important; }
 }
 .fx-blackout.out { animation: fadeOut .6s ease forwards; }
 
+/* 👻 소음 초과 — 귀신이 문을 두드리는 GIF 를 화면 가득 + 문 치는 타격 흔들림 */
+.fx-noise-scare {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  background: #000;
+  pointer-events: auto;
+  overflow: hidden;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.fx-noise-scare img,
+.fx-noise-gif {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-user-drag: none;
+  animation: noiseSlam .62s linear infinite;
+  transform-origin: 50% 50%;
+  will-change: transform;
+}
+.fx-noise-scare::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(circle at 50% 46%, rgba(0, 0, 0, 0) 38%, rgba(120, 0, 10, .6) 100%);
+  animation: noiseGlow .5s ease-in-out infinite alternate;
+}
+@keyframes noiseSlam {
+  0% { transform: scale(1.1) translate3d(0, 0, 0) rotate(0deg); }
+  4% { transform: scale(1.22) translate3d(-16px, 10px, 0) rotate(-1.4deg); }
+  8% { transform: scale(1.14) translate3d(14px, -12px, 0) rotate(1.2deg); }
+  13% { transform: scale(1.24) translate3d(-10px, -8px, 0) rotate(-.8deg); }
+  18% { transform: scale(1.12) translate3d(9px, 9px, 0) rotate(.5deg); }
+  26% { transform: scale(1.08) translate3d(0, 0, 0) rotate(0deg); }
+  44% { transform: scale(1.14) translate3d(-12px, 6px, 0) rotate(-1deg); }
+  52% { transform: scale(1.1) translate3d(11px, -6px, 0) rotate(.7deg); }
+  60% { transform: scale(1.18) translate3d(-6px, -6px, 0) rotate(-.4deg); }
+  72% { transform: scale(1.08) translate3d(0, 0, 0) rotate(0deg); }
+  86% { transform: scale(1.16) translate3d(-9px, 7px, 0) rotate(-.9deg); }
+  100% { transform: scale(1.1) translate3d(0, 0, 0) rotate(0deg); }
+}
+@keyframes noiseGlow {
+  from { opacity: .3; }
+  to { opacity: .95; }
+}
+
 .fx-alert {
   position: absolute;
   inset: 0;

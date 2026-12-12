@@ -277,7 +277,8 @@
       $('#noiseThrVal').textContent = nth.value;
     });
     const nStart = $('#btnNoiseStart');
-    if (nStart) nStart.addEventListener('click', startNoise);
+    // 클릭 이벤트 객체가 임계값으로 들어가지 않도록 감싼다 (슬라이더 기준값이 그대로 쓰이게)
+    if (nStart) nStart.addEventListener('click', () => startNoise());
     const nStop = $('#btnNoiseStop');
     if (nStop) nStop.addEventListener('click', stopNoise);
 
@@ -453,6 +454,11 @@
     } else if (msg.k === 'tension') {
       if (!targeted(msg.target)) return;
       EO.Tension.set(msg.level);
+    } else if (msg.k === 'noise_alert') {
+      // 👻 다른 폰이 감지한 소음 초과 — 이 폰 화면에도 귀신 문 두드림이 같이 터진다
+      if (st.role === 'drawer') return;                       // 서랍 폰은 암전 유지
+      if (msg.cam && msg.cam === st.cam) return;             // 내가 보낸 경보는 이미 내 화면에서 터졌다
+      fireNoiseScare(msg.volume, 'peer' + (msg.cam || ''));
     } else if (msg.k === 'noise_cfg') {
       if (!targeted(msg.target)) return;
       if (msg.threshold) EO.Noise.threshold = msg.threshold;
@@ -510,6 +516,23 @@
 
   /* ---------------- 🤫 소음 감지기 ---------------- */
 
+  // 👻 소음 초과 연출 — 이 폰 화면 가득 귀신 문 두드림 + 비명·문 치는 소리
+  //   내 마이크가 감지했든, 같은 룸의 다른 폰이 감지했든 똑같이 한 번만 터뜨린다.
+  let noiseScareAt = 0;
+  function fireNoiseScare(volume, from) {
+    const now = Date.now();
+    if (now - noiseScareAt < 1200) {   // 내 감지 + 같은 순간의 경보가 겹치지 않게
+      global.__EO_NOISE_SCARE_SKIP = (global.__EO_NOISE_SCARE_SKIP || 0) + 1;
+      return false;
+    }
+    noiseScareAt = now;
+    EO.Visual.noiseScare(EO.$('#fxLayer'));
+    EO.Sound.noiseScare();
+    EO.haptic([70, 40, 70, 40, 140]);
+    global.__EO_CAM_NOISE_SCARE = { cam: st.cam, volume: volume || 0, from: from || '', at: now };
+    return true;
+  }
+
   async function startNoise(threshold) {
     const thr = threshold !== undefined ? threshold : (parseInt((EO.$('#noiseThr') || {}).value, 10) || 40);
     EO.Noise.onLevel = (lv) => {
@@ -522,6 +545,7 @@
       if (bus) bus.pub('s', { k: 'noise_alert', cam: st.cam, volume: v, time: Date.now() });
       const s = EO.$('#noiseState');
       if (s) s.textContent = '⚠ 소음 초과 ' + v;
+      fireNoiseScare(v, 'self');   // 👻 감지한 이 폰 화면에서도 즉시 터뜨린다
     };
     const ok = await EO.Noise.start(thr);
     if (!ok) { EO.toast(micFailText('noise'), { tone: 'warn', ms: 5600 }); return false; }
