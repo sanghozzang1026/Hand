@@ -264,7 +264,7 @@
 
   function applyFx(msg) {
     const layer = EO.$('#fxLayer');
-    if (msg.kind === 'sound') { if (st.armed) EO.Sound.play(msg.sound); }
+    if (msg.kind === 'sound') { if (st.armed) EO.Sound.play(msg.sound, { loop: !!msg.loop }); }
     else if (msg.kind === 'flash') EO.Visual.flash(layer);
     else if (msg.kind === 'strobe') EO.Visual.strobe(layer, msg.pattern, null);
     else if (msg.kind === 'glitch') EO.Visual.glitch(layer);

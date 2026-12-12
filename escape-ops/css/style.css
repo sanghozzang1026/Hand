@@ -565,6 +565,28 @@ small { font-size: 11px; }
 .pv-row.off .switch { color: var(--faint); }
 .pv-row.off .pv-hint { color: #8a93a8; }
 
+/* 🔁 연속 재생 토글 (미리듣기 바로 아래) */
+.loop-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 22px;
+  margin: -5px 0 10px;
+  padding: 2px 2px;
+  border-radius: 8px;
+}
+.loop-row .switch { color: var(--dim); }
+.loop-row .switch i { width: 30px; height: 17px; }
+.loop-row .switch i::after { width: 13px; height: 13px; }
+.loop-row .switch input:checked + i::after { transform: translateX(13px); }
+.loop-row .switch input:checked + i { background: #6b1322; }
+.loop-row .pv-hint { color: var(--faint); font-size: 10px; font-weight: 600; letter-spacing: 0; text-transform: none; }
+.loop-row.on .switch { color: var(--blood2); }
+.loop-row.on .switch i { background: linear-gradient(180deg, #ff3d55, #b3122a); box-shadow: 0 0 10px rgba(255, 45, 70, .45); }
+.loop-row.on .switch i::after { background: #fff; }
+.loop-row.on .pv-hint { color: #ff8b9a; }
+
 .sound-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 .sound-btn {
   display: flex;

@@ -282,6 +282,30 @@
     siren: '긴급 사이렌'
   };
 
+  /* ================= 사용자 녹화 MP3 효과음 =================
+     사용자가 직접 화면 녹화한 영상에서 뽑아낸 MP3 4종.
+     WAV 합성(builders) 대신 원본 파일을 fetch → decodeAudioData 로 디코딩해
+     내장 효과음과 똑같이 AudioBufferSourceNode 로 즉시 재생한다. */
+
+  const CUSTOM_SFX = {
+    ghost_scream:        { url: './assets/sfx/ghost_scream.mp3',        label: '귀신 비명 (리얼)',       icon: '👻' },
+    creepy_fx:           { url: './assets/sfx/creepy_fx.mp3',           label: '섬뜩한 효과음',          icon: '🤡' },
+    girl_singing:        { url: './assets/sfx/girl_singing.mp3',        label: '소녀의 동요',            icon: '👧' },
+    girl_singing_climax: { url: './assets/sfx/girl_singing_climax.mp3', label: '소녀 동요 (클라이맥스)', icon: '🕯️' }
+  };
+
+  // './assets/sfx/x.mp3' → 페이지(escape-ops/index.html) 기준 절대 URL
+  function customUrl(name) {
+    const rec = CUSTOM_SFX[name];
+    if (!rec) return '';
+    try {
+      const base = (global.document && global.document.baseURI) || global.location.href;
+      return new URL(rec.url, base).href;
+    } catch (e) {
+      return rec.url;
+    }
+  }
+
   /* ================= 재생 엔진 ================= */
 
   /* ================= Web Audio 공용 컨텍스트 ================= */
@@ -380,6 +404,13 @@
     loopEl: null,
     plays: [],       // 디버그/검증용 재생 기록
     built: false,
+    // 🎧 커스텀 MP3 — key → { buffer, pending, url, failed }
+    custom: {},
+    loopNode: null,  // 🔁 연속 재생 중인 AudioBufferSourceNode
+    loopGain: null,
+    loopName: '',
+    mp3El: null,     // 커스텀 MP3 <audio> 폴백 (setSinkId 출력·디코딩 실패 시)
+    mp3Name: '',
     // 🔊 Web Audio 직결 재생 (iOS 자동재생 차단 없음 · 다중 동시 재생)
     buffers: {},     // name@sampleRate → AudioBuffer
     srcNodes: [],    // 살아있는 일회성 BufferSource
@@ -395,6 +426,78 @@
       });
       this.silent = URL.createObjectURL(encodeWav(new Float32Array(Math.floor(SR * 0.05)), SR));
       this.built = true;
+      this.preloadCustom();   // 🎧 녹화 MP3 4종을 미리 fetch+decode 해 둔다
+    },
+
+    /* ---------- 🎧 커스텀 MP3 (녹화 효과음) ---------- */
+
+    customRec(name) {
+      if (!CUSTOM_SFX[name]) return null;
+      if (!this.custom[name]) {
+        this.custom[name] = { buffer: null, pending: null, url: customUrl(name), failed: false };
+      }
+      return this.custom[name];
+    },
+
+    // 4개 MP3 를 미리 받아 디코딩한다 (페이지 로드·arm 시). 실패해도 조용히 넘어가고
+    // 실제 재생 순간에 다시 시도한다.
+    preloadCustom() {
+      Object.keys(CUSTOM_SFX).forEach((n) => {
+        try { this.fetchCustom(n); } catch (e) { /* 무시 */ }
+      });
+    },
+
+    // fetch → arrayBuffer → decodeAudioData → Sound.buffers 캐시
+    fetchCustom(name) {
+      const rec = this.customRec(name);
+      if (!rec) return Promise.resolve(null);
+      if (rec.buffer) return Promise.resolve(rec.buffer);
+      if (rec.pending) return rec.pending;
+      const ctx = audioCtx();
+      if (!ctx || typeof global.fetch !== 'function') { rec.failed = true; return Promise.resolve(null); }
+      rec.pending = global.fetch(rec.url)
+        .then((r) => {
+          if (!r || !r.ok) throw new Error('HTTP ' + (r && r.status));
+          return r.arrayBuffer();
+        })
+        .then((ab) => new Promise((res, rej) => {
+          // 구형 Safari 는 콜백형만 지원하므로 두 방식 모두 받아 둔다
+          try {
+            const p = ctx.decodeAudioData(ab, res, rej);
+            if (p && typeof p.then === 'function') p.then(res, rej);
+          } catch (e) { rej(e); }
+        }))
+        .then((buf) => {
+          rec.buffer = buf;
+          rec.pending = null;
+          this.buffers[name + '@' + buf.sampleRate] = buf;
+          global.__EO_CUSTOM_SFX = Object.assign(global.__EO_CUSTOM_SFX || {}, {
+            [name]: {
+              loaded: true, duration: Math.round(buf.duration * 1000),
+              sampleRate: buf.sampleRate, frames: buf.length, url: rec.url
+            }
+          });
+          return buf;
+        })
+        .catch(() => {
+          rec.pending = null;
+          rec.failed = true;
+          return null;
+        });
+      return rec.pending;
+    },
+
+    // 🎧 JS 객체 형태의 커스텀 MP3 상태 (검증용)
+    customState(name) {
+      const rec = this.customRec(name);
+      if (!rec) return null;
+      return {
+        name: name, url: rec.url, loaded: !!rec.buffer, pending: !!rec.pending, failed: !!rec.failed,
+        duration: rec.buffer ? Math.round(rec.buffer.duration * 1000) : 0,
+        sampleRate: rec.buffer ? rec.buffer.sampleRate : 0,
+        looping: this.loopName === name && !!this.loopNode,
+        playingEl: this.mp3Name === name && !!this.mp3El && !this.mp3El.paused
+      };
     },
 
     // 반드시 사용자 제스처(탭) 안에서 호출
@@ -484,12 +587,15 @@
     /* ---------- 🔊 Web Audio 직결 재생 ---------- */
 
     // builders[name]() 의 Float32Array 를 AudioBuffer 로 복사·캐시 (디코딩 없이 즉시)
+    // 커스텀 MP3 는 디코딩된 AudioBuffer 를 그대로 돌려준다 (아직이면 null)
     bufferFor(name) {
       const ctx = audioCtx();
-      if (!ctx || !builders[name]) return null;
+      if (!ctx) return null;
       if (!this.built) this.build();
       const key = name + '@' + ctx.sampleRate;
       if (this.buffers[key]) return this.buffers[key];
+      if (CUSTOM_SFX[name]) { const rec = this.customRec(name); return (rec && rec.buffer) || null; }
+      if (!builders[name]) return null;
       let data = builders[name]();
       if (ctx.sampleRate !== SR) data = resample(data, SR, ctx.sampleRate);
       let buf = null;
@@ -518,13 +624,20 @@
       } catch (e) {
         return false;
       }
-      const loop = name === 'heart';
+      const loop = opts.loop === true || name === 'heart';
       try {
         if (loop) {
           src.loop = true;
-          if (this.heartNode) { try { this.heartNode.stop(); } catch (e) { /* 무시 */ } }
-          this.heartNode = src;
-          this.heartGain = gain;
+          // 기존에 돌고 있던 루프(하트 BGM · 커스텀 연속 재생)를 먼저 정지한다
+          this.stopLoops();
+          if (name === 'heart') {
+            this.heartNode = src;
+            this.heartGain = gain;
+          } else {
+            this.loopNode = src;
+            this.loopGain = gain;
+            this.loopName = name;
+          }
         } else {
           this.srcNodes.push(src);
           if (this.srcNodes.length > 24) { const old = this.srcNodes.shift(); try { old.stop(); } catch (e) { /* 무시 */ } }
@@ -547,9 +660,82 @@
         frames: buf.length,
         state: ctx.state,
         loop: loop,
-        playing: this.srcNodes.length + (this.heartNode ? 1 : 0),
+        loopName: loop ? name : '',
+        playing: this.srcNodes.length + (this.heartNode ? 1 : 0) + (this.loopNode ? 1 : 0),
         total: this.ctxPlays
       };
+      return true;
+    },
+
+    // 🔁 돌고 있는 루프(Web Audio 루프 노드 · 하트 BGM · <audio> 루프)를 모두 멈춘다
+    stopLoops() {
+      ['loopNode', 'heartNode'].forEach((k) => {
+        const n = this[k];
+        if (!n) return;
+        try { n.stop(); } catch (e) { /* 무시 */ }
+        this[k] = null;
+      });
+      this.loopGain = null;
+      this.heartGain = null;
+      this.loopName = '';
+      if (this.loopEl) { try { this.loopEl.pause(); this.loopEl.currentTime = 0; } catch (e) { /* 무시 */ } }
+      if (this.mp3El && this.mp3El.loop) { try { this.mp3El.pause(); this.mp3El.currentTime = 0; } catch (e) { /* 무시 */ } }
+    },
+
+    // 커스텀 MP3 를 <audio> 로 재생 (외부 스피커 setSinkId · 디코딩 실패 폴백)
+    playCustomEl(name, opts) {
+      opts = opts || {};
+      const rec = this.customRec(name);
+      if (!rec) return false;
+      try {
+        if (!this.mp3El) {
+          const a = new Audio();
+          a.preload = 'auto';
+          a.setAttribute('playsinline', '');
+          this.mp3El = a;
+        }
+        const a = this.mp3El;
+        try { a.pause(); } catch (e) { /* 무시 */ }
+        if (opts.loop) this.stopLoops();
+        a.loop = !!opts.loop;
+        a.src = rec.url;
+        a.currentTime = 0;
+        a.volume = opts.volume === undefined ? this.volume : opts.volume;
+        a.__eoPlayAt = Date.now();
+        if (this.outputId && typeof a.setSinkId === 'function') {
+          try { a.setSinkId(this.outputId); } catch (e) { /* 무시 */ }
+        }
+        this.mp3Name = name;
+        const p = a.play();
+        if (p && p.catch) p.catch(() => { this.blocked = true; });
+        global.__EO_MP3_FALLBACK = { name: name, at: Date.now(), loop: !!opts.loop };
+      } catch (e) {
+        this.blocked = true;
+        return false;
+      }
+      return true;
+    },
+
+    // 🎧 커스텀 MP3 재생 — 미리 디코딩된 버퍼가 있으면 즉시,
+    // 없으면 지금 fetch+decode 해서 재생한다. 실패하면 <audio> 폴백.
+    playCustom(name, opts) {
+      opts = opts || {};
+      const rec = this.customRec(name);
+      if (!rec) return false;
+      const ctx = audioCtx();
+      if (this.outputId || !ctx) return this.playCustomEl(name, opts);
+      if (rec.buffer) {
+        return this.startBuffer(ctx, name, rec.buffer, opts) ? true : this.playCustomEl(name, opts);
+      }
+      // 디코딩 전 → 즉시 받아서 재생 (수십~수백 ms 지연)
+      this.fetchCustom(name).then((buf) => {
+        const c = audioCtx();
+        if (buf && c) {
+          if (!this.startBuffer(c, name, buf, opts)) this.playCustomEl(name, opts);
+        } else {
+          this.playCustomEl(name, opts);
+        }
+      });
       return true;
     },
 
@@ -581,8 +767,14 @@
         state: ctx ? ctx.state : 'none',
         sampleRate: ctx ? ctx.sampleRate : 0,
         buffers: Object.keys(this.buffers).length,
-        playing: this.srcNodes.length + (this.heartNode ? 1 : 0),
+        playing: this.srcNodes.length + (this.heartNode ? 1 : 0) + (this.loopNode ? 1 : 0),
         heart: !!this.heartNode,
+        loop: !!this.loopNode,
+        loopName: this.loopNode ? this.loopName : '',
+        custom: Object.keys(CUSTOM_SFX).filter((n) => {
+          const r = this.custom[n];
+          return !!(r && r.buffer);
+        }),
         total: this.ctxPlays
       };
     },
@@ -648,11 +840,16 @@
     play(name, opts) {
       opts = opts || {};
       if (name === 'stop') { this.stop(); return false; }
-      if (!builders[name]) return false;
+      const isMp3 = !!CUSTOM_SFX[name];
+      if (!builders[name] && !isMp3) return false;
       this.build();
-      this.plays.push({ name, at: Date.now() });
+      this.plays.push({ name, at: Date.now(), loop: !!opts.loop });
       if (this.plays.length > 60) this.plays.shift();
       global.__EO_LAST_SOUND = name;
+      global.__EO_LAST_SOUND_LOOP = !!opts.loop;
+
+      // 🎧 사용자 녹화 MP3 — 디코딩된 버퍼로 재생 (없으면 지금 디코딩)
+      if (isMp3) return this.playCustom(name, opts);
 
       // 1순위: Web Audio 직결 — MQTT 비동기 수신에도 iOS 자동재생 차단이 없다.
       // (외부 스피커 setSinkId 를 지정한 기기만 <audio> 풀을 쓴다)
@@ -697,11 +894,11 @@
       // Web Audio 로 재생 중인 소리도 모두 정지
       this.srcNodes.forEach((s) => { try { s.stop(); } catch (e) { /* 무시 */ } });
       this.srcNodes = [];
-      if (this.heartNode) { try { this.heartNode.stop(); } catch (e) { /* 무시 */ } }
-      this.heartNode = null;
-      this.heartGain = null;
+      // 🔁 연속 재생 루프 · 하트 BGM · MP3 폴백까지 함께 멈춘다
+      this.stopLoops();
       this.pool.forEach((a) => { try { a.pause(); a.currentTime = 0; } catch (e) { /* 무시 */ } });
       if (this.loopEl) { try { this.loopEl.pause(); this.loopEl.currentTime = 0; } catch (e) { /* 무시 */ } }
+      if (this.mp3El) { try { this.mp3El.pause(); this.mp3El.currentTime = 0; } catch (e) { /* 무시 */ } }
       if (this.radioEl) { try { this.radioEl.pause(); } catch (e) { /* 무시 */ } }
       try { Tension.set(0); } catch (e) { /* 무시 */ }
       if ('speechSynthesis' in window) { try { speechSynthesis.cancel(); } catch (e) { /* 무시 */ } }
@@ -763,7 +960,10 @@
       }
     },
 
-    label(name) { return LABELS[name] || name; },
+    label(name) { return (CUSTOM_SFX[name] && CUSTOM_SFX[name].label) || LABELS[name] || name; },
+
+    // 🎧 커스텀 MP3 목록 (관제실 버튼 · 검증용)
+    customSfx: CUSTOM_SFX,
 
     // 👣 묵직한 발소리 3걸음 (Web Audio)
     footstep(volume) {

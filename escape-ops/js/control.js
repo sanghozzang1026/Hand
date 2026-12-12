@@ -27,7 +27,12 @@
     { key: 'slam', icon: '🚪', label: '철문 쿵' },
     { key: 'heart', icon: '💓', label: '심장박동 BGM' },
     { key: 'chime', icon: '🔔', label: '힌트 알림음' },
-    { key: 'siren', icon: '🚨', label: '긴급 사이렌' }
+    { key: 'siren', icon: '🚨', label: '긴급 사이렌' },
+    // 🎧 사용자가 직접 녹화한 영상에서 뽑아낸 MP3 4종 (assets/sfx/*.mp3)
+    { key: 'ghost_scream', icon: '👻', label: '귀신 비명 (리얼)', mp3: true },
+    { key: 'creepy_fx', icon: '🤡', label: '섬뜩한 효과음', mp3: true },
+    { key: 'girl_singing', icon: '👧', label: '소녀의 동요', mp3: true },
+    { key: 'girl_singing_climax', icon: '🕯️', label: '소녀 동요 (클라이맥스)', mp3: true }
   ];
 
   const TARGETS = [
@@ -78,6 +83,7 @@
     target: 'all',
     tts: true,
     preview: true,        // 🔊 내 기기 미리듣기 — 관제실에서도 같은 소리를 함께 재생
+    loop: false,          // 🔁 연속 재생 — 사운드 버튼을 누르면 멈출 때까지 반복
     devices: {},
     cams: {},
     ytStates: {},
@@ -124,6 +130,7 @@
     st.ytNone = null;
     st.clues = loadClues();
     st.preview = EO.store.get('soundPreview', true) !== false;   // 기본값 ON
+    st.loop = EO.store.get('soundLoop', false) === true;        // 기본값 OFF
     st.waitCount = 0;
     st.waitTeams = 0;
     st.radioLog = [];
@@ -247,6 +254,14 @@
                 '<span id="previewLbl">🔊 내 기기 미리듣기</span>' +
               '</label>' +
               '<small class="pv-hint">끄면 원격 기기로만</small>' +
+            '</div>' +
+            '<div class="loop-row" id="loopRow" data-on="0">' +
+              '<label class="switch pv-sw" title="누른 사운드를 멈출 때까지 반복 재생해요">' +
+                '<input type="checkbox" id="loopOn">' +
+                '<i aria-hidden="true"></i>' +
+                '<span id="loopLbl">🔁 연속 재생</span>' +
+              '</label>' +
+              '<small class="pv-hint">🔇 정지로 멈춤</small>' +
             '</div>' +
             '<div class="sound-grid" id="soundGrid">' +
               SOUNDS.map((s) =>
@@ -504,6 +519,21 @@
       });
     }
     renderPreview();
+
+    // 🔁 연속 재생 토글 (기본 OFF · 누른 사운드를 멈출 때까지 반복)
+    const lp = EO.$('#loopOn');
+    if (lp) {
+      lp.addEventListener('change', () => {
+        st.loop = !!lp.checked;
+        EO.store.set('soundLoop', st.loop);
+        renderLoop();
+        global.__EO_LOOP_CHANGED = { on: st.loop, at: Date.now() };
+        EO.toast(st.loop
+          ? '🔁 연속 재생 ON · 사운드가 멈출 때까지 반복돼요'
+          : '▶ 연속 재생 OFF · 한 번만 재생해요', { ms: 2400 });
+      });
+    }
+    renderLoop();
 
     EO.$$('#soundGrid .sound-btn').forEach((b) => {
       b.addEventListener('click', () => sendSound(b.dataset.sound, b));
@@ -1765,9 +1795,23 @@
     return on;
   }
 
+  // 🔁 연속 재생 토글 UI(체크박스·라벨·행 상태)를 st.loop 에 맞춘다
+  function renderLoop() {
+    const on = st.loop === true;
+    const cb = EO.$('#loopOn');
+    const lbl = EO.$('#loopLbl');
+    const row = EO.$('#loopRow');
+    if (cb) cb.checked = on;
+    if (lbl) lbl.textContent = on ? '🔁 연속 재생 켜짐' : '🔁 연속 재생';
+    if (row) { row.classList.toggle('on', on); row.dataset.on = on ? '1' : '0'; }
+    global.__EO_LOOP = on;
+    return on;
+  }
+
   // 미리듣기 ON일 때 관제실(아이패드)에서도 같은 효과음을 재생한다.
   // 첫 탭 전(iOS 자동재생 잠금)에는 arm() 을 마친 뒤 재생한다.
-  function previewSound(name) {
+  function previewSound(name, opts) {
+    opts = opts || {};
     if (st.preview === false) return false;
     if (!global.EO || !EO.Sound) return false;
     try {
@@ -1775,18 +1819,19 @@
       if (!EO.Sound.armed) {
         const p = EO.Sound.arm();
         if (p && typeof p.then === 'function') {
-          p.then(() => { try { EO.Sound.play(name); } catch (e) { /* 무시 */ } })
+          p.then(() => { try { EO.Sound.play(name, opts); } catch (e) { /* 무시 */ } })
             .catch(() => { /* 무시 */ });
           return true;
         }
       }
-      return EO.Sound.play(name);
+      return EO.Sound.play(name, opts);
     } catch (e) {
       return false;
     }
   }
 
   // 원격 사운드 1발 — 전송 + (미리듣기 ON이면) 관제실에서도 재생
+  // (매크로·연출용 — 🔁 연속 재생은 사운드 버튼에서만 적용한다)
   function pubSound(name, target) {
     bus.pub('s', { k: 'fx', kind: 'sound', sound: name, target: target || st.target });
     previewSound(name);
@@ -1796,13 +1841,16 @@
   /* ---------------- 명령 전송 ---------------- */
 
   function sendSound(name, btn) {
-    bus.pub('s', { k: 'fx', kind: 'sound', sound: name, target: st.target });
-    previewSound(name);            // 🔊 미리듣기 ON이면 관제실에서도 같이 재생
+    const loop = st.loop === true;
+    const msg = { k: 'fx', kind: 'sound', sound: name, target: st.target };
+    if (loop) msg.loop = true;
+    bus.pub('s', msg);
+    previewSound(name, loop ? { loop: true } : undefined);   // 🔊 미리듣기 ON이면 관제실에서도 같이 재생
     if (btn) {
       btn.classList.add('hit');
       setTimeout(() => btn.classList.remove('hit'), 420);
     }
-    addLog('사운드 ' + EO.Sound.label(name) + ' → ' + targetLabel());
+    addLog('사운드 ' + EO.Sound.label(name) + (loop ? ' 🔁' : '') + ' → ' + targetLabel());
     EO.haptic(10);
   }
 

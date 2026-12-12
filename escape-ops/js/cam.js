@@ -489,7 +489,7 @@
 
   function applyFx(msg) {
     const layer = EO.$('#fxLayer');
-    if (msg.kind === 'sound') EO.Sound.play(msg.sound);
+    if (msg.kind === 'sound') EO.Sound.play(msg.sound, { loop: !!msg.loop });
     else if (msg.kind === 'flash') EO.Visual.flash(layer);
     else if (msg.kind === 'footstep') EO.Sound.footstep(msg.volume);
     else if (msg.kind === 'strobe') EO.Visual.strobe(layer, msg.pattern, st.stream);
