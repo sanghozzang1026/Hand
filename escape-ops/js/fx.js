@@ -463,7 +463,7 @@
       if (rec.pending) return rec.pending;
       const ctx = audioCtx();
       if (!ctx || typeof global.fetch !== 'function') { rec.failed = true; return Promise.resolve(null); }
-      rec.pending = global.fetch(rec.url)
+      rec.pending = global.fetch(rec.url, { cache: 'no-store' })
         .then((r) => {
           if (!r || !r.ok) throw new Error('HTTP ' + (r && r.status));
           return r.arrayBuffer();
