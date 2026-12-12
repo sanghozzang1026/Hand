@@ -189,6 +189,23 @@
     if (ctx.state === 'suspended') { try { ctx.resume(); } catch (e) { /* 무시 */ } }
   }
 
+  // 샘플레이트가 다르면 선형 보간으로 맞춘다 (22050 → 44100/48000)
+  function resample(data, from, to) {
+    if (!data || !data.length) return data;
+    if (!from || from === to) return data;
+    const ratio = to / from;
+    const n = Math.max(1, Math.round(data.length * ratio));
+    const out = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const pos = i / ratio;
+      const i0 = Math.floor(pos);
+      const i1 = Math.min(data.length - 1, i0 + 1);
+      const f = pos - i0;
+      out[i] = data[i0] * (1 - f) + data[i1] * f;
+    }
+    return out;
+  }
+
   // "audio/mp4;codecs=opus" → "audio/mp4"
   // iOS Safari는 codecs 파라미터가 붙은 data: URL / src를 재생하지 못하는 경우가 있다
   function pureMime(mime) {
@@ -232,6 +249,13 @@
     loopEl: null,
     plays: [],       // 디버그/검증용 재생 기록
     built: false,
+    // 🔊 Web Audio 직결 재생 (iOS 자동재생 차단 없음 · 다중 동시 재생)
+    buffers: {},     // name@sampleRate → AudioBuffer
+    srcNodes: [],    // 살아있는 일회성 BufferSource
+    heartNode: null,
+    heartGain: null,
+    ctxPlays: 0,
+    webAudio: true,  // setSinkId 외부 출력을 쓰는 기기에서는 <audio> 경로를 우선
 
     build() {
       if (this.built) return;
@@ -312,6 +336,97 @@
       this.pool.forEach((a) => { a.volume = this.volume; });
       if (this.loopEl) this.loopEl.volume = this.volume * 0.75;
       if (this.radioEl) this.radioEl.volume = this.volume;
+      if (this.heartGain) { try { this.heartGain.gain.value = this.volume; } catch (e) { /* 무시 */ } }
+    },
+
+    /* ---------- 🔊 Web Audio 직결 재생 ---------- */
+
+    // builders[name]() 의 Float32Array 를 AudioBuffer 로 복사·캐시 (디코딩 없이 즉시)
+    bufferFor(name) {
+      const ctx = audioCtx();
+      if (!ctx || !builders[name]) return null;
+      if (!this.built) this.build();
+      const key = name + '@' + ctx.sampleRate;
+      if (this.buffers[key]) return this.buffers[key];
+      let data = builders[name]();
+      if (ctx.sampleRate !== SR) data = resample(data, SR, ctx.sampleRate);
+      let buf = null;
+      try {
+        buf = ctx.createBuffer(1, data.length, ctx.sampleRate);
+        buf.getChannelData(0).set(data);
+      } catch (e) {
+        return null;
+      }
+      this.buffers[key] = buf;
+      return buf;
+    },
+
+    // Web Audio 로 즉시 재생. 실패하면 false 를 돌려 <audio> 풀 폴백을 쓰게 한다.
+    playBuffer(name, opts) {
+      opts = opts || {};
+      const ctx = audioCtx();
+      if (!ctx) return false;
+      if (ctx.state === 'suspended') { resumeCtx(ctx); }
+      const buf = this.bufferFor(name);
+      if (!buf) return false;
+      let src = null;
+      let gain = null;
+      try {
+        src = ctx.createBufferSource();
+        gain = ctx.createGain();
+        src.buffer = buf;
+        gain.gain.value = opts.volume === undefined ? this.volume : opts.volume;
+        src.connect(gain);
+        gain.connect(ctx.destination);
+      } catch (e) {
+        return false;
+      }
+      const loop = name === 'heart';
+      try {
+        if (loop) {
+          src.loop = true;
+          if (this.heartNode) { try { this.heartNode.stop(); } catch (e) { /* 무시 */ } }
+          this.heartNode = src;
+          this.heartGain = gain;
+        } else {
+          this.srcNodes.push(src);
+          if (this.srcNodes.length > 24) { const old = this.srcNodes.shift(); try { old.stop(); } catch (e) { /* 무시 */ } }
+          src.onended = () => {
+            const i = this.srcNodes.indexOf(src);
+            if (i >= 0) this.srcNodes.splice(i, 1);
+          };
+        }
+        src.start(0);
+      } catch (e) {
+        return false;
+      }
+      this.ctxPlays++;
+      global.__EO_WEB_AUDIO = {
+        name: name,
+        at: Date.now(),
+        sampleRate: ctx.sampleRate,
+        bufferRate: buf.sampleRate,
+        duration: Math.round(buf.duration * 1000),
+        frames: buf.length,
+        state: ctx.state,
+        loop: loop,
+        playing: this.srcNodes.length + (this.heartNode ? 1 : 0),
+        total: this.ctxPlays
+      };
+      return true;
+    },
+
+    webAudioState() {
+      const ctx = audioCtx();
+      return {
+        available: !!ctx,
+        state: ctx ? ctx.state : 'none',
+        sampleRate: ctx ? ctx.sampleRate : 0,
+        buffers: Object.keys(this.buffers).length,
+        playing: this.srcNodes.length + (this.heartNode ? 1 : 0),
+        heart: !!this.heartNode,
+        total: this.ctxPlays
+      };
     },
 
     /* ---------- 출력 스피커 선택 (setSinkId · 안드로이드 크롬 / PC) ---------- */
@@ -340,8 +455,13 @@
 
     async setOutput(deviceId) {
       this.outputId = deviceId || '';
-      if (!this.sinkSupported()) return 0;
+      if (!this.sinkSupported() && !deviceId) return 0;
       let ok = 0;
+      // Web Audio 컨텍스트도 지원하면 같이 보낸다 (Chrome 계열)
+      const ctx = audioCtx();
+      if (ctx && typeof ctx.setSinkId === 'function') {
+        try { await ctx.setSinkId(this.outputId); ok++; } catch (e) { /* 미지원/보안 오류 무시 */ }
+      }
       const list = this.elements();
       for (let i = 0; i < list.length; i++) {
         const el = list[i];
@@ -375,6 +495,10 @@
       this.plays.push({ name, at: Date.now() });
       if (this.plays.length > 60) this.plays.shift();
       global.__EO_LAST_SOUND = name;
+
+      // 1순위: Web Audio 직결 — MQTT 비동기 수신에도 iOS 자동재생 차단이 없다.
+      // (외부 스피커 setSinkId 를 지정한 기기만 <audio> 풀을 쓴다)
+      if (!this.outputId && this.playBuffer(name, opts)) return true;
 
       if (name === 'heart') {
         if (!this.loopEl) {
@@ -411,6 +535,12 @@
     },
 
     stop() {
+      // Web Audio 로 재생 중인 소리도 모두 정지
+      this.srcNodes.forEach((s) => { try { s.stop(); } catch (e) { /* 무시 */ } });
+      this.srcNodes = [];
+      if (this.heartNode) { try { this.heartNode.stop(); } catch (e) { /* 무시 */ } }
+      this.heartNode = null;
+      this.heartGain = null;
       this.pool.forEach((a) => { try { a.pause(); a.currentTime = 0; } catch (e) { /* 무시 */ } });
       if (this.loopEl) { try { this.loopEl.pause(); this.loopEl.currentTime = 0; } catch (e) { /* 무시 */ } }
       if (this.radioEl) { try { this.radioEl.pause(); } catch (e) { /* 무시 */ } }
@@ -1573,6 +1703,31 @@
 
     clear(room) { try { localStorage.removeItem(this.key(room)); } catch (e) { /* 무시 */ } }
   };
+
+  /* ================= 🔊 첫 터치/클릭으로 오디오 전역 잠금 해제 =================
+     iOS Safari는 "사용자 제스처 안에서" 연 AudioContext 만 계속 소리를 낸다.
+     어느 버튼을 누르든 한 번만 열리게 문서 전체에 once 리스너를 달아 둔다. */
+
+  function globalUnlock() {
+    try {
+      const ctx = audioCtx();
+      resumeCtx(ctx);
+      Sound.arm();
+      global.__EO_AUTO_ARM = global.__EO_AUTO_ARM || Date.now();
+    } catch (e) { /* 무시 */ }
+  }
+
+  ['pointerdown', 'touchstart', 'click', 'keydown'].forEach((ev) => {
+    try {
+      document.addEventListener(ev, globalUnlock, { once: true, passive: true });
+    } catch (e) {
+      document.addEventListener(ev, globalUnlock, { once: true });
+    }
+  });
+  // 탭이 다시 보일 때 iOS가 잠그는 경우를 대비
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && Sound.armed) resumeCtx(audioCtx());
+  });
 
   global.EO = global.EO || {};
   global.EO.Sound = Sound;
