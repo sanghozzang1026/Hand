@@ -1155,9 +1155,10 @@
           const delay = opts.echoDelay === undefined
             ? Math.max(650, Math.min(3600, 520 + String(text).length * 78))
             : opts.echoDelay;
+          const echoVol = opts.echoVolume === undefined ? 0.42 : Math.max(0, Number(opts.echoVolume) || 0);
           echoAt = Date.now() + delay;
           setTimeout(() => {
-            try { this.utter(tail, { pitch: Math.max(0.1, pitch - 0.12), rate: rate * 0.94, volume: vol * 0.42 }); }
+            try { this.utter(tail, { pitch: Math.max(0.1, pitch - 0.12), rate: rate * 0.94, volume: vol * echoVol }); }
             catch (e) { /* 무시 */ }
           }, delay);
         }
@@ -1172,6 +1173,7 @@
     },
 
     // 🌬 음산한 바람 소리 (로우패스 노이즈 + 느린 LFO) — 귓속말 배경
+    //    바닥의 웅웅거림은 하이패스로 걷어내고, 볼륨은 말소리를 덮지 않을 만큼만 쓴다
     wind(ms, volume) {
       const ctx = audioCtx();
       if (!ctx) return false;
@@ -1191,32 +1193,87 @@
         }
         const src = ctx.createBufferSource();
         src.buffer = buf;
+        const hp = ctx.createBiquadFilter();
+        hp.type = 'highpass'; hp.frequency.value = 190;   // 먹먹한 저역 웅웅거림 제거
         const lp = ctx.createBiquadFilter();
-        lp.type = 'lowpass'; lp.frequency.value = 420;
+        lp.type = 'lowpass'; lp.frequency.value = 640;
         const g = ctx.createGain();
         g.gain.value = volume === undefined ? 0.5 : Math.max(0, Math.min(1, Number(volume) || 0));
-        src.connect(lp); lp.connect(g); g.connect(ctx.destination);
+        src.connect(hp); hp.connect(lp); lp.connect(g); g.connect(ctx.destination);
         src.start();
-        global.__EO_LAST_WIND = { ms: Math.round(dur * 1000), at: Date.now() };
+        global.__EO_LAST_WIND = { ms: Math.round(dur * 1000), at: Date.now(), volume: g.gain.value };
         return true;
       } catch (e) { return false; }
     },
 
-    // 🗣️ 참가자 이름 귓속말 — 낮은 톤(pitch 0.55 · rate 0.78) + 에코 + 바람
+    // 🌬 ASMR 숨결 — 귀 바로 옆에서 숨을 내쉬는 느낌.
+    //    중고음역(1.6~7kHz) 밴드패스 노이즈만 아주 작게 깔아 치찰음(ㅅ·ㅊ·ㅎ)을 살린다.
+    whisperAir(ms, volume) {
+      const ctx = audioCtx();
+      if (!ctx) return false;
+      resumeCtx(ctx);
+      const dur = Math.max(0.4, (Number(ms) || 3400) / 1000);
+      const len = Math.floor(ctx.sampleRate * dur);
+      const vol = volume === undefined ? 0.07 : Math.max(0, Math.min(0.2, Number(volume) || 0));
+      try {
+        const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+        const d = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) {
+          const t = i / ctx.sampleRate;
+          const e = Math.min(1, t / 0.22) * Math.min(1, (dur - t) / 0.45);
+          // 숨이 들락날락하는 아주 느린 결 (들숨·날숨)
+          const breath = 0.55 + 0.45 * Math.sin(2 * Math.PI * 1.7 * t - 1.2);
+          d[i] = (Math.random() * 2 - 1) * e * breath;
+        }
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        const hp = ctx.createBiquadFilter();
+        hp.type = 'highpass'; hp.frequency.value = 1600;
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass'; bp.frequency.value = 3400; bp.Q.value = 0.85;
+        const g = ctx.createGain();
+        g.gain.value = vol;
+        src.connect(hp); hp.connect(bp); bp.connect(g); g.connect(ctx.destination);
+        src.start();
+        global.__EO_LAST_WHISPER_AIR = { ms: Math.round(dur * 1000), at: Date.now(), volume: vol };
+        return true;
+      } catch (e) { return false; }
+    },
+
+    // 🗣️ 참가자 이름 귓속말 — ASMR(The Whisperer) 스타일
+    //   · 바람은 0.12 로 확 줄여 말소리를 덮지 않게 (0.15 이하)
+    //   · pitch 0.92 · rate 0.85 — 모바일 스피커에서도 자음이 살아남는 또렷한 딕션
+    //   · 중고음 숨결(whisperAir) + 짧은 공간감 에코로 귀 바로 옆에서 속삭이게
     whisperName(name, opts) {
       opts = opts || {};
       const who = String(name || '').trim();
       if (!who) return false;
       const text = opts.text || (who + '아… 거기 서 있지 마…');
-      this.wind(opts.windMs || 3400, 0.55);
+      const windVol = opts.wind === false
+        ? 0
+        : (opts.windVolume === undefined ? 0.12 : Math.max(0, Math.min(0.15, Number(opts.windVolume) || 0)));
+      const airVol = opts.air === false ? 0 : (opts.airVolume === undefined ? 0.07 : Math.max(0, Math.min(0.2, Number(opts.airVolume) || 0)));
+      const ms = opts.windMs || 3400;
+      if (windVol > 0) this.wind(ms, windVol);
+      if (airVol > 0) this.whisperAir(ms, airVol);
+      const pitch = opts.pitch === undefined ? 0.92 : opts.pitch;
+      const rate = opts.rate === undefined ? 0.85 : opts.rate;
       const ok = this.speakEcho(text, {
-        pitch: opts.pitch === undefined ? 0.55 : opts.pitch,
-        rate: opts.rate === undefined ? 0.78 : opts.rate,
+        pitch: pitch,
+        rate: rate,
         volume: 1,
-        echo: true,
-        echoDelay: 1500
+        echo: opts.echo !== false,
+        echoDelay: opts.echoDelay === undefined ? 900 : opts.echoDelay,
+        echoVolume: opts.echoVolume === undefined ? 0.3 : opts.echoVolume
       });
-      global.__EO_WHISPER_NAME = { name: who, text: text, at: Date.now(), pitch: 0.55, rate: 0.78, echo: true, wind: true };
+      global.__EO_WHISPER_NAME = {
+        name: who, text: text, at: Date.now(), pitch: pitch, rate: rate,
+        echo: opts.echo !== false, wind: windVol > 0, windVolume: windVol,
+        air: airVol > 0, airVolume: airVol, style: 'asmr'
+      };
+      const log = global.__EO_WHISPER_LOG = global.__EO_WHISPER_LOG || [];
+      log.push({ name: who, text: text, pitch: pitch, rate: rate, at: Date.now() });
+      if (log.length > 20) log.splice(0, log.length - 20);
       return ok;
     },
 
@@ -2340,6 +2397,26 @@
     ghost_stare:         { url: './assets/img/ghost_stare.jpg',         label: '😶 응시하는 얼굴',    fit: 'cover' }
   };
 
+  // 🏚 연출마다 깔리는 실제 장소 사진 (사용자 제공) — 귀신·실루엣·CCTV 배경
+  const SCENE_BG = {
+    prison_red:   './assets/img/bg_prison_red.jpg',    // 붉은 철창 복도
+    bloody_wall:  './assets/img/bg_bloody_wall.jpg',   // 피 묻은 바닥/벽
+    dark_tunnel:  './assets/img/bg_dark_tunnel.jpg',   // 어두운 터널
+    checker_hall: './assets/img/bg_checker_hall.jpg',  // 체커보드 복도
+    glitch_vivid: './assets/img/bg_glitch_vivid.jpg'   // 화려한 글리치
+  };
+
+  // 귀신별 배경 사진 — 귀신 사진 뒤에 깔려 화면이 실제 장소처럼 보인다
+  const GHOST_SCENE = {
+    noise_ghost: SCENE_BG.dark_tunnel,
+    ghost_red_skull: SCENE_BG.prison_red,
+    ghost_clockwork_doll: SCENE_BG.checker_hall,
+    ghost_red_dog: SCENE_BG.bloody_wall,
+    ghost_boiled_one: SCENE_BG.prison_red,
+    ghost_blood_tears: SCENE_BG.bloody_wall,
+    ghost_stare: SCENE_BG.glitch_vivid
+  };
+
   function assetUrl(p) {
     try { return new URL(p, (global.document && global.document.baseURI) || global.location.href).href; }
     catch (e) { return p; }
@@ -2359,38 +2436,30 @@
       n.className = 'fx fx-ghost-art';
       n.setAttribute('role', 'img');
       n.setAttribute('aria-label', rec.label);
-      // 세로로 긴 사진은 얼굴이 잘리지 않도록 contain + 뒤에 같은 사진의 블러 배경을 깔아 화면을 채운다
+      // 귀신 사진은 어떤 기기에서든 화면을 100% 꽉 채운다 (잘리더라도 빈틈 없이)
       const bg = document.createElement('img');
       bg.className = 'fx-ghost-bg';
       bg.alt = '';
       bg.setAttribute('aria-hidden', 'true');
       bg.draggable = false;
-      bg.src = assetUrl(rec.url);
+      bg.src = assetUrl(GHOST_SCENE[key] || rec.url);   // 실제 장소 사진을 배경으로
       const img = document.createElement('img');
       img.className = 'fx-ghost-img';
       img.alt = '';
       img.draggable = false;
       img.src = assetUrl(rec.url);
       const applyFit = () => {
-        const w = img.naturalWidth || 0;
-        const h = img.naturalHeight || 0;
-        if (!w || !h) return;
-        const fit = (w / h) < 0.94 ? 'contain' : 'cover';   // 세로로 긴 사진만 잘리지 않게 contain
-        img.style.objectFit = fit;
-        n.dataset.fit = fit;
-        if (global.__EO_GHOST && global.__EO_GHOST.kind === key) global.__EO_GHOST.fit = fit;
+        img.style.objectFit = 'cover';
+        n.dataset.fit = 'cover';
+        if (global.__EO_GHOST && global.__EO_GHOST.kind === key) global.__EO_GHOST.fit = 'cover';
       };
       img.addEventListener('load', applyFit);
       if (img.complete) applyFit();
       const vin = document.createElement('div');
       vin.className = 'fx-ghost-vin';
-      const cap = document.createElement('div');
-      cap.className = 'fx-ghost-label';
-      cap.textContent = rec.label;
       n.appendChild(bg);
       n.appendChild(img);
       n.appendChild(vin);
-      n.appendChild(cap);
       n.addEventListener('click', (e) => { e.stopPropagation(); this.off(); });
       document.body.appendChild(n);
       this.node = n;
@@ -2398,7 +2467,8 @@
       const ms = opts.ms === undefined ? 6000 : Number(opts.ms);
       global.__EO_GHOST = {
         active: true, kind: key, label: rec.label, url: img.src, ms: ms,
-        fit: rec.fit, fullscreen: true, at: Date.now(), layer: layer ? 'page' : 'body'
+        fit: 'cover', fullscreen: true, at: Date.now(), layer: layer ? 'page' : 'body',
+        scene: bg.src, textOnScreen: false
       };
       global.__EO_LAST_FX = 'ghost';
       if (ms > 0) this.timer = setTimeout(() => this.off(), ms);
@@ -3040,6 +3110,13 @@
         const n = document.createElement('div');
         n.className = 'tv-cctv';
         n.setAttribute('aria-hidden', 'true');
+        // 실제 장소 사진 위에 CCTV 주사선·추적 박스를 얹는다 (빈 허공이 진짜 복도처럼 보이게)
+        const ph = document.createElement('img');
+        ph.className = 'cctv-photo';
+        ph.alt = '';
+        ph.setAttribute('aria-hidden', 'true');
+        ph.draggable = false;
+        ph.src = assetUrl(opts.scene || SCENE_BG.dark_tunnel);
         const fr = document.createElement('div');
         fr.className = 'cctv-frame';
         const tag = document.createElement('div');
@@ -3054,6 +3131,7 @@
         grid.className = 'cctv-grid';
         fr.appendChild(tag);
         fr.appendChild(label);
+        n.appendChild(ph);
         n.appendChild(grid);
         n.appendChild(fr);
         n.appendChild(scan);
@@ -3073,7 +3151,7 @@
         const jy = (Math.random() - 0.5) * 1.6;
         fr.style.transform = 'translate(' + jx.toFixed(2) + '%, ' + jy.toFixed(2) + '%)';
       }, 900);
-      global.__EO_CCTV = { active: true, at: Date.now(), label: '생체 감지: 1명 (98.4%)', entity: 'UNKNOWN ENTITY', spot: opts.spot === undefined ? 0 : opts.spot };
+      global.__EO_CCTV = { active: true, at: Date.now(), label: '생체 감지: 1명 (98.4%)', entity: 'UNKNOWN ENTITY', spot: opts.spot === undefined ? 0 : opts.spot, scene: (opts.scene || SCENE_BG.dark_tunnel) };
       return true;
     },
 
@@ -3106,6 +3184,25 @@
     cv: null,
     ctx: null,
     step: 0,
+    photo: null,
+    photoReady: false,
+
+    // 실제 장소 사진(어두운 터널)을 배경으로 쓴다 — 로드 전에는 그림 복도로 그린다
+    ensurePhoto() {
+      if (this.photo) return this.photo;
+      const img = new Image();
+      img.decoding = 'async';
+      img.alt = '';
+      img.onload = () => {
+        this.photoReady = !!(img.naturalWidth && img.naturalHeight);
+        if (this.step) this.draw(this.step);
+        if (global.__EO_TV_SILHOUETTE) global.__EO_TV_SILHOUETTE.photo = this.photoReady;
+      };
+      img.onerror = () => { this.photoReady = false; };
+      img.src = assetUrl(SCENE_BG.dark_tunnel);
+      this.photo = img;
+      return img;
+    },
 
     init() {
       if (this.node) return;
@@ -3120,6 +3217,7 @@
       this.cv = cv;
       this.ctx = cv.getContext('2d');
       this.resize();
+      this.ensurePhoto();
     },
 
     resize() {
@@ -3141,8 +3239,26 @@
       global.__EO_TV_SILHOUETTE = {
         active: true, step: this.step,
         scale: [0, 0.16, 0.3, 0.48, 0.76, 1.18][this.step],
-        at: Date.now(), scene: 'corridor'
+        at: Date.now(), scene: 'corridor',
+        photo: !!this.photoReady, bg: this.photoReady ? SCENE_BG.dark_tunnel : ''
       };
+    },
+
+    // 사진 배경 — cover 로 꿉 채우고, 어둡게 깔아 실루엣이 묻히지 않게 한다
+    drawPhotoBg(img, W, H) {
+      const ctx = this.ctx;
+      const iw = img.naturalWidth || W, ih = img.naturalHeight || H;
+      const s = Math.max(W / iw, H / ih);
+      const dw = iw * s, dh = ih * s;
+      ctx.drawImage(img, (W - dw) / 2, (H - dh) / 2, dw, dh);
+      ctx.fillStyle = 'rgba(3,4,7,.66)';
+      ctx.fillRect(0, 0, W, H);
+      const g = ctx.createLinearGradient(0, 0, 0, H);
+      g.addColorStop(0, 'rgba(0,0,0,.34)');
+      g.addColorStop(0.5, 'rgba(0,0,0,.04)');
+      g.addColorStop(1, 'rgba(0,0,0,.42)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, W, H);
     },
 
     hide() {
@@ -3160,6 +3276,11 @@
       const horizon = H * 0.44;
       const cx = W / 2;
 
+      // ① 실제 장소 사진이 있으면 그것을 꿉 채워 배경으로 (없으면 그림 복도)
+      const photo = this.photoReady ? this.photo : null;
+      if (photo) this.drawPhotoBg(photo, W, H);
+
+      if (!photo) {
       // 벽(위) · 바닥(아래) — 아주 어두운 회색빛 복도
       const wall = ctx.createLinearGradient(0, 0, 0, horizon);
       wall.addColorStop(0, '#05070b');
@@ -3244,6 +3365,7 @@
       pool.addColorStop(1, 'rgba(190,210,240,0)');
       ctx.fillStyle = pool;
       ctx.fillRect(0, horizon, W, H - horizon);
+      }
 
       // 실루엣 — 단계마다 커지며 코앞까지
       const scale = [0, 0.16, 0.3, 0.48, 0.76, 1.18][step] || 0.16;

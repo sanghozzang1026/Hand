@@ -1326,6 +1326,30 @@ body.shake { animation: shake .55s cubic-bezier(.36, .07, .19, .97); }
   font-weight: 700;
   letter-spacing: .05em;
 }
+/* 🎥 폰 화면 움직임 상태 배지 — UI 가 숨겨져도 계속 보이게 #live 바로 아래에 둔다 */
+.live-motion {
+  position: absolute;
+  top: 46px;
+  right: 14px;
+  z-index: 2;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, .55);
+  border: 1px solid rgba(255, 255, 255, .16);
+  color: #98a1b4;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: .04em;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.live-motion.on { color: #9bf0bb; border-color: rgba(99, 214, 139, .45); }
+.live-motion.hot {
+  color: #fff;
+  background: rgba(200, 16, 46, .92);
+  border-color: rgba(255, 120, 130, .85);
+}
 .idle-spk { margin-top: 12px; }
 .tv-spk {
   padding: 6px 12px;
@@ -2896,6 +2920,8 @@ body.staff-gated .staff-main { display: none; }
   animation: ghostCreep 7s ease-in-out infinite alternate;
   will-change: transform;
 }
+/* 세로 폰·가로 TV 어느 화면이든 귀신 이미지가 빈틈없이 꿉 찬다 */
+.fx-ghost-art .fx-ghost-img { width: 100% !important; height: 100% !important; object-fit: cover !important; }
 .fx-ghost-vin {
   position: absolute;
   inset: 0;
@@ -2906,21 +2932,8 @@ body.staff-gated .staff-main { display: none; }
   animation: ghostPulse 1.6s ease-in-out infinite alternate;
 }
 .fx-ghost-label {
-  position: absolute;
-  left: 50%;
-  bottom: max(18px, env(safe-area-inset-bottom));
-  transform: translateX(-50%);
-  padding: 7px 16px;
-  border-radius: 999px;
-  background: rgba(0, 0, 0, .62);
-  border: 1px solid rgba(255, 45, 70, .55);
-  color: #ffd7dd;
-  font-size: clamp(12px, 1.6vw, 17px);
-  font-weight: 800;
-  letter-spacing: .04em;
-  white-space: nowrap;
-  pointer-events: none;
-  text-shadow: 0 0 14px rgba(255, 45, 70, .75);
+  /* 화면에는 어떤 글자·이름표도 띄우지 않는다 (요청으로 제거) */
+  display: none !important;
 }
 @keyframes ghostFadeIn { from { opacity: 0; } to { opacity: 1; } }
 @keyframes ghostCreep {
@@ -2957,6 +2970,20 @@ body.staff-gated .staff-main { display: none; }
     radial-gradient(circle at 50% 50%, rgba(10, 30, 20, .12), rgba(0, 0, 0, .62));
   animation: ghostFadeIn .5s ease-out both;
 }
+/* 실제 장소 사진을 CCTV 화면처럼 (초록 기운 + 어둡게) */
+.tv-cctv .cctv-photo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  filter: grayscale(.55) brightness(.52) contrast(1.15) hue-rotate(70deg) saturate(1.1);
+  opacity: .92;
+  pointer-events: none;
+  animation: cctvCreep 12s ease-in-out infinite alternate;
+}
+@keyframes cctvCreep { from { transform: scale(1.02); } to { transform: scale(1.1); } }
 .tv-cctv .cctv-grid {
   position: absolute;
   inset: 0;
@@ -3144,6 +3171,8 @@ body.staff-gated .staff-main { display: none; }
 .gs-send { width: 100%; margin-top: 9px; min-height: 44px; font-size: 14px; }
 .saw-row { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin-top: 6px; }
 .saw-row > input { flex: 1 1 110px; min-width: 0; }
+.saw-tgt { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--dim); }
+.saw-tgt .sel-mini { min-height: 28px; padding: 3px 6px; font-size: 11px; }
 .saw-row.saw-textrow { display: block; }
 .saw-text {
   width: 100%;
@@ -3264,6 +3293,13 @@ body.staff-gated .staff-main { display: none; }
   min-height: 24px;
 }
 .cam-motion-snd:hover { border-color: var(--blood2); color: #ffd7dd; }
+/* 🚨 움직임이 잡힌 동안 '소리 내기' 를 바로 누를 수 있게 확실히 강조 */
+.cam-motion-snd.hot {
+  border-color: rgba(255, 120, 130, .9);
+  background: linear-gradient(180deg, #d4142f, #8d0a1d);
+  color: #fff;
+}
+.cam-motion-snd.hit { transform: scale(.94); border-color: var(--blood2); }
 @keyframes motionFlash { from { opacity: .68; transform: scale(.98); } to { opacity: 1; transform: scale(1.02); } }
 
 /* 📺 TV 타이머 폭주 */

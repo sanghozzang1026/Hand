@@ -251,20 +251,27 @@
         }).catch(() => { /* 무시 */ });
       }
     } else if (msg.k === 'cctv_ghost') {
+      if (!tvTargeted(msg)) return;
       setCctv(msg.on !== false, msg.spot);
     } else if (msg.k === 'tv_silhouette') {
       setSilhouette(msg.step || 0);
     } else if (msg.k === 'tv_saw') {
+      if (!tvTargeted(msg)) return;
       startSaw(msg);
     } else if (msg.k === 'tv_saw_speak') {
+      if (!tvTargeted(msg)) return;
       sawSpeak(msg);
     } else if (msg.k === 'tv_saw_voice') {
+      if (!tvTargeted(msg)) return;
       sawVoice(msg);
     } else if (msg.k === 'tv_saw_glitch') {
+      if (!tvTargeted(msg)) return;
       sawGlitch(msg);
     } else if (msg.k === 'tv_saw_stop') {
+      if (!tvTargeted(msg)) return;
       EO.Visual.sawStop();
       EO.Visual.blackoutOff();
+      global.__EO_TV_SAW = { active: false, at: Date.now() };
     } else if (msg.k === 'tv_timer_runaway') {
       setRunaway(msg.on !== false);
     } else if (msg.k === 'whisper_name') {
@@ -273,6 +280,12 @@
   }
 
   /* ---------------- 🤡 쏘우(SAW) 오프닝 ---------------- */
+
+  // TV·CAM·전체 중 이 화면이 대상인지 (대상이 없으면 예전처럼 TV 로 본다)
+  function tvTargeted(msg) {
+    const t = msg && msg.target;
+    return !t || t === 'all' || t === 'tv';
+  }
 
   // 화면만 띄운다 — 절대 스스로 말하지 않는다 (관제실 [🗣️ 말하기] 로만 발화)
   function startSaw(msg) {

@@ -54,9 +54,13 @@
 
   // 🎥 움직임 감지 — 비디오 프레임을 32×24 로 줄여 앞 프레임과 픽셀 차이를 본다
   const MOTION_W = 32, MOTION_H = 24;
+  const MOTION_PIX = 10;          // 픽셀 밝기 차이 기준 (18 → 10 · 어두운 교실·먼 거리 대응)
+  const MOTION_SINGLE_MIN = 3.0;  // 한 프레임만으로도 확실히 잡는 최소 변화율(%)
+  const MOTION_BADGE_MS = 2500;   // 배지에 '🚨 움직임!' 을 남기는 시간
   const motion = {
     on: false, cfg: true, timer: 0, cv: null, ctx: null, prev: null,
-    last: 0, cooldown: 2500, alerts: 0, level: 0, frames: 0, threshold: 7
+    last: 0, cooldown: 2500, alerts: 0, level: 0, prevPct: 0, frames: 0,
+    threshold: 3.0, sound: 'door_knock_real', at: 0, revived: 0
   };
 
   // 스태프 화면이 snapreq 를 보낸 뒤 이 시간 동안은 스냅샷 송출을 유지한다
@@ -138,6 +142,7 @@
           '<span class="live-snap" id="liveSnap" hidden>스냅샷 송출</span>' +
           '<span class="live-timer" id="liveTimer">10:00</span>' +
         '</div>' +
+        '<span class="live-motion" id="camMotionBadge">🎥 감지 대기</span>' +
         '<div class="live-spk">' +
           EO.speakerPanelHTML({ key: 'cam-live', armId: 'btnSpkArmLive', testId: 'btnSpkTestLive',
             armLabel: '🔊 스피커 연결', testLabel: '🔔 테스트', cls: 'compact' }) +
@@ -379,7 +384,8 @@
     bus.on('p', onPresence);
     bus.on('sig', onSignal);
     bus.on('up', () => {
-      bus.pub('s', { k: 'hello', role: st.role });
+      // 지금 이 폰의 움직임 설정을 함께 알려 관제실이 어긋남 없이 맞출 수 있게 한다
+      bus.pub('s', { k: 'hello', role: st.role, motion: { enabled: !!motion.cfg, threshold: motion.threshold } });
       requestSync();   // 재접속하면 ROOM_STATE(타이머·로그·단서) 복구
       if (st.armed && st.link !== 'live') setTimeout(() => offer(), 800);
     });
@@ -434,7 +440,7 @@
       requestHealth(msg.from || '관제실');
     } else if (msg.k === 'motion_cfg') {
       if (!targeted(msg.target)) return;
-      setMotion(msg.enabled !== false);
+      applyMotionCfg(msg);          // 켜짐/꺼짐 + 감도(threshold) + 효과음까지 함께 반영
     } else if (msg.k === 'wiretap' && (!msg.record || msg.record === st.role)) {
       startWiretap(msg);
     } else if (msg.k === 'wiretap_audio' && msg.to === st.role) {
@@ -483,6 +489,28 @@
       if (msg.threshold) EO.Noise.threshold = msg.threshold;
       if (msg.enabled) startNoise(msg.threshold);
       else stopNoise();
+    } else if (msg.k === 'cctv_ghost') {
+      // 👁️ 관제실에서 고른 기기( TV / CAM 1~3 / 전체 )에만 빈 허공 생체감지
+      if (!targeted(msg.target)) return;
+      setCamCctv(msg.on !== false, msg.spot);
+    } else if (msg.k === 'tv_saw') {
+      // 🤡 쏘우 빌리 인형 — 이 폰 화면에도 풀스크린으로
+      if (!targeted(msg.target)) return;
+      camSawStart(msg);
+    } else if (msg.k === 'tv_saw_speak') {
+      if (!targeted(msg.target)) return;
+      camSawSpeak(msg);
+    } else if (msg.k === 'tv_saw_voice') {
+      if (!targeted(msg.target)) return;
+      camSawVoice(msg);
+    } else if (msg.k === 'tv_saw_glitch') {
+      if (!targeted(msg.target)) return;
+      camSawGlitch(msg);
+    } else if (msg.k === 'tv_saw_stop') {
+      if (!targeted(msg.target)) return;
+      EO.Visual.sawStop();
+      EO.Visual.blackoutOff();
+      global.__EO_CAM_SAW = { active: false, at: Date.now() };
     }
   }
 
@@ -517,7 +545,7 @@
   }
 
   function targeted(t) {
-    return !t || t === 'all' || t === st.role;
+    return !t || t === 'all' || t === st.role || (!!bus && t === bus.clientId);
   }
 
   function applyFx(msg) {
@@ -563,16 +591,39 @@
 
   /* ---------------- 🎥 움직임 감지 ---------------- */
 
+  // 테스트·화면이 읽는 감지 상태를 한 곳에서 만든다 (전역이 실제 상태와 어긋나지 않게)
+  function publishMotionState() {
+    const s = {
+      on: !!(motion.on && motion.cfg), cfg: !!motion.cfg, cam: st.cam,
+      cooldown: motion.cooldown, alerts: motion.alerts, frames: motion.frames,
+      level: Math.round(motion.level * 10) / 10, threshold: motion.threshold,
+      sound: motion.sound, at: motion.at || 0
+    };
+    global.__EO_CAM_MOTION = s;
+    return s;
+  }
+
+  // 관제실 모듈의 motion_cfg 와 ROOM_STATE 의 motionCfg 가 같은 모양이므로 한 함수로 처리한다
+  function applyMotionCfg(cfg) {
+    if (!cfg || typeof cfg !== 'object') return motion.cfg;
+    const thr = Number(cfg.threshold);
+    if (isFinite(thr) && thr > 0) motion.threshold = Math.max(0.5, Math.min(40, thr));
+    if (cfg.sound) motion.sound = String(cfg.sound);
+    return setMotion(cfg.enabled !== false);
+  }
+
   function setMotion(on) {
     motion.cfg = !!on;
-    global.__EO_CAM_MOTION_CFG = { cam: st.cam, enabled: motion.cfg };
+    global.__EO_CAM_MOTION_CFG = { cam: st.cam, enabled: motion.cfg, threshold: motion.threshold, sound: motion.sound };
     if (motion.cfg && st.armed) startMotion();
     else if (!motion.cfg) stopMotion();
+    else publishMotionState();          // 켜짐 · 아직 카메라 시작 전
+    renderMotionBadge();
     return motion.cfg;
   }
 
   function startMotion() {
-    if (motion.timer) return true;
+    if (motion.timer) { publishMotionState(); renderMotionBadge(); return true; }
     if (!motion.cv) {
       motion.cv = document.createElement('canvas');
       motion.cv.width = MOTION_W;
@@ -580,9 +631,11 @@
       motion.ctx = motion.cv.getContext('2d', { willReadFrequently: true });
     }
     motion.prev = null;
+    motion.prevPct = 0;
     motion.on = true;
     motion.timer = setInterval(sampleMotion, 500);
-    global.__EO_CAM_MOTION = { on: true, cam: st.cam, cooldown: motion.cooldown, alerts: motion.alerts };;
+    publishMotionState();
+    renderMotionBadge();
     return true;
   }
 
@@ -591,48 +644,153 @@
     motion.timer = 0;
     motion.on = false;
     motion.prev = null;
+    motion.prevPct = 0;
     motion.level = 0;
-    global.__EO_CAM_MOTION = { on: false, cam: st.cam, alerts: motion.alerts };
+    publishMotionState();
+    renderMotionBadge();
+    return true;
+  }
+
+  // 🔁 selfView 가 멈춰 있으면(백그라운드 전환·iOS 일시정지) 스트림이 살아 있는 한 다시 재생시킨다
+  function reviveSelfView(v) {
+    if (!v || !st.stream) return false;
+    let alive = false;
+    try { alive = st.stream.getVideoTracks().some((t) => t.readyState === 'live'); } catch (e) { alive = false; }
+    if (!alive) return false;
+    if (v.srcObject !== st.stream) {
+      try { v.srcObject = st.stream; } catch (e) { /* 무시 */ }
+    }
+    try {
+      const p = v.play();
+      if (p && p.catch) p.catch(() => { /* 무시 */ });
+    } catch (e) { /* 무시 */ }
+    motion.revived++;
+    global.__EO_CAM_MOTION_REVIVED = motion.revived;
     return true;
   }
 
   function sampleMotion() {
     const v = EO.$('#selfView');
-    if (!v || !motion.ctx || v.readyState < 2 || !v.videoWidth) return 0;
+    if (!v || !motion.ctx) return 0;
+    // 정지·미준비 상태(readyState < 2, paused)면 재생을 다시 시도한다
+    if (v.paused || v.readyState < 2 || !v.videoWidth) {
+      reviveSelfView(v);
+      return 0;
+    }
     try {
       motion.ctx.drawImage(v, 0, 0, MOTION_W, MOTION_H);
     } catch (e) { return 0; }
     motion.frames++;
     let data;
     try { data = motion.ctx.getImageData(0, 0, MOTION_W, MOTION_H).data; } catch (e) { return 0; }
-    let changed = 0;
     const n = MOTION_W * MOTION_H;
     if (!motion.prev || motion.prev.length !== data.length) {
       motion.prev = new Uint8ClampedArray(data);
+      motion.prevPct = 0;
+      publishMotionState();
+      renderMotionBadge();
       return 0;
     }
+    let changed = 0;
     const prev = motion.prev;
     for (let i = 0; i < n; i++) {
       const o = i * 4;
       const a = (data[o] + data[o + 1] + data[o + 2]) / 3;
       const b = (prev[o] + prev[o + 1] + prev[o + 2]) / 3;
-      if (Math.abs(a - b) > 18) changed++;
+      if (Math.abs(a - b) > MOTION_PIX) changed++;
     }
     motion.prev = new Uint8ClampedArray(data);
     const pct = Math.round((changed / n) * 1000) / 10;
+    const prevPct = motion.prevPct;
+    motion.prevPct = pct;
     motion.level = pct;
     const now = Date.now();
-    if (pct >= motion.threshold && now - motion.last > motion.cooldown) {
+    // 한 프레임이 확실히 크게 바뀌었거나(≥3.0%), 임계값을 2프레임 연속 넘었을 때만 경보 — 노이즈 오탐 방지
+    const strong = pct >= Math.max(motion.threshold, MOTION_SINGLE_MIN);
+    const steady = pct >= motion.threshold && prevPct >= motion.threshold;
+    if ((strong || steady) && now - motion.last > motion.cooldown) {
       motion.last = now;
+      motion.at = now;
       motion.alerts++;
-      global.__EO_CAM_MOTION = {
-        on: motion.on, cam: st.cam, alerts: motion.alerts, level: pct,
-        at: now, cooldown: motion.cooldown, threshold: motion.threshold, frames: motion.frames
-      };
       global.__EO_CAM_MOTION_LAST = { cam: st.cam, level: pct, at: now, alerts: motion.alerts };
       if (bus && bus.connected) bus.pub('s', { k: 'motion_alert', cam: st.cam, level: pct, at: now });
     }
+    publishMotionState();
+    renderMotionBadge();
     return pct;
+  }
+
+  // 📱 CAM 폰 화면의 움직임 상태 배지 — 꺼짐 / 감지 n.n% / 🚨 움직임!
+  function renderMotionBadge() {
+    const el = EO.$('#camMotionBadge');
+    if (!el) return null;
+    const lv = Math.round(motion.level * 10) / 10;
+    const hot = !!(motion.cfg && motion.at && Date.now() - motion.at < MOTION_BADGE_MS);
+    let text, cls;
+    if (!motion.cfg) { text = '🎥 감지 꺼짐'; cls = 'live-motion'; }
+    else if (hot) { text = '🚨 움직임! ' + lv.toFixed(1) + '%'; cls = 'live-motion hot'; }
+    else if (motion.on) { text = '🎥 감지 ' + lv.toFixed(1) + '%'; cls = 'live-motion on'; }
+    else { text = '🎥 감지 대기'; cls = 'live-motion on'; }
+    // 바뀔 때만 DOM 을 건드린다 (500ms 마다 레이아웃을 다시 계산하지 않게)
+    if (el.textContent !== text) el.textContent = text;
+    if (el.className !== cls) el.className = cls;
+    global.__EO_CAM_MOTION_BADGE = { text: text, level: lv, cfg: !!motion.cfg, on: !!motion.on, hot: hot, at: motion.at || 0 };
+    return text;
+  }
+
+  /* ---------------- 👁️ CCTV 생체감지 · 🤡 쏘우(빌리) — 관제실에서 이 폰으로 송출 ---------------- */
+
+  // 👁️ 빈 허공 생체감지 — TV 와 같은 오버레이(추적 박스 + 페이크 AI 라벨)를 카메라 화면 위에
+  function setCamCctv(on, spot) {
+    if (on) EO.Visual.cctv(true, { spot: spot || 0 });
+    else EO.Visual.cctvOff();
+    global.__EO_CAM_CCTV = { on: !!on, spot: spot || 0, at: Date.now() };
+    return !!on;
+  }
+
+  // 🤡 화면만 띄우고 절대 스스로 말하지 않는다 (발화는 tv_saw_speak 로만)
+  function camSawStart(msg) {
+    msg = msg || {};
+    EO.Visual.saw({
+      names: Array.isArray(msg.names) ? msg.names : [],
+      name: msg.name || '',
+      text: msg.text || '',
+      blackout: msg.blackout !== false
+    });
+    global.__EO_CAM_SAW = {
+      active: true, names: (msg.names || []).slice(), name: msg.name || '',
+      at: Date.now(), spoke: false
+    };
+  }
+
+  function camSawSpeak(msg) {
+    msg = msg || {};
+    const text = msg.text === undefined || msg.text === null ? '' : String(msg.text);
+    if (!EO.Visual.sawOn()) {
+      camSawStart({ names: (global.__EO_CAM_SAW || {}).names || [], name: msg.name || '', blackout: msg.blackout !== false });
+    }
+    const r = EO.Visual.sawSpeak(text);
+    global.__EO_CAM_SAW_SPEAK = { text: text, ok: !!r, at: Date.now() };
+    if (global.__EO_CAM_SAW) { global.__EO_CAM_SAW.spoke = true; global.__EO_CAM_SAW.lastText = text; }
+    return r;
+  }
+
+  function camSawVoice(msg) {
+    msg = msg || {};
+    if (!EO.Visual.sawOn()) {
+      camSawStart({ names: (global.__EO_CAM_SAW || {}).names || [], name: msg.name || '', blackout: msg.blackout !== false });
+    }
+    const r = EO.Visual.sawVoice({ text: msg.text || '안녕하신가.' });
+    global.__EO_CAM_SAW_VOICE = { ok: !!r, at: Date.now() };
+    if (global.__EO_CAM_SAW) global.__EO_CAM_SAW.spoke = true;
+    return r;
+  }
+
+  function camSawGlitch(msg) {
+    if (!EO.Visual.sawOn()) return false;
+    const r = EO.Visual.sawGlitch({ blackout: !msg || msg.blackout !== false });
+    global.__EO_CAM_SAW_GLITCH = { ok: !!r, at: Date.now() };
+    return r;
   }
 
   /* ---------------- 🎙 도청 에코 (3초 녹음 → 5초 뒤 다른 기기에서 재생) ---------------- */
@@ -933,6 +1091,8 @@
       const r = EO.OpsLog.mergeAndSaveLog(st.room, state.chatLogs);
       if (r.added) { renderOpsLog(); if (st.chatOpen) renderChat(); }
     }
+    // 🎥 관제실보다 늦게 접속한 폰에도 움직임 설정을 그대로 반영한다
+    if (state.motionCfg && typeof state.motionCfg === 'object') applyMotionCfg(state.motionCfg);
     global.__EO_ROOM_STATE = state;
   }
 
@@ -1197,7 +1357,11 @@
     await soundReady;
     st.armed = true;
     st.armedAt = Date.now();
-    if (motion.cfg) startMotion();   // 🎥 움직임 감지 시작
+    // 🎥 움직임 감지 시작 — 관제실이 꺼 두었으면 켜지 않는다 (설정은 sync_state·motion_cfg 로 계속 맞춘다)
+    if (motion.cfg) startMotion();
+    else publishMotionState();
+    requestSync();                   // 관제실의 실제 설정(켜짐/감도)을 다시 받아 맞춘다
+    renderMotionBadge();
     EO.$('#idle').hidden = true;
     EO.$('#live').hidden = false;
     keepAwake();
@@ -1463,6 +1627,7 @@
 
   function renderLive() {
     renderTimer();
+    renderMotionBadge();
     // 스태프가 보기를 끝냈으면 원래 동작(WebRTC 복구 시 스냅샷 종료)으로 돌아간다
     if (snap.forced && !snapWanted()) snap.forced = false;
     // WebRTC가 5초 안에 붙지 않으면 스냅샷 폴백을 시작한다

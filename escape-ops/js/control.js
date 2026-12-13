@@ -156,6 +156,8 @@
     names: ['', ''],
     // 📺 TV 공포 연출
     cctv: false,
+    cctvTarget: 'tv',
+    sawTarget: 'tv',
     silStep: 0,
     runaway: false,
     // 🩺 헬스체크
@@ -166,7 +168,9 @@
     // 🎥 움직임 감지
     motionOn: true,
     motionSound: 'door_knock_real',
+    motionThreshold: 3,
     motionAt: {},
+    motionTimers: {},
     // 🎙️ 도청 에코
     wireFrom: 'cam1',
     wireTo: 'cam3',
@@ -454,7 +458,16 @@
               '<button class="btn btn-sm" id="btnSawPreview">▶ 화면</button>' +
             '</div>' +
             '<div class="saw-row">' +
-              '<button class="btn btn-sm" id="btnSawSend">📺 TV 송출</button>' +
+              '<button class="btn btn-sm" id="btnSawSend">📺 송출</button>' +
+              '<label class="saw-tgt"><span>대상</span>' +
+                '<select id="sawTarget" class="sel-mini" aria-label="쏘우 송출 대상">' +
+                  '<option value="tv">📺 TV</option>' +
+                  '<option value="cam1">CAM 1</option>' +
+                  '<option value="cam2">CAM 2</option>' +
+                  '<option value="cam3">CAM 3</option>' +
+                  '<option value="all">전체</option>' +
+                '</select>' +
+              '</label>' +
               '<button class="btn btn-sm btn-blood" id="btnSawGlitch">📺 글리치로 끄기</button>' +
               '<button class="btn btn-xs btn-ghost" id="btnSawStop">해제</button>' +
             '</div>' +
@@ -479,13 +492,20 @@
               '</select>' +
               '<button class="btn btn-sm btn-blood" id="btnWhisperName">🗣️ 이름 귓속말</button>' +
             '</div>' +
-            '<p class="drawer-tip">"OO아… 거기 서 있지 마…" · 낮은 톤(0.55) + 에코 + 바람</p>' +
+            '<p class="drawer-tip">입력한 문장 그대로 · 높고 또렷한 귓속말(pitch 0.92) + 숨결 + 에코</p>' +
           '</div>' +
 
           '<div class="panel ops-panel tvscare-panel" id="tvScarePanel">' +
             '<div class="panel-h"><span>📺 TV 공포 연출</span><small id="tvScareState">대기</small></div>' +
             '<div class="tool-row">' +
               '<button class="btn btn-sm" id="btnCctvToggle" aria-pressed="false">👁️ CCTV 빈 허공 생체감지</button>' +
+              '<select id="cctvTarget" class="sel-mini" aria-label="CCTV 송출 대상">' +
+                '<option value="tv">📺 TV</option>' +
+                '<option value="cam1">CAM 1</option>' +
+                '<option value="cam2">CAM 2</option>' +
+                '<option value="cam3">CAM 3</option>' +
+                '<option value="all">전체</option>' +
+              '</select>' +
             '</div>' +
             '<div class="tool-row">' +
               '<button class="btn btn-sm" id="btnSilNext">👣 실루엣 접근 +1</button>' +
@@ -505,6 +525,11 @@
               '<div class="tool-k"><span>🎥 움직임 감지 → 소리</span><small id="motionState">켜짐</small></div>' +
               '<div class="tool-row">' +
                 '<button class="btn btn-sm" id="btnMotionToggle" aria-pressed="true">🎥 움직임 감지 켜짐</button>' +
+                '<select id="motionSens" class="sel-mini" aria-label="움직임 감도">' +
+                  '<option value="1.5">민감 1.5%</option>' +
+                  '<option value="3">보통 3%</option>' +
+                  '<option value="7">둔감 7%</option>' +
+                '</select>' +
                 '<select id="motionSound" class="sel-mini" aria-label="움직임 효과음">' +
                   '<option value="door_knock_real">🚪 문 두드림</option>' +
                   '<option value="knife_slash">🔪 칼 베기</option>' +
@@ -1004,6 +1029,28 @@
 
     // 📺 TV 공포 연출
     if ($('#btnCctvToggle')) $('#btnCctvToggle').addEventListener('click', () => setCctv(!st.cctv));
+    if ($('#cctvTarget')) $('#cctvTarget').addEventListener('change', (e) => {
+      const prev = st.cctvTarget;
+      const next = e.target.value;
+      st.cctvTarget = next;
+      // 켜 둔 상태에서 대상만 바꾸면 이전 대상은 끄고 새 대상으로 옮긴다
+      if (st.cctv) {
+        if (prev && prev !== next) setCctv(false, prev);
+        setCctv(true, next);
+      }
+      renderTvScare();
+    });
+    if ($('#sawTarget')) $('#sawTarget').addEventListener('change', (e) => {
+      const prev = st.sawTarget;
+      st.sawTarget = e.target.value;
+      // 빌리가 떠 있는 중에 대상만 바꾸면 이전 기기에서 내리고 새 기기에 다시 띄운다
+      if (st.sawLive && prev && prev !== st.sawTarget) {
+        bus.pub('s', { k: 'tv_saw_stop', target: prev });
+        previewSaw(true);
+        return;
+      }
+      renderSawPanel();
+    });
     if ($('#btnSilNext')) $('#btnSilNext').addEventListener('click', () => silStepNext());
     if ($('#btnSilReset')) $('#btnSilReset').addEventListener('click', () => silReset());
     if ($('#btnRunaway')) $('#btnRunaway').addEventListener('click', () => toggleRunaway());
@@ -1013,12 +1060,17 @@
 
     // 🎥 움직임 감지
     if ($('#btnMotionToggle')) $('#btnMotionToggle').addEventListener('click', () => setMotion(!st.motionOn));
+    if ($('#motionSens')) {
+      $('#motionSens').value = String(st.motionThreshold);
+      $('#motionSens').addEventListener('change', (e) => setMotionThreshold(e.target.value));
+    }
     if ($('#motionSound')) {
       $('#motionSound').value = st.motionSound;
       $('#motionSound').addEventListener('change', (e) => {
         st.motionSound = e.target.value;
-        saveRoomState({ motionCfg: { enabled: st.motionOn, sound: st.motionSound } });
-        global.__EO_CTL_MOTION_CFG = { on: st.motionOn, sound: st.motionSound };
+        saveRoomState({ motionCfg: { enabled: st.motionOn, sound: st.motionSound, threshold: st.motionThreshold } });
+        publishMotionCfg('all');
+        global.__EO_CTL_MOTION_CFG = { on: st.motionOn, sound: st.motionSound, threshold: st.motionThreshold };
       });
     }
     EO.$$('[data-msnd]').forEach((b) => {
@@ -1044,7 +1096,7 @@
     renderNames();
     renderTvScare();
     renderHealth(false);
-    renderMotionAll();
+    syncMotionUI();
 
     // 키보드 단축키 (키보드 독 사용 시)
     document.addEventListener('keydown', onKey);
@@ -1078,6 +1130,10 @@
     bus.on('sig', onSignal);
     bus.on('snap', onSnap);
     bus.on('stf', onRadio);
+    bus.on('up', () => {
+      // 관제실이 방의 단일 진실 — 접속·재접속할 때마다 움직임 설정을 폰에 다시 맞긴다
+      publishMotionCfg('all');
+    });
     bus.start({ room: st.room, role: 'control', prefix: 'ctl' });
   }
 
@@ -1111,6 +1167,9 @@
       publishWait();
       syncChat();
       pushSync(msg.from || msg.cid || '');
+      // 폰은 연결 직후 관제실의 움직임 설정을 바로 받아야 화면·실제 상태가 어긋나지 않는다
+      const cm = /^cam([123])$/.exec(String(msg.role || ''));
+      if (cm) publishMotionCfg('cam' + cm[1]);
     } else if (msg.k === 'sync_req') {
       // 스태프·폰·TV가 접속/재접속하며 전체 상태를 요청
       const target = msg.from || msg.cid || '';
@@ -1224,7 +1283,7 @@
       // 🤡 탈출자 명단 · 🗣️ 참가자 이름 · 🎥 움직임 설정
       escapees: Array.isArray(s.escapees) ? s.escapees.slice(0, 20) : st.escapees.slice(0, 20),
       names: Array.isArray(s.names) ? s.names.slice(0, 2) : st.names.slice(0, 2),
-      motionCfg: s.motionCfg && typeof s.motionCfg === 'object' ? s.motionCfg : { enabled: !!st.motionOn, sound: st.motionSound },
+      motionCfg: { enabled: !!st.motionOn, sound: st.motionSound, threshold: Number(st.motionThreshold) || 3 },
       chatLogs: s.chatLogs.slice(0, 100),
       approvedIds: s.approvedIds.slice(0, 50),
       approvedStaff: OPS().approvedStaffOf(s),
@@ -1283,6 +1342,8 @@
     if (s.motionCfg && typeof s.motionCfg === 'object') {
       st.motionOn = s.motionCfg.enabled !== false;
       if (s.motionCfg.sound) st.motionSound = s.motionCfg.sound;
+      const thr = Number(s.motionCfg.threshold);
+      if (isFinite(thr) && thr > 0) st.motionThreshold = thr;
     }
     global.__EO_ROOM_STATE = s;
   }
@@ -1344,9 +1405,10 @@
     if (part.motionCfg && typeof part.motionCfg === 'object') {
       st.motionOn = part.motionCfg.enabled !== false;
       if (part.motionCfg.sound) st.motionSound = part.motionCfg.sound;
-      const ms = EO.$('#motionSound');
-      if (ms) ms.value = st.motionSound;
-      renderMotionAll();
+      const thr = Number(part.motionCfg.threshold);
+      if (isFinite(thr) && thr > 0) st.motionThreshold = thr;
+      syncMotionUI();
+      publishMotionCfg('all');
     }
     saveRoomState(part);
   }
@@ -1963,7 +2025,7 @@
     renderNames();
     renderTvScare();
     renderHealth(false);
-    renderMotionAll();
+    syncMotionUI();
   }
 
   // 🔋 폰 배터리 잔량 (getBattery 지원 기기만 payload.bat으로 보내온다)
@@ -2649,7 +2711,21 @@
     if (c) c.textContent = st.escapees.length + '명';
     const t = EO.$('#sawTimerOn');
     if (t) t.checked = !!st.sawTimer;
-    global.__EO_SAW_LIST = { names: st.escapees.slice(), pick: st.sawPick, timer: !!st.sawTimer };
+    const tg = EO.$('#sawTarget');
+    if (tg) tg.value = st.sawTarget || 'tv';
+    const sendBtn = EO.$('#btnSawSend');
+    if (sendBtn) sendBtn.textContent = '📺 송출 · ' + (GS_TARGET_LABEL[st.sawTarget || 'tv'] || st.sawTarget || 'tv');
+    global.__EO_SAW_LIST = {
+      names: st.escapees.slice(), pick: st.sawPick, timer: !!st.sawTimer,
+      target: st.sawTarget || 'tv'
+    };
+  }
+
+  // 쏘우·생체감지 공통 송출 대상 (TV / CAM 1~3 / 전체)
+  function sawTargetValue() {
+    const s = EO.$('#sawTarget');
+    st.sawTarget = s ? s.value : (st.sawTarget || 'tv');
+    return st.sawTarget;
   }
 
   function addEscapee() {
@@ -2681,15 +2757,18 @@
     const names = st.escapees.slice();
     const pick = st.sawPick || names[names.length - 1] || '';
     if (send) {
+      const target = sawTargetValue();
+      const to = GS_TARGET_LABEL[target] || target;
       // 화면만 띄운다 — 말은 [🗣️ 말하기] 버튼을 눌렀을 때만
       bus.pub('s', {
         k: 'tv_saw', names: names, name: pick, blackout: true,
-        startTimer: !!st.sawTimer
+        startTimer: !!st.sawTimer, target: target
       });
-      addLog('🤡 쏘우 오프닝 화면 → TV · 명단 ' + names.length + '명 (대사 대기)' +
+      addLog('🤡 쏘우 오프닝 화면 → ' + to + ' · 명단 ' + names.length + '명 (대사 대기)' +
         (st.sawTimer ? ' · 타이머 시작' : ''), 'warn', 'effect');
-      EO.toast('📺 TV 에 빌리 인형을 띄웠어요 · 대사를 입력하고 [🗣️ 말하기]', { ms: 2600 });
-      global.__EO_SAW_SEND = { names: names.slice(), name: pick, timer: !!st.sawTimer, at: Date.now() };
+      EO.toast('📺 ' + to + ' 에 빌리 인형을 띄웠어요 · 대사를 입력하고 [🗣️ 말하기]', { ms: 2600 });
+      global.__EO_SAW_SEND = { names: names.slice(), name: pick, timer: !!st.sawTimer, target: target, at: Date.now() };
+      st.sawLive = true;
     } else {
       EO.Visual.saw({ names: names, name: pick, blackout: false });
       global.__EO_SAW_PREVIEW = { names: names.slice(), name: pick, at: Date.now() };
@@ -2709,10 +2788,11 @@
       return false;
     }
     const pick = st.sawPick || st.escapees[st.escapees.length - 1] || '';
-    bus.pub('s', { k: 'tv_saw_speak', text: raw, name: pick, startTimer: !!st.sawTimer });
-    addLog('🤡 빌리 발화 → "' + raw.slice(0, 60) + (raw.length > 60 ? '…' : '') + '"', 'warn', 'effect');
-    EO.toast('🗣️ 빌리가 말합니다', { ms: 1800 });
-    global.__EO_SAW_SPEAK_SEND = { text: raw, at: Date.now() };
+    const target = sawTargetValue();
+    bus.pub('s', { k: 'tv_saw_speak', text: raw, name: pick, startTimer: !!st.sawTimer, target: target });
+    addLog('🤡 빌리 발화 → "' + raw.slice(0, 60) + (raw.length > 60 ? '…' : '') + '" (' + (GS_TARGET_LABEL[target] || target) + ')', 'warn', 'effect');
+    EO.toast('🗣️ 빌리가 말합니다 · ' + (GS_TARGET_LABEL[target] || target), { ms: 1800 });
+    global.__EO_SAW_SPEAK_SEND = { text: raw, target: target, at: Date.now() };
     EO.haptic(10);
     return true;
   }
@@ -2720,29 +2800,34 @@
   // 🤡 직쏘 원음 ("안녕하신가.")
   function voiceSaw() {
     const pick = st.sawPick || st.escapees[st.escapees.length - 1] || '';
-    bus.pub('s', { k: 'tv_saw_voice', text: '안녕하신가.', name: pick, startTimer: !!st.sawTimer });
-    addLog('🤡 직쏘 원음 → "안녕하신가."', 'warn', 'effect');
+    const target = sawTargetValue();
+    bus.pub('s', { k: 'tv_saw_voice', text: '안녕하신가.', name: pick, startTimer: !!st.sawTimer, target: target });
+    addLog('🤡 직쏘 원음 → "안녕하신가." (' + (GS_TARGET_LABEL[target] || target) + ')', 'warn', 'effect');
     EO.toast('🤡 직쏘 원음 재생', { ms: 1600 });
-    global.__EO_SAW_VOICE_SEND = { at: Date.now() };
+    global.__EO_SAW_VOICE_SEND = { target: target, at: Date.now() };
     EO.haptic(10);
     return true;
   }
 
   // 📺 글리치로 끄기 — CRT 노이즈 뒤 검은 화면
   function glitchSaw() {
-    bus.pub('s', { k: 'tv_saw_glitch', blackout: true, startTimer: !!st.sawTimer });
-    addLog('📺 쏘우 · 글리치로 끄기' + (st.sawTimer ? ' · 타이머 시작' : ''), 'dim');
+    const target = sawTargetValue();
+    st.sawLive = false;
+    bus.pub('s', { k: 'tv_saw_glitch', blackout: true, startTimer: !!st.sawTimer, target: target });
+    addLog('📺 쏘우 · 글리치로 끄기 (' + (GS_TARGET_LABEL[target] || target) + ')' + (st.sawTimer ? ' · 타이머 시작' : ''), 'dim');
     EO.toast('📺 브라운관이 꺼집니다', { ms: 2000 });
-    global.__EO_SAW_GLITCH_SEND = { at: Date.now(), startTimer: !!st.sawTimer };
+    global.__EO_SAW_GLITCH_SEND = { target: target, at: Date.now(), startTimer: !!st.sawTimer };
     return true;
   }
 
   function stopSaw() {
+    const target = sawTargetValue();
+    st.sawLive = false;
     try { EO.Visual.sawStop(); } catch (e) { /* 무시 */ }
-    bus.pub('s', { k: 'tv_saw_stop' });
-    bus.pub('s', { k: 'fx', kind: 'blackout_off', target: 'tv' });
-    bus.pub('s', { k: 'fx', kind: 'stop', target: 'tv' });
-    addLog('🤡 쏘우 오프닝 해제', 'dim');
+    bus.pub('s', { k: 'tv_saw_stop', target: target });
+    bus.pub('s', { k: 'fx', kind: 'blackout_off', target: target });
+    bus.pub('s', { k: 'fx', kind: 'stop', target: target });
+    addLog('🤡 쏘우 오프닝 해제 (' + (GS_TARGET_LABEL[target] || target) + ')', 'dim');
     EO.toast('🤡 쏘우 오프닝 · 화면 복귀', { ms: 2000 });
   }
 
@@ -2777,6 +2862,14 @@
     return names;
   }
 
+  // 🗣️ 귓속말로 나갈 대사 — 입력한 문장이면 그대로, 이름 한 단어면 무서운 대사를 붙인다
+  function whisperLine(raw) {
+    const t = String(raw || '').trim();
+    if (!t) return '';
+    const isSentence = /[\s?!.,~]/.test(t) || t.length >= 4;
+    return isSentence ? t : (t + '아… 거기 서 있지 마…');
+  }
+
   function sendWhisperName() {
     const names = namesFromInputs();
     saveRoomState({ names: names });   // 입력한 이름은 ROOM_STATE 에 남긴다
@@ -2790,13 +2883,16 @@
     const sel = EO.$('#whisperTarget');
     const target = sel ? sel.value : 'cam3';
     who.slice(0, 2).forEach((n) => {
-      bus.pub('s', { k: 'fx', kind: 'whisper_name', name: n, text: n + '아… 거기 서 있지 마…', target: target });
+      bus.pub('s', { k: 'fx', kind: 'whisper_name', name: n, text: whisperLine(n), target: target });
     });
     // 관제실에서도 같은 목소리를 미리 들어본다
     previewWhisper(who[0]);
-    addLog('🗣️ 이름 귓속말 · ' + who.join(', ') + ' → ' + (GS_TARGET_LABEL[target] || target), 'warn', 'effect');
-    EO.toast('🗣️ "' + who[0] + '아… 거기 서 있지 마…" → ' + (GS_TARGET_LABEL[target] || target), { ms: 3000 });
-    global.__EO_WHISPER_SEND = { names: who.slice(0, 2), target: target, at: Date.now() };
+    addLog('🗣️ 귓속말 · "' + whisperLine(who[0]) + '" → ' + (GS_TARGET_LABEL[target] || target), 'warn', 'effect');
+    EO.toast('🗣️ "' + whisperLine(who[0]) + '" → ' + (GS_TARGET_LABEL[target] || target), { ms: 3000 });
+    global.__EO_WHISPER_SEND = {
+      names: who.slice(0, 2), target: target, at: Date.now(),
+      lines: who.slice(0, 2).map(whisperLine), text: whisperLine(who[0])
+    };
     return true;
   }
 
@@ -2804,7 +2900,7 @@
     if (st.preview === false) return false;
     try {
       if (!EO.Sound.armed) EO.Sound.arm();
-      return EO.Sound.whisperName(name, { text: name + '아… 거기 서 있지 마…' });
+      return EO.Sound.whisperName(name, { text: whisperLine(name) });
     } catch (e) { return false; }
   }
 
@@ -2817,6 +2913,8 @@
       cb.setAttribute('aria-pressed', st.cctv ? 'true' : 'false');
       cb.textContent = st.cctv ? '👁️ CCTV 생체감지 켜짐' : '👁️ CCTV 빈 허공 생체감지';
     }
+    const ct = EO.$('#cctvTarget');
+    if (ct) ct.value = st.cctvTarget || 'tv';
     const sv = EO.$('#silStep');
     if (sv) sv.textContent = st.silStep + ' / 5';
     const rb = EO.$('#btnRunaway');
@@ -2826,14 +2924,18 @@
       rb.textContent = st.runaway ? '⏱️ 타이머 폭주 해제' : '⏱️ 타이머 폭주 ("늦었어")';
     }
     const s = EO.$('#tvScareState');
-    if (s) s.textContent = [st.cctv ? 'CCTV' : '', st.silStep ? '실루엣 ' + st.silStep : '', st.runaway ? '폭주' : ''].filter(Boolean).join(' · ') || '대기';
-    global.__EO_CTL_TVSCARE = { cctv: !!st.cctv, silhouette: st.silStep, runaway: !!st.runaway };
+    if (s) s.textContent = [st.cctv ? 'CCTV ' + (GS_TARGET_LABEL[st.cctvTarget || 'tv'] || st.cctvTarget) : '', st.silStep ? '실루엣 ' + st.silStep : '', st.runaway ? '폭주' : ''].filter(Boolean).join(' · ') || '대기';
+    global.__EO_CTL_TVSCARE = { cctv: !!st.cctv, cctvTarget: st.cctvTarget || 'tv', silhouette: st.silStep, runaway: !!st.runaway };
   }
 
-  function setCctv(on) {
+  function setCctv(on, target) {
     st.cctv = !!on;
-    bus.pub('s', { k: 'cctv_ghost', on: st.cctv, target: 'tv' });
-    addLog('👁️ CCTV 빈 허공 생체감지 ' + (st.cctv ? 'ON' : 'OFF') + ' → TV', 'warn', 'effect');
+    const sel = EO.$('#cctvTarget');
+    st.cctvTarget = target || (sel ? sel.value : (st.cctvTarget || 'tv'));
+    bus.pub('s', { k: 'cctv_ghost', on: st.cctv, spot: st.cctvSpot || 0, target: st.cctvTarget });
+    const to = GS_TARGET_LABEL[st.cctvTarget] || st.cctvTarget;
+    addLog('👁️ CCTV 빈 허공 생체감지 ' + (st.cctv ? 'ON' : 'OFF') + ' → ' + to, 'warn', 'effect');
+    global.__EO_CTL_CCTV_SEND = { on: st.cctv, target: st.cctvTarget, at: Date.now() };
     renderTvScare();
   }
 
@@ -2941,28 +3043,81 @@
 
   /* ---------------- 🎥 움직임 감지 ---------------- */
 
+  const MOTION_BADGE_MS = 6000;   // 관제실 타일 배지를 띄우는 시간
+
+  // 토글·감도·효과음 UI 를 현재 상태(st)에 맞춘다 — 마운트 직후·ROOM_STATE 복구 후 화면과 실제가 어긋나지 않게
+  function syncMotionUI() {
+    const b = EO.$('#btnMotionToggle');
+    if (b) {
+      b.classList.toggle('btn-on', !!st.motionOn);
+      b.setAttribute('aria-pressed', st.motionOn ? 'true' : 'false');
+      b.textContent = st.motionOn ? '🎥 움직임 감지 켜짐' : '🎥 움직임 감지 꺼짐';
+    }
+    const s = EO.$('#motionState');
+    if (s) s.textContent = st.motionOn ? '켜짐' : '꺼짐';
+    const sel = EO.$('#motionSound');
+    if (sel) sel.value = st.motionSound;
+    const sen = EO.$('#motionSens');
+    if (sen) {
+      const v = String(Number(st.motionThreshold) || 3);
+      sen.value = v;
+      // 저장된 값이 목록에 없으면(직접 지정) 목록에 한 칸 더해 표시한다
+      if (sen.value !== v) {
+        const o = document.createElement('option');
+        o.value = v; o.textContent = v + '%';
+        sen.appendChild(o);
+        sen.value = v;
+      }
+    }
+    renderMotionAll();
+    return true;
+  }
+
+  // 관제실 → 폰( cam1~3 ) 움직임 설정 배포. target 을 생략하면 전 기기
+  function publishMotionCfg(target) {
+    if (!bus || !bus.connected) return false;
+    return bus.pub('s', {
+      k: 'motion_cfg', enabled: !!st.motionOn, sound: st.motionSound,
+      threshold: Number(st.motionThreshold) || 3, target: target || 'all'
+    });
+  }
+
   function renderMotion(n) {
     const b = EO.$('#mo' + n);
     if (!b) return;
     const m = st.motionAt[n];
-    const fresh = !!(m && Date.now() - m.at < 8000);
+    const fresh = !!(m && Date.now() - m.at < MOTION_BADGE_MS);
     b.hidden = !fresh;
     if (fresh) b.textContent = '🚨 움직임 감지! ' + Math.round(m.level || 0) + '%';
+    // 소리 내기 버튼도 같은 시간만큼 확실히 강조한다
+    const snd = EO.$('.cam-motion-snd[data-msnd="' + n + '"]');
+    if (snd) snd.classList.toggle('hot', fresh && !!st.motionOn);
     global['__EO_CTL_MOTION' + n] = { cam: n, at: m ? m.at : 0, fresh: fresh, level: m ? m.level : 0 };
   }
 
   function renderMotionAll() {
     [1, 2, 3].forEach(renderMotion);
-    global.__EO_CTL_MOTION = { on: !!st.motionOn, sound: st.motionSound, at: st.motionAt };
+    global.__EO_CTL_MOTION = { on: !!st.motionOn, sound: st.motionSound, threshold: Number(st.motionThreshold) || 3, at: st.motionAt };
   }
 
   function handleMotionAlert(msg) {
     const n = Number(msg.cam) || 0;
     if (!n) return;
-    st.motionAt[n] = { at: Date.now(), level: Number(msg.level) || 0 };
+    const level = Math.round((Number(msg.level) || 0) * 10) / 10;
+    const now = Date.now();
+    st.motionAt[n] = { at: now, level: level };
     renderMotion(n);
-    addLog('🎥 CAM ' + n + ' 움직임 감지 (' + Math.round(Number(msg.level) || 0) + '%)', 'warn', 'effect');
-    setTimeout(() => renderMotion(n), 8200);
+    // 배지는 매번 갱신하지만, 로그(전 기기 브로드캐스트)는 캠당 8초에 한 줄만 남긴다
+    // — 2.5초마다 찍히면 현장 로그가 움직임으로 덜어져 중요 기록이 밀려난다
+    st.motionLogAt = st.motionLogAt || {};
+    if (now - (st.motionLogAt[n] || 0) >= 8000) {
+      st.motionLogAt[n] = now;
+      addLog('🎥 CAM ' + n + ' 움직임 감지 (' + level + '%)', 'warn', 'effect');
+    }
+    global.__EO_CTL_MOTION_HIT = { cam: n, level: level, at: now };
+    st.motionTimers = st.motionTimers || {};
+    clearTimeout(st.motionTimers[n]);
+    st.motionTimers[n] = setTimeout(() => renderMotion(n), MOTION_BADGE_MS + 200);
   }
 
   function sendMotionSound(n, btn) {
@@ -2977,17 +3132,24 @@
 
   function setMotion(on) {
     st.motionOn = !!on;
-    const b = EO.$('#btnMotionToggle');
-    if (b) {
-      b.classList.toggle('btn-on', st.motionOn);
-      b.setAttribute('aria-pressed', st.motionOn ? 'true' : 'false');
-      b.textContent = st.motionOn ? '🎥 움직임 감지 켜짐' : '🎥 움직임 감지 꺼짐';
-    }
-    const s = EO.$('#motionState');
-    if (s) s.textContent = st.motionOn ? '켜짐' : '꺼짐';
-    bus.pub('s', { k: 'motion_cfg', enabled: st.motionOn, target: 'all' });
-    saveRoomState({ motionCfg: { enabled: st.motionOn, sound: st.motionSound } });
-    global.__EO_CTL_MOTION_CFG = { on: st.motionOn, sound: st.motionSound };
+    syncMotionUI();
+    publishMotionCfg('all');
+    saveRoomState({ motionCfg: { enabled: st.motionOn, sound: st.motionSound, threshold: st.motionThreshold } });
+    global.__EO_CTL_MOTION_CFG = { on: st.motionOn, sound: st.motionSound, threshold: st.motionThreshold };
+    EO.toast(st.motionOn ? '🎥 움직임 감지 켜짐 · 감도 ' + st.motionThreshold + '%' : '🎥 움직임 감지 꺼짐', { ms: 2400 });
+    return st.motionOn;
+  }
+
+  function setMotionThreshold(v) {
+    const thr = Number(v);
+    if (!isFinite(thr) || thr <= 0) return st.motionThreshold;
+    st.motionThreshold = thr;
+    syncMotionUI();
+    publishMotionCfg('all');
+    saveRoomState({ motionCfg: { enabled: st.motionOn, sound: st.motionSound, threshold: st.motionThreshold } });
+    global.__EO_CTL_MOTION_CFG = { on: st.motionOn, sound: st.motionSound, threshold: st.motionThreshold };
+    EO.toast('🎥 움직임 감도 ' + thr + '% 로 조절', { ms: 2400 });
+    return thr;
   }
 
   /* ---------------- 🎙 도청 에코 / 초자연 소리 / 🪫 가짜 배터리 ---------------- */
