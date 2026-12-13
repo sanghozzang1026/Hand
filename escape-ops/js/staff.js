@@ -53,7 +53,12 @@
     camFold: false,
     camFocus: 0,
     snapReqAt: 0,
-    snapFrames: 0
+    snapFrames: 0,
+    // ❌ 오답 카운터 (숨은 스태프) + 🗣️ 참가자 이름
+    wrong: 0,
+    wrongSound: 'door_knock_real',
+    wrongTarget: 'all',
+    names: []
   };
 
   let root = null;
@@ -204,6 +209,39 @@
             CHECK.map((c, i) => '<label class="ck check-item"><input type="checkbox" data-check="' + i + '"><span>' + c + '</span></label>').join('') +
           '</div>' +
           '<button class="btn btn-sm btn-blood" id="btnTeamReady">✅ 다음 팀 준비 완료 (초기화)</button>' +
+        '</section>' +
+
+        '<section class="panel staff-card staff-wrong">' +
+          '<div class="panel-h"><span>❌ 오답 카운터 (숨은 스태프)</span><small id="wrongState">0/3</small></div>' +
+          '<button class="btn btn-blood wrong-plus" id="btnWrongPlus">+1 오답</button>' +
+          '<div class="wrong-row">' +
+            '<b id="wrongCount">0</b>' +
+            '<span id="wrongHint">3회부터 소리 트랩 자동 발동</span>' +
+            '<button class="btn btn-sm btn-ghost" id="btnWrongReset">초기화</button>' +
+          '</div>' +
+          '<div class="wrong-sel">' +
+            '<select class="sel-mini" id="wrongSound" aria-label="오답 트랩 소리">' +
+              '<option value="door_knock_real">🚪 문 두드리는 소리</option>' +
+              '<option value="knife_slash">🔪 칼로 베는 소리</option>' +
+              '<option value="slam">🚪 철문 쾅</option>' +
+              '<option value="ghost_scream">👻 비명</option>' +
+            '</select>' +
+            '<select class="sel-mini" id="wrongTarget" aria-label="오답 트랩 스피커">' +
+              '<option value="all">전체 스피커</option>' +
+              '<option value="tv">TV</option>' +
+              '<option value="cam1">CAM 1</option>' +
+              '<option value="cam2">CAM 2</option>' +
+              '<option value="cam3">CAM 3</option>' +
+            '</select>' +
+          '</div>' +
+          '<div class="tool-sec">' +
+            '<div class="tool-k"><span>🗣️ 참가자 실제 이름 (관제실 귓속말)</span><small id="staffNamesState">0/2</small></div>' +
+            '<div class="saw-row">' +
+              '<input id="staffName1" class="staff-input" placeholder="이름 1" maxlength="12">' +
+              '<input id="staffName2" class="staff-input" placeholder="이름 2" maxlength="12">' +
+              '<button class="btn btn-sm btn-blood" id="btnStaffNames">저장</button>' +
+            '</div>' +
+          '</div>' +
         '</section>' +
 
         '<section class="panel staff-card staff-radio">' +
@@ -376,6 +414,24 @@
     $('#radioText').addEventListener('keydown', (e) => {
       if (e.key === 'Enter') { e.preventDefault(); $('#btnRadioSend').click(); }
     });
+
+    // ❌ 오답 카운터 (숨은 스태프) — 3회 이상이면 자동으로 소리 트랩
+    const wp = $('#btnWrongPlus');
+    if (wp) wp.addEventListener('click', () => bumpWrong());
+    const wr = $('#btnWrongReset');
+    if (wr) wr.addEventListener('click', () => resetWrong(true));
+    const ws = $('#wrongSound');
+    if (ws) ws.addEventListener('change', () => { st.wrongSound = ws.value; saveWrong(); });
+    const wt = $('#wrongTarget');
+    if (wt) wt.addEventListener('change', () => { st.wrongTarget = wt.value; saveWrong(); });
+    const n1 = $('#staffName1');
+    const n2 = $('#staffName2');
+    if (n1) n1.addEventListener('input', onNamesInput);
+    if (n2) n2.addEventListener('input', onNamesInput);
+    const nb = $('#btnStaffNames');
+    if (nb) nb.addEventListener('click', saveNames);
+    loadWrong();
+    renderWrong();
 
     $('#btnListen').addEventListener('click', () => {
       armStaff('listen');
@@ -756,6 +812,10 @@
       EO.OpsLog.patch(st.room, { approvedIds: state.approvedIds });
       if (!st.approved && state.approvedIds.indexOf(st.staffId) >= 0) enterStaff(false);
     }
+    if (Array.isArray(state.names)) {
+      st.names = state.names.slice(0, 2).map((n) => String(n || '').slice(0, 12));
+      paintNames();
+    }
     global.__EO_ROOM_STATE = state;
   }
 
@@ -1104,6 +1164,15 @@
   }
 
   function onState(msg) {
+    if (msg.k === 'health_ping') {
+      // 🩺 전 기기 헬스체크
+      if (EO.Health && bus) {
+        EO.Health.report('staff', { label: st.nick || '스태프', nick: st.nick || '' }).then((rep) => {
+          if (bus) bus.pub('s', Object.assign({ k: 'health_pong' }, rep));
+        }).catch(() => { /* 무시 */ });
+      }
+      return;
+    }
     if (msg.k === 'sync_state') {
       if (msg.target && bus && msg.target !== bus.clientId) return;
       applyRoomState(msg.state);
@@ -1150,6 +1219,102 @@
       st.lastControl = Date.now();
     }
     renderOnline();
+  }
+
+  /* ---------------- ❌ 오답 카운터 (숨은 스태프) ---------------- */
+
+  function loadWrong() {
+    const s = EO.store.get('wrong_' + st.room, null);
+    if (s && typeof s === 'object') {
+      st.wrong = Math.max(0, Math.min(99, Number(s.count) || 0));
+      if (s.sound) st.wrongSound = s.sound;
+      if (s.target) st.wrongTarget = s.target;
+    }
+    const names = EO.store.get('names_' + st.room, []);
+    st.names = Array.isArray(names) ? names.slice(0, 2).map((n) => String(n || '').slice(0, 12)) : [];
+    const ws = EO.$('#wrongSound');
+    if (ws) ws.value = st.wrongSound;
+    const wt = EO.$('#wrongTarget');
+    if (wt) wt.value = st.wrongTarget;
+    paintNames();
+  }
+
+  function saveWrong() {
+    EO.store.set('wrong_' + st.room, { count: st.wrong, sound: st.wrongSound, target: st.wrongTarget });
+  }
+
+  function renderWrong() {
+    const c = EO.$('#wrongCount');
+    if (c) c.textContent = String(st.wrong);
+    const s = EO.$('#wrongState');
+    if (s) s.textContent = st.wrong >= 3 ? st.wrong + '+ / 3' : st.wrong + '/3';
+    const hint = EO.$('#wrongHint');
+    if (hint) hint.textContent = st.wrong >= 3 ? '🚨 트랩 발동 · 누를 때마다 다시 울림' : (3 - st.wrong) + '회 더 틀리면 소리 트랩';
+    const card = EO.$('.staff-wrong');
+    if (card) card.classList.toggle('armed', st.wrong >= 3);
+    global.__EO_STAFF_WRONG = {
+      count: st.wrong, fired: st.wrong >= 3, sound: st.wrongSound, target: st.wrongTarget,
+      threshold: 3, label: st.wrong >= 3 ? st.wrong + '+' : st.wrong + '/3'
+    };
+  }
+
+  function bumpWrong() {
+    st.wrong = Math.min(99, st.wrong + 1);
+    saveWrong();
+    renderWrong();
+    if (st.wrong >= 3) fireWrongTrap('count');
+    return st.wrong;
+  }
+
+  function resetWrong(manual) {
+    st.wrong = 0;
+    saveWrong();
+    renderWrong();
+    if (manual) EO.toast('❌ 오답 카운터 초기화', { ms: 1800 });
+    return 0;
+  }
+
+  // 3회 이상이면 선택한 스피커로 공포 효과음을 보낸다 (이 전용 트랩 창만 허용)
+  function fireWrongTrap(reason) {
+    if (st.wrong < 3) return false;
+    const sound = st.wrongSound || 'door_knock_real';
+    const target = st.wrongTarget || 'all';
+    if (bus && bus.connected) bus.pub('s', { k: 'fx', kind: 'sound', sound: sound, target: target });
+    try { EO.Sound.play(sound); } catch (e) { /* 무시 */ }
+    try {
+      if (EO.OpsLog) EO.OpsLog.emit(st.room, { text: '오답 ' + st.wrong + '회 · 소리 트랩 ' + sound + ' → ' + target, category: 'effect', actor: st.nick || '스태프' });
+    } catch (e) { /* 무시 */ }
+    EO.toast('❌ 오답 ' + st.wrong + '회 — 소리 트랩 발동!', { tone: 'warn', ms: 2600 });
+    global.__EO_STAFF_WRONG_TRAP = { count: st.wrong, sound: sound, target: target, at: Date.now(), reason: reason || '' };
+    return true;
+  }
+
+  /* ---------------- 🗣️ 참가자 실제 이름 ---------------- */
+
+  function paintNames() {
+    const a = EO.$('#staffName1');
+    const b = EO.$('#staffName2');
+    if (a && document.activeElement !== a) a.value = st.names[0] || '';
+    if (b && document.activeElement !== b) b.value = st.names[1] || '';
+    const s = EO.$('#staffNamesState');
+    if (s) s.textContent = st.names.filter(Boolean).length + '/2';
+    global.__EO_STAFF_NAMES = st.names.slice();
+  }
+
+  function onNamesInput() {
+    const a = EO.$('#staffName1');
+    const b = EO.$('#staffName2');
+    st.names = [a ? a.value.trim().slice(0, 12) : '', b ? b.value.trim().slice(0, 12) : ''];
+    const s = EO.$('#staffNamesState');
+    if (s) s.textContent = st.names.filter(Boolean).length + '/2';
+  }
+
+  function saveNames() {
+    onNamesInput();
+    EO.store.set('names_' + st.room, st.names);
+    if (bus) bus.pub('s', { k: 'room_patch', from: 'staff', patch: { names: st.names.slice() } });
+    EO.toast('🗣️ 이름 저장 · ' + (st.names.filter(Boolean).join(', ') || '없음'), { ms: 2400 });
+    return st.names.slice();
   }
 
   /* ---------------- 상황판 ---------------- */

@@ -69,6 +69,23 @@
 
   function onState(msg) {
     if (!msg) return;
+    if (msg.k === 'health_ping') {
+      // 🩺 전 기기 헬스체크 — 서랍 폰도 배터리·오디오를 사실대로 보고한다
+      if (EO.Health && bus) {
+        EO.Health.report('drawer', { label: '서랍 폰', armed: !!st.armed }).then((rep) => {
+          if (bus) bus.pub('s', Object.assign({ k: 'health_pong' }, rep));
+        }).catch(() => { /* 무시 */ });
+      }
+      return;
+    }
+    if (msg.k === 'fx') {
+      if (msg.target && msg.target !== 'drawer' && msg.target !== 'all') return;
+      if (msg.kind === 'battery_die') { EO.Visual.batteryDie({ stepMs: msg.stepMs }); return; }
+      if (msg.kind === 'battery_die_off') { EO.Visual.batteryDieOff(); return; }
+      if (msg.kind === 'ghost') { EO.Visual.ghost(null, msg.ghost || 'noise_ghost', { ms: msg.ms }); return; }
+      if (msg.kind === 'ghost_off') { EO.Visual.ghostOff(); return; }
+      if (msg.kind === 'stop') { EO.Sound.stop(); EO.Visual.clearAll(null); return; }
+    }
     if (msg.k === 'ghost_sms') {
       // 이 폰은 '서랍 폰'에게 보낸 문자만 받는다 (다른 대상 메시지는 무시)
       if (msg.target && msg.target !== 'drawer') return;

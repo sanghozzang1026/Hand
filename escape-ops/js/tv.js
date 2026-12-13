@@ -15,7 +15,11 @@
     lastHint: '',
     blackout: false,
     ghostOn: false,
-    ghostTimer: 0
+    ghostTimer: 0,
+    cctv: false,
+    silhouette: 0,
+    runaway: false,
+    runawayTimer: 0
   };
 
   let root = null;
@@ -228,6 +232,9 @@
     } else if (msg.k === 'panic') {
       // 🛑 비상 정지 — 화면 연출·사운드·유튜브 즉시 종료
       hideGhost();
+      if (st.runaway) setRunaway(false);
+      setCctv(false);
+      setSilhouette(0);
       EO.Panic.fire(msg.from || '전체');
     } else if (msg.k === 'tv_ghost') {
       showGhost(msg.text, msg.showEyes, msg.opacity, msg.durationMs);
@@ -236,7 +243,108 @@
     } else if (msg.k === 'noise_alert') {
       // 👻 폰이 소음 초과를 알리면 TV 화면에도 즉시 띄운다
       fireNoiseScare(msg.cam, msg.volume);
+    } else if (msg.k === 'health_ping') {
+      // 🩺 전 기기 헬스체크
+      if (EO.Health && bus) {
+        EO.Health.report('tv', { label: 'TV', armed: !!st.armed }).then((rep) => {
+          if (bus) bus.pub('s', Object.assign({ k: 'health_pong' }, rep));
+        }).catch(() => { /* 무시 */ });
+      }
+    } else if (msg.k === 'cctv_ghost') {
+      setCctv(msg.on !== false, msg.spot);
+    } else if (msg.k === 'tv_silhouette') {
+      setSilhouette(msg.step || 0);
+    } else if (msg.k === 'tv_saw') {
+      startSaw(msg);
+    } else if (msg.k === 'tv_saw_stop') {
+      EO.Visual.sawStop();
+      EO.Visual.blackoutOff();
+    } else if (msg.k === 'tv_timer_runaway') {
+      setRunaway(msg.on !== false);
+    } else if (msg.k === 'whisper_name') {
+      if (msg.target === 'all' || msg.target === 'tv') EO.Sound.whisperName(msg.name, { text: msg.text });
     }
+  }
+
+  /* ---------------- 🤡 쏘우(SAW) 오프닝 ---------------- */
+
+  function startSaw(msg) {
+    st.blackout = false;
+    const r = EO.$('#tvRoot');
+    if (r) r.classList.remove('is-black');
+    setCctv(false);
+    setSilhouette(0);
+    if (st.runaway) setRunaway(false);
+    EO.Visual.saw({
+      names: Array.isArray(msg.names) ? msg.names : [],
+      name: msg.name || '',
+      speak: msg.speak !== false,
+      ms: msg.ms,
+      blackout: msg.blackout !== false,
+      onEnd: () => {
+        global.__EO_TV_SAW_DONE = { at: Date.now(), startTimer: !!msg.startTimer };
+        if (msg.startTimer && bus) bus.pub('s', { k: 'saw_done', startTimer: true, from: 'tv' });
+      }
+    });
+    global.__EO_TV_SAW = { active: true, names: msg.names || [], name: msg.name || '', at: Date.now(), startTimer: !!msg.startTimer };
+  }
+
+  /* ---------------- 👁️ CCTV 빈 허공 생체감지 ---------------- */
+
+  function setCctv(on, spot) {
+    st.cctv = !!on;
+    if (st.cctv) EO.Visual.cctv(true, { spot: spot || 0 });
+    else EO.Visual.cctvOff();
+    global.__EO_TV_CCTV_ON = st.cctv;
+    return st.cctv;
+  }
+
+  /* ---------------- 👣 실루엣 접근 ---------------- */
+
+  function setSilhouette(step) {
+    st.silhouette = Math.max(0, Math.min(5, Number(step) || 0));
+    EO.Visual.silhouette(st.silhouette);
+    global.__EO_TV_SIL_STEP = st.silhouette;
+    return st.silhouette;
+  }
+
+  /* ---------------- ⏱️ 타이머 폭주 ("늦었어") ---------------- */
+
+  function setRunaway(on) {
+    st.runaway = !!on;
+    const el = EO.$('#tvTimer');
+    clearInterval(st.runawayTimer);
+    st.runawayTimer = 0;
+    if (!st.runaway) {
+      if (el) { el.classList.remove('runaway', 'late'); }
+      renderTimer();
+      global.__EO_TV_RUNAWAY = { active: false, at: Date.now() };
+      return false;
+    }
+    const seq = ['01:30', '00:45', '00:12', '00:00'];
+    let i = 0;
+    const glyphs = '#@%&$*!?';
+    global.__EO_TV_RUNAWAY = { active: true, phase: 'running', sequence: seq.slice(), at: Date.now(), late: false };
+    if (el) el.classList.add('runaway');
+    const step = () => {
+      if (!st.runaway || !el) return;
+      if (i < seq.length) {
+        const g = glyphs.charAt(Math.floor(Math.random() * glyphs.length));
+        el.textContent = seq[i] + (Math.random() < 0.6 ? ' ' + g + g : '');
+        i++;
+      } else {
+        el.textContent = '늦었어';
+        el.classList.remove('runaway');
+        el.classList.add('late');
+        const lab = EO.$('#tvTimerLabel');
+        if (lab) lab.textContent = '시간 종료';
+        global.__EO_TV_RUNAWAY = { active: true, phase: 'late', sequence: seq.slice(), at: Date.now(), late: true, text: '늦었어' };
+        return;   // 늦었어 로 멈춘다 (해제 전까지)
+      }
+      st.runawayTimer = setTimeout(step, 330);
+    };
+    step();
+    return true;
   }
 
   function applyRoomState(state) {
@@ -289,12 +397,21 @@
     else if (msg.kind === 'blackout') EO.Visual.blackout(layer, (msg.dur === undefined || msg.dur === null) ? 4500 : msg.dur);
     else if (msg.kind === 'blackout_off') EO.Visual.blackoutOff();
     else if (msg.kind === 'alert') { EO.Visual.alert(layer, '긴급 경고'); if (st.armed) EO.Sound.play('siren'); }
+    else if (msg.kind === 'ghost') EO.Visual.ghost(layer, msg.ghost || msg.art || 'noise_ghost', { ms: msg.ms });
+    else if (msg.kind === 'ghost_off') EO.Visual.ghostOff();
+    else if (msg.kind === 'whisper_name') EO.Sound.whisperName(msg.name, { text: msg.text });
+    else if (msg.kind === 'tinnitus') EO.Sound.tinnitusDrop({ seconds: msg.seconds });
+    else if (msg.kind === 'clock_warp') EO.Sound.clockWarp();
+    else if (msg.kind === 'breath_pan') EO.Sound.breathPan(msg.pan);
+    else if (msg.kind === 'battery_die') EO.Visual.batteryDie({ stepMs: msg.stepMs });
+    else if (msg.kind === 'battery_die_off') EO.Visual.batteryDieOff();
     else if (msg.kind === 'stop') { EO.Sound.stop(); EO.Visual.clearAll(layer); }
   }
 
   function renderTimer() {
     const el = EO.$('#tvTimer');
     if (!el) return;
+    if (st.runaway) return;   // ⏱️ 폭주 중에는 실제 타이머가 글자를 덮어쓰지 않는다
     const v = st.timer.value();
     el.textContent = EO.fmt(v);
     el.classList.toggle('warn', v <= 60000 && v > 0);
@@ -332,6 +449,10 @@
   function unmount() {
     cancelAnimationFrame(rafId);
     clearInterval(uiTimer);
+    clearTimeout(st.runawayTimer);
+    try { EO.Visual.cctvOff(); } catch (e) { /* 무시 */ }
+    try { EO.Visual.silhouetteReset(); } catch (e) { /* 무시 */ }
+    try { EO.Visual.sawStop(); } catch (e) { /* 무시 */ }
     document.body.classList.remove('tv-body');
   }
 

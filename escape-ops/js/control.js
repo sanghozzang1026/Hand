@@ -68,6 +68,37 @@
   const GHOST = ['뒤돌아보지 마', '발밑을 봐', '아직 한 명 더 있어', '숨 쉬지 마'];
   const DRAWER_SMS = ['너 지금 내 자리 앞에 서 있어.', '방금 문 뒤에서 소리 들렸지?', '고개 들지 마. 천장 보지 마.'];
 
+  // 👻 귀신 화면 7종 — fx.js 의 GhostArt 목록을 그대로 쓴다 (이미지 · 이름 · 썸네일 동일)
+  const GHOST_FALLBACK = [
+    { key: 'noise_ghost', label: '🚪 문 두드리는 귀신', url: './assets/img/noise_ghost.gif' },
+    { key: 'ghost_red_skull', label: '😈 붉은 해골', url: './assets/img/ghost_red_skull.jpg' },
+    { key: 'ghost_clockwork_doll', label: '🪆 태엽 인형', url: './assets/img/ghost_clockwork_doll.jpg' },
+    { key: 'ghost_red_dog', label: '🩸 붉은 괴물', url: './assets/img/ghost_red_dog.jpg' },
+    { key: 'ghost_boiled_one', label: '👁️ 붉은 얼굴', url: './assets/img/ghost_boiled_one.jpg' },
+    { key: 'ghost_blood_tears', label: '🩸 피눈물 귀신', url: './assets/img/ghost_blood_tears.jpg' },
+    { key: 'ghost_stare', label: '😶 응시하는 얼굴', url: './assets/img/ghost_stare.jpg' }
+  ];
+  const GS_SOUNDS = [
+    { key: '', label: '🔇 무음' },
+    { key: 'ghost_scream', label: '👻 귀신 비명' },
+    { key: 'scream', label: '😱 내장 비명' },
+    { key: 'siren_zombie', label: '🚨 사이렌' },
+    { key: 'ghost_laugh', label: '🤡 기괴한 웃음' },
+    { key: 'whisper_scary', label: '🗣️ 귀신 속삭임' },
+    { key: 'slam', label: '🚪 철문 쿵' },
+    { key: 'knife_slash', label: '🔪 칼 베는 소리' }
+  ];
+
+  function ghostList() {
+    try {
+      if (global.EO && EO.Visual && typeof EO.Visual.ghosts === 'function') {
+        const l = EO.Visual.ghosts();
+        if (Array.isArray(l) && l.length) return l;
+      }
+    } catch (e) { /* 무시 */ }
+    return GHOST_FALLBACK;
+  }
+
   let relayTimers = [];
   let tensionTimer = 0;
 
@@ -112,7 +143,35 @@
     // ROOM_STATE (단일 상태 저장) — 새로고침·재접속에도 이어지는 값
     endTime: 0,
     roomState: null,
-    joins: []
+    joins: [],
+    // 👻 귀신 + 소리 선택 송출
+    gsTargets: ['all'],
+    ghostKind: 'noise_ghost',
+    gsSound: '',
+    // 🤡 쏘우(SAW) 오프닝 & 탈출자 명단
+    escapees: [],
+    sawPick: '',
+    sawTimer: false,
+    // 🗣️ 참가자 이름 귀속말
+    names: ['', ''],
+    // 📺 TV 공포 연출
+    cctv: false,
+    silStep: 0,
+    runaway: false,
+    // 🩺 헬스체크
+    health: {},
+    healthAskedAt: 0,
+    healthTimer: 0,
+    healthDone: false,
+    // 🎥 움직임 감지
+    motionOn: true,
+    motionSound: 'door_knock_real',
+    motionAt: {},
+    // 🎙️ 도청 에코
+    wireFrom: 'cam1',
+    wireTo: 'cam3',
+    // 🪫 가짜 배터리
+    batteryTarget: 'all'
   };
 
   let root = null;
@@ -361,6 +420,123 @@
             '</div>' +
           '</div>' +
 
+          '<div class="panel ops-panel ghost-send-panel" id="ghostSendPanel">' +
+            '<div class="panel-h"><span>👻 귀신 + 소리 선택 송출</span><small id="gsState">전체 · 무음</small></div>' +
+            '<div class="gs-lab"><span>송출 대상</span><small>여러 개 선택 가능</small></div>' +
+            '<div class="chips gs-targets" id="gsTargets">' +
+              '<button type="button" class="chip active" data-gs-target="all">전체</button>' +
+              '<button type="button" class="chip" data-gs-target="tv">📺 TV</button>' +
+              '<button type="button" class="chip" data-gs-target="cam1">CAM 1</button>' +
+              '<button type="button" class="chip" data-gs-target="cam2">CAM 2</button>' +
+              '<button type="button" class="chip" data-gs-target="cam3">CAM 3</button>' +
+            '</div>' +
+            '<div class="gs-lab"><span>귀신 화면</span><small id="gsGhostName">문 두드리는 귀신</small></div>' +
+            '<div class="ghost-grid" id="ghostGrid"></div>' +
+            '<div class="gs-lab"><span>소리</span><small id="gsSoundName">무음</small></div>' +
+            '<div class="gs-sounds" id="gsSounds"></div>' +
+            '<button class="btn btn-blood gs-send" id="btnGhostBroadcast">👻 송출</button>' +
+          '</div>' +
+
+          '<div class="panel ops-panel saw-panel" id="sawPanel">' +
+            '<div class="panel-h"><span>🤡 쏘우(SAW) 오프닝 · 탈출자 명단</span><small id="sawCount">0명</small></div>' +
+            '<div class="saw-row">' +
+              '<input id="sawName" class="staff-input" placeholder="탈출한 사람 이름" maxlength="12" autocomplete="off">' +
+              '<button class="btn btn-sm" id="btnSawAdd">추가</button>' +
+            '</div>' +
+            '<div class="saw-chips" id="sawChips"></div>' +
+            '<div class="saw-row">' +
+              '<button class="btn btn-sm" id="btnSawPreview">▶ 미리보기</button>' +
+              '<button class="btn btn-sm btn-blood" id="btnSawSend">📺 TV 송출</button>' +
+              '<button class="btn btn-xs btn-ghost" id="btnSawStop">해제</button>' +
+            '</div>' +
+            '<div class="saw-row">' +
+              '<label class="ck"><input type="checkbox" id="sawTimerOn"><span>오프닝 끝나면 타이머 시작</span></label>' +
+            '</div>' +
+          '</div>' +
+
+          '<div class="panel ops-panel names-panel" id="namesPanel">' +
+            '<div class="panel-h"><span>🗣️ 참가자 이름 · 귓속말</span><small id="namesState">0/2</small></div>' +
+            '<div class="saw-row">' +
+              '<input id="ctlName1" class="staff-input" placeholder="이름 1" maxlength="12" autocomplete="off">' +
+              '<input id="ctlName2" class="staff-input" placeholder="이름 2" maxlength="12" autocomplete="off">' +
+            '</div>' +
+            '<div class="tool-row">' +
+              '<select id="whisperTarget" class="sel-mini" aria-label="균속말 대상 기기">' +
+                '<option value="cam3">CAM 3 · 등 뒤</option>' +
+                '<option value="cam1">CAM 1</option>' +
+                '<option value="cam2">CAM 2</option>' +
+                '<option value="tv">TV</option>' +
+                '<option value="all">전체</option>' +
+              '</select>' +
+              '<button class="btn btn-sm btn-blood" id="btnWhisperName">🗣️ 이름 귓속말</button>' +
+            '</div>' +
+            '<p class="drawer-tip">"OO아… 거기 서 있지 마…" · 낮은 톤(0.55) + 에코 + 바람</p>' +
+          '</div>' +
+
+          '<div class="panel ops-panel tvscare-panel" id="tvScarePanel">' +
+            '<div class="panel-h"><span>📺 TV 공포 연출</span><small id="tvScareState">대기</small></div>' +
+            '<div class="tool-row">' +
+              '<button class="btn btn-sm" id="btnCctvToggle" aria-pressed="false">👁️ CCTV 빈 허공 생체감지</button>' +
+            '</div>' +
+            '<div class="tool-row">' +
+              '<button class="btn btn-sm" id="btnSilNext">👣 실루엣 접근 +1</button>' +
+              '<b class="tv-step-v" id="silStep">0 / 5</b>' +
+              '<button class="btn btn-xs btn-ghost" id="btnSilReset">초기화</button>' +
+            '</div>' +
+            '<div class="tool-row">' +
+              '<button class="btn btn-sm btn-blood" id="btnRunaway" aria-pressed="false">⏱️ 타이머 폭주 ("늦었어")</button>' +
+            '</div>' +
+          '</div>' +
+
+          '<div class="panel ops-panel tools-panel" id="toolsPanel">' +
+            '<div class="panel-h"><span>🩺 전 기기 헬스체크</span><small id="healthState">대기</small></div>' +
+            '<button class="btn btn-blood" id="btnHealthCheck">🩺 전 기기 헬스체크</button>' +
+            '<div class="health-table" id="healthTable"><div class="health-empty">버튼을 누르면 접속 기기의 배터리·오디오·마이크를 확인해요</div></div>' +
+            '<div class="tool-sec">' +
+              '<div class="tool-k"><span>🎥 움직임 감지 → 소리</span><small id="motionState">켜짐</small></div>' +
+              '<div class="tool-row">' +
+                '<button class="btn btn-sm" id="btnMotionToggle" aria-pressed="true">🎥 움직임 감지 켜짐</button>' +
+                '<select id="motionSound" class="sel-mini" aria-label="움직임 효과음">' +
+                  '<option value="door_knock_real">🚪 문 두드림</option>' +
+                  '<option value="knife_slash">🔪 칼 베기</option>' +
+                  '<option value="whisper_scary">🗣️ 속삭임</option>' +
+                  '<option value="scream">😱 비명</option>' +
+                '</select>' +
+              '</div>' +
+            '</div>' +
+            '<div class="tool-sec">' +
+              '<div class="tool-k"><span>🎙️ 3초 도청 → 5초 뒤 등 뒤 재생</span><small>에코</small></div>' +
+              '<div class="tool-row">' +
+                '<label>녹음<select id="wireTapFrom" class="sel-mini" aria-label="녹음 기기">' +
+                  '<option value="cam1">CAM 1</option><option value="cam2">CAM 2</option><option value="cam3">CAM 3</option>' +
+                '</select></label>' +
+                '<label>재생<select id="wireTapTo" class="sel-mini" aria-label="재생 기기">' +
+                  '<option value="cam3">CAM 3</option><option value="cam1">CAM 1</option><option value="cam2">CAM 2</option><option value="tv">TV</option>' +
+                '</select></label>' +
+              '</div>' +
+              '<div class="tool-row"><button class="btn btn-sm btn-blood" id="btnWiretap">🎙️ 3초 도청 → 5초 뒤 등 뒤 재생</button></div>' +
+              '<div class="tool-k"><small id="wiretapState">대기</small></div>' +
+            '</div>' +
+            '<div class="tool-sec">' +
+              '<div class="tool-k"><span>🔊 초자연 소리</span></div>' +
+              '<div class="tool-row">' +
+                '<button class="btn btn-sm" id="btnTinnitus">🩸 이명 12kHz</button>' +
+                '<button class="btn btn-sm" id="btnClockWarp">🕰 시계 박자 비틀기</button>' +
+                '<button class="btn btn-sm" id="btnBreathPan">🌬 좌우 숨소리</button>' +
+              '</div>' +
+            '</div>' +
+            '<div class="tool-sec">' +
+              '<div class="tool-k"><span>🪫 가짜 배터리 1% 꺼짐</span><small id="batteryState">대기</small></div>' +
+              '<div class="tool-row">' +
+                '<select id="batteryTarget" class="sel-mini" aria-label="가짜 배터리 대상">' +
+                  '<option value="all">전체</option><option value="tv">TV</option><option value="cam1">CAM 1</option><option value="cam2">CAM 2</option><option value="cam3">CAM 3</option><option value="drawer">서랍 폰</option>' +
+                '</select>' +
+                '<button class="btn btn-sm btn-blood" id="btnBatteryDie">🪫 발동</button>' +
+                '<button class="btn btn-sm btn-ghost" id="btnBatteryOff">해제</button>' +
+              '</div>' +
+            '</div>' +
+          '</div>' +
+
           '<div class="panel ops-panel staff-req-panel" id="staffReqPanel">' +
             '<div class="panel-h"><span>🚪 스태프 요청창</span><small id="staffReqBadge">대기 0</small></div>' +
             '<div class="sr-sec">' +
@@ -454,6 +630,10 @@
           '<button class="btn btn-xs" data-qr="' + n + '">QR 보기</button>' +
         '</div>' +
         '<span class="cam-mode" id="m' + n + '" hidden>스냅샷</span>' +
+        '<div class="cam-motion-bar">' +
+          '<span class="cam-motion-badge" id="mo' + n + '" hidden>🚨 움직임 감지!</span>' +
+          '<button class="cam-motion-snd" type="button" data-msnd="' + n + '" title="이 CAM 에 선택한 효과음을 보냄">🔊 소리 내기</button>' +
+        '</div>' +
       '</div>' +
       '<div class="cam-bar">' +
         '<span class="cam-name">CAM ' + n + '</span>' +
@@ -776,6 +956,80 @@
     note.value = saved.note || '';
     note.addEventListener('change', saveExt);
 
+    /* ---------- 2026-12-13 · 👻 공포 연출 14종 & 관제 확장 배선 ---------- */
+
+    // 👻 귀신 + 소리 선택 송출
+    EO.$$('#gsTargets [data-gs-target]').forEach((c) => {
+      c.addEventListener('click', () => toggleGsTarget(c.dataset.gsTarget));
+    });
+    if ($('#btnGhostBroadcast')) $('#btnGhostBroadcast').addEventListener('click', () => sendGhostBroadcast());
+
+    // 🤡 쏘우 오프닝 & 탈출자 명단
+    if ($('#btnSawAdd')) $('#btnSawAdd').addEventListener('click', () => addEscapee());
+    if ($('#sawName')) $('#sawName').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); addEscapee(); }
+    });
+    if ($('#btnSawPreview')) $('#btnSawPreview').addEventListener('click', () => previewSaw(false));
+    if ($('#btnSawSend')) $('#btnSawSend').addEventListener('click', () => previewSaw(true));
+    if ($('#btnSawStop')) $('#btnSawStop').addEventListener('click', () => stopSaw());
+    if ($('#sawTimerOn')) $('#sawTimerOn').addEventListener('change', (e) => {
+      st.sawTimer = !!e.target.checked;
+      global.__EO_SAW_LIST = Object.assign({}, global.__EO_SAW_LIST, { timer: st.sawTimer });
+    });
+
+    // 🗣️ 이름 귓속말
+    ['#ctlName1', '#ctlName2'].forEach((sel) => {
+      const inp = $(sel);
+      if (!inp) return;
+      inp.addEventListener('input', () => namesFromInputs());
+      inp.addEventListener('change', () => saveNames());
+    });
+    if ($('#btnWhisperName')) $('#btnWhisperName').addEventListener('click', () => sendWhisperName());
+
+    // 📺 TV 공포 연출
+    if ($('#btnCctvToggle')) $('#btnCctvToggle').addEventListener('click', () => setCctv(!st.cctv));
+    if ($('#btnSilNext')) $('#btnSilNext').addEventListener('click', () => silStepNext());
+    if ($('#btnSilReset')) $('#btnSilReset').addEventListener('click', () => silReset());
+    if ($('#btnRunaway')) $('#btnRunaway').addEventListener('click', () => toggleRunaway());
+
+    // 🩺 헬스체크
+    if ($('#btnHealthCheck')) $('#btnHealthCheck').addEventListener('click', () => runHealthCheck());
+
+    // 🎥 움직임 감지
+    if ($('#btnMotionToggle')) $('#btnMotionToggle').addEventListener('click', () => setMotion(!st.motionOn));
+    if ($('#motionSound')) {
+      $('#motionSound').value = st.motionSound;
+      $('#motionSound').addEventListener('change', (e) => {
+        st.motionSound = e.target.value;
+        saveRoomState({ motionCfg: { enabled: st.motionOn, sound: st.motionSound } });
+        global.__EO_CTL_MOTION_CFG = { on: st.motionOn, sound: st.motionSound };
+      });
+    }
+    EO.$$('[data-msnd]').forEach((b) => {
+      b.addEventListener('click', (e) => { e.stopPropagation(); sendMotionSound(parseInt(b.dataset.msnd, 10), b); });
+    });
+
+    // 🎙 도청 에코
+    if ($('#wireTapFrom')) $('#wireTapFrom').addEventListener('change', (e) => { st.wireFrom = e.target.value; });
+    if ($('#wireTapTo')) $('#wireTapTo').addEventListener('change', (e) => { st.wireTo = e.target.value; });
+    if ($('#btnWiretap')) $('#btnWiretap').addEventListener('click', () => sendWiretap());
+
+    // 🔊 초자연 소리
+    if ($('#btnTinnitus')) $('#btnTinnitus').addEventListener('click', () => sendSoundTool('tinnitus'));
+    if ($('#btnClockWarp')) $('#btnClockWarp').addEventListener('click', () => sendSoundTool('clock_warp'));
+    if ($('#btnBreathPan')) $('#btnBreathPan').addEventListener('click', () => sendSoundTool('breath_pan'));
+
+    // 🪫 가짜 배터리
+    if ($('#btnBatteryDie')) $('#btnBatteryDie').addEventListener('click', () => sendBatteryTrap(true));
+    if ($('#btnBatteryOff')) $('#btnBatteryOff').addEventListener('click', () => sendBatteryTrap(false));
+
+    renderGhostSend();
+    renderSawPanel();
+    renderNames();
+    renderTvScare();
+    renderHealth(false);
+    renderMotionAll();
+
     // 키보드 단축키 (키보드 독 사용 시)
     document.addEventListener('keydown', onKey);
 
@@ -888,6 +1142,23 @@
       const who = 'CAM ' + (msg.cam || '?');
       addLog('⚠️ ' + who + ' 소음 초과 (' + (msg.volume || 0) + ')', 'warn');
       EO.toast('⚠️ ' + who + ' 소음 초과 · 볼륨 ' + (msg.volume || 0), { tone: 'warn', ms: 4200 });
+    } else if (msg.k === 'motion_alert') {
+      // 🎥 폰이 감지한 움직임 — 해당 CAM 타일에 배지 + 소리 버튼
+      handleMotionAlert(msg);
+    } else if (msg.k === 'health_pong') {
+      // 🩺 기기 헬스체크 응답
+      addHealth(msg.role, Object.assign({ __cid: msg.cid || '' }, msg));
+    } else if (msg.k === 'wiretap_fail') {
+      const from = String(msg.from || 'cam').toUpperCase();
+      const s = EO.$('#wiretapState');
+      if (s) s.textContent = '❌ ' + from + ' 녹음 실패 · ' + (msg.reason || '마이크 오류');
+      addLog('🎙 도청 녹음 실패 · ' + from + ' (' + (msg.reason || 'error') + ')', 'warn');
+      EO.toast('🎙 ' + from + ' 마이크를 열 수 없어요 · 권한을 확인해 주세요', { tone: 'warn', ms: 3600 });
+      global.__EO_WIRETAP_FAIL = { from: msg.from || '', reason: msg.reason || '', at: Date.now() };
+    } else if (msg.k === 'saw_done') {
+      addLog('🤡 쏘우 오프닝 종료 · 화면 꺼짐' + (msg.startTimer ? ' · 타이머 시작' : ''), 'warn', 'effect');
+      global.__EO_SAW_DONE = { at: Date.now(), startTimer: !!msg.startTimer };
+      if (msg.startTimer && !st.running) startTimer();
     } else if (msg.k === 'panic') {
       // 다른 기기가 누른 비상 정지
       if (st.running) pauseTimer();
@@ -934,6 +1205,10 @@
       waitTeams: st.waitTeams,
       foundClues: st.clues || {},
       checklist: Array.isArray(s.checklist) ? s.checklist : [false, false, false, false],
+      // 🤡 탈출자 명단 · 🗣️ 참가자 이름 · 🎥 움직임 설정
+      escapees: Array.isArray(s.escapees) ? s.escapees.slice(0, 20) : st.escapees.slice(0, 20),
+      names: Array.isArray(s.names) ? s.names.slice(0, 2) : st.names.slice(0, 2),
+      motionCfg: s.motionCfg && typeof s.motionCfg === 'object' ? s.motionCfg : { enabled: !!st.motionOn, sound: st.motionSound },
       chatLogs: s.chatLogs.slice(0, 100),
       approvedIds: s.approvedIds.slice(0, 50),
       approvedStaff: OPS().approvedStaffOf(s),
@@ -985,6 +1260,14 @@
       st.clues = Object.assign({}, st.clues || {}, s.foundClues);
       saveClues();
     }
+    // 🤡 탈출자 명단 · 🗣️ 이름 · 🎥 움직임 설정 복구 (ROOM_STATE + localStorage)
+    st.escapees = Array.isArray(s.escapees) ? s.escapees.map(String).slice(0, 20) : (EO.store.get('escapees_' + st.room, []) || []).map(String).slice(0, 20);
+    st.names = Array.isArray(s.names) ? s.names.slice(0, 2).map((n) => String(n || '').slice(0, 12)) : (EO.store.get('names_' + st.room, []) || []).slice(0, 2).map((n) => String(n || ''));
+    while (st.names.length < 2) st.names.push('');
+    if (s.motionCfg && typeof s.motionCfg === 'object') {
+      st.motionOn = s.motionCfg.enabled !== false;
+      if (s.motionCfg.sound) st.motionSound = s.motionCfg.sound;
+    }
     global.__EO_ROOM_STATE = s;
   }
 
@@ -1032,6 +1315,22 @@
       st.clues = Object.assign({}, st.clues || {}, part.foundClues);
       saveClues();
       renderClues();
+    }
+    if (Array.isArray(part.escapees)) {
+      st.escapees = part.escapees.map(String).slice(0, 20);
+      renderSawPanel();
+    }
+    if (Array.isArray(part.names)) {
+      st.names = part.names.slice(0, 2).map((n) => String(n || '').slice(0, 12));
+      while (st.names.length < 2) st.names.push('');
+      renderNames();
+    }
+    if (part.motionCfg && typeof part.motionCfg === 'object') {
+      st.motionOn = part.motionCfg.enabled !== false;
+      if (part.motionCfg.sound) st.motionSound = part.motionCfg.sound;
+      const ms = EO.$('#motionSound');
+      if (ms) ms.value = st.motionSound;
+      renderMotionAll();
     }
     saveRoomState(part);
   }
@@ -1578,6 +1877,7 @@
     renderYtStatus();
     renderStaffReqPanel();
     renderDrawerState();
+    renderMotionAll();
     // 뒤늦게 접속한 기기가 상태를 놓치지 않도록 주기적으로 현재 상태를 다시 뿌린다
     st.beat = (st.beat || 0) + 1;
     if (st.beat % 5 === 0 && bus.connected) publishTimer();
@@ -1642,6 +1942,12 @@
     renderClues();
     renderStaffReqPanel();
     renderDrawerState();
+    renderGhostSend();
+    renderSawPanel();
+    renderNames();
+    renderTvScare();
+    renderHealth(false);
+    renderMotionAll();
   }
 
   // 🔋 폰 배터리 잔량 (getBattery 지원 기기만 payload.bat으로 보내온다)
@@ -2196,6 +2502,470 @@
   function targetLabel() {
     const t = TARGETS.find((x) => x.key === st.target);
     return t ? t.label : st.target;
+  }
+
+  /* ---------------- 👻 귀신 + 소리 선택 송출 ---------------- */
+
+  const GS_TARGET_LABEL = { all: '전체', tv: 'TV', cam1: 'CAM 1', cam2: 'CAM 2', cam3: 'CAM 3', drawer: '서랍 폰' };
+
+  function gsTargetLabel() {
+    return st.gsTargets.map((k) => GS_TARGET_LABEL[k] || k).join('+');
+  }
+
+  function ghostLabel(key) {
+    const g = ghostList().find((x) => x.key === key);
+    return g ? g.label : key;
+  }
+
+  function renderGhostSend() {
+    const grid = EO.$('#ghostGrid');
+    if (grid) {
+      const list = ghostList();
+      grid.innerHTML = list.map((g) =>
+        '<button type="button" class="ghost-pick' + (g.key === st.ghostKind ? ' active' : '') + '" data-ghost="' + esc(g.key) + '" title="' + esc(g.label) + ' · ' + esc(g.key) + '">' +
+          '<img src="' + esc(g.url) + '" alt="" loading="lazy" draggable="false">' +
+          '<span>' + esc(g.label) + '</span>' +
+        '</button>').join('');
+      EO.$$('#ghostGrid .ghost-pick').forEach((b) => {
+        b.addEventListener('click', () => { st.ghostKind = b.dataset.ghost; renderGhostSend(); });
+      });
+    }
+    const snd = EO.$('#gsSounds');
+    if (snd) {
+      snd.innerHTML = GS_SOUNDS.map((s) =>
+        '<button type="button" class="btn btn-xs' + (s.key === st.gsSound ? ' on' : '') + '" data-gs-sound="' + s.key + '">' + s.label + '</button>').join('');
+      EO.$$('#gsSounds [data-gs-sound]').forEach((b) => {
+        b.addEventListener('click', () => { st.gsSound = b.dataset.gsSound; renderGhostSend(); });
+      });
+    }
+    EO.$$('#gsTargets [data-gs-target]').forEach((c) => {
+      c.classList.toggle('active', st.gsTargets.indexOf(c.dataset.gsTarget) >= 0);
+    });
+    const gn = EO.$('#gsGhostName');
+    if (gn) gn.textContent = ghostLabel(st.ghostKind);
+    const sn = EO.$('#gsSoundName');
+    const sRec = GS_SOUNDS.find((x) => x.key === st.gsSound);
+    if (sn) sn.textContent = sRec ? sRec.label : '무음';
+    const stt = EO.$('#gsState');
+    if (stt) stt.textContent = gsTargetLabel() + ' · ' + (sRec ? sRec.label : '무음');
+    global.__EO_CTL_GHOST = {
+      targets: st.gsTargets.slice(), ghost: st.ghostKind, ghostLabel: ghostLabel(st.ghostKind),
+      sound: st.gsSound, soundLabel: sRec ? sRec.label : '무음', count: ghostList().length
+    };
+  }
+
+  function toggleGsTarget(key) {
+    if (key === 'all') {
+      st.gsTargets = ['all'];
+    } else {
+      const i = st.gsTargets.indexOf(key);
+      if (i >= 0) st.gsTargets.splice(i, 1);
+      else st.gsTargets.push(key);
+      st.gsTargets = st.gsTargets.filter((k) => k !== 'all');
+      if (!st.gsTargets.length) st.gsTargets = ['all'];
+    }
+    renderGhostSend();
+  }
+
+  function sendGhostBroadcast() {
+    const list = st.gsTargets.slice();
+    const targets = list.indexOf('all') >= 0 ? ['all'] : list;
+    if (!targets.length) return false;
+    targets.forEach((t) => bus.pub('s', { k: 'fx', kind: 'ghost', ghost: st.ghostKind, ms: 6500, target: t }));
+    if (st.gsSound) targets.forEach((t) => bus.pub('s', { k: 'fx', kind: 'sound', sound: st.gsSound, target: t }));
+    if (st.gsSound) previewSound(st.gsSound);
+    const sRec = GS_SOUNDS.find((x) => x.key === st.gsSound);
+    addLog('👻 귀신 송출 · ' + ghostLabel(st.ghostKind) + ' + ' + (sRec ? sRec.label : '무음') + ' → ' + gsTargetLabel(), 'warn', 'effect');
+    EO.toast('👻 ' + ghostLabel(st.ghostKind) + ' 송출 → ' + gsTargetLabel(), { ms: 2400 });
+    EO.haptic(14);
+    global.__EO_GHOST_SEND = {
+      targets: targets.slice(), ghost: st.ghostKind, sound: st.gsSound,
+      at: Date.now(), ms: 6500, fullscreen: true
+    };
+    return true;
+  }
+
+  /* ---------------- 🤡 쏘우(SAW) 오프닝 & 탈출자 명단 ---------------- */
+
+  function saveEscapees() {
+    saveRoomState({ escapees: st.escapees.slice() });
+    try { EO.store.set('escapees_' + st.room, st.escapees.slice()); } catch (e) { /* 무시 */ }
+  }
+
+  function renderSawPanel() {
+    const box = EO.$('#sawChips');
+    if (box) {
+      if (!st.escapees.length) {
+        box.innerHTML = '<span class="saw-empty">탈출한 이름을 추가하면 명단에 올라갑니다</span>';
+      } else {
+        box.innerHTML = st.escapees.map((n, i) =>
+          '<button type="button" class="saw-chip' + (st.sawPick === n ? ' on' : '') + '" data-saw-pick="' + esc(n) + '" title="누르면 이 이름으로 오프닝">' +
+            esc(n) + '<b data-saw-del="' + i + '" title="명단에서 삭제">✕</b></button>').join('');
+        EO.$$('#sawChips [data-saw-pick]').forEach((b) => {
+          b.addEventListener('click', (e) => {
+            const del = e.target && e.target.getAttribute && e.target.getAttribute('data-saw-del');
+            if (del !== null && del !== undefined && del !== '') {
+              removeEscapee(parseInt(del, 10));
+              return;
+            }
+            st.sawPick = b.dataset.sawPick;
+            renderSawPanel();
+            previewSaw(false);   // 이름 버튼을 누르면 바로 그 이름으로 미리보기
+          });
+        });
+      }
+    }
+    const c = EO.$('#sawCount');
+    if (c) c.textContent = st.escapees.length + '명';
+    const t = EO.$('#sawTimerOn');
+    if (t) t.checked = !!st.sawTimer;
+    global.__EO_SAW_LIST = { names: st.escapees.slice(), pick: st.sawPick, timer: !!st.sawTimer };
+  }
+
+  function addEscapee() {
+    const inp = EO.$('#sawName');
+    if (!inp) return null;
+    const name = String(inp.value || '').trim().slice(0, 12);
+    if (!name) { EO.toast('탈출자 이름을 입력하세요'); inp.focus(); return null; }
+    if (st.escapees.indexOf(name) < 0) st.escapees.push(name);
+    st.sawPick = name;
+    inp.value = '';
+    saveEscapees();
+    renderSawPanel();
+    EO.toast('🤡 명단에 추가 · ' + name, { ms: 1800 });
+    return name;
+  }
+
+  function removeEscapee(i) {
+    const name = st.escapees[i];
+    if (!name) return false;
+    st.escapees.splice(i, 1);
+    if (st.sawPick === name) st.sawPick = st.escapees[st.escapees.length - 1] || '';
+    saveEscapees();
+    renderSawPanel();
+    return true;
+  }
+
+  function previewSaw(send) {
+    const names = st.escapees.slice();
+    const pick = st.sawPick || names[names.length - 1] || '';
+    if (!names.length && !pick) { EO.toast('탈출자 이름을 먼저 추가하세요'); return false; }
+    if (send) {
+      bus.pub('s', { k: 'tv_saw', names: names, name: pick, speak: true, ms: 6900, blackout: true, startTimer: !!st.sawTimer });
+      addLog('🤡 쏘우 오프닝 → TV · 명단 ' + names.length + '명 · 지목 "' + (pick || '없음') + '"' + (st.sawTimer ? ' · 타이머 시작' : ''), 'warn', 'effect');
+      EO.toast('📺 TV 로 쏘우 오프닝을 보냈어요', { ms: 2600 });
+      global.__EO_SAW_SEND = { names: names.slice(), name: pick, timer: !!st.sawTimer, at: Date.now() };
+    } else {
+      EO.Visual.saw({ names: names, name: pick, speak: true, ms: 5200, blackout: false });
+      global.__EO_SAW_PREVIEW = { names: names.slice(), name: pick, at: Date.now() };
+    }
+    EO.haptic(12);
+    return true;
+  }
+
+  function stopSaw() {
+    try { EO.Visual.sawStop(); } catch (e) { /* 무시 */ }
+    bus.pub('s', { k: 'tv_saw_stop' });
+    bus.pub('s', { k: 'fx', kind: 'blackout_off', target: 'tv' });
+    bus.pub('s', { k: 'fx', kind: 'stop', target: 'tv' });
+    addLog('🤡 쏘우 오프닝 해제', 'dim');
+    EO.toast('🤡 쏘우 오프닝 · 화면 복귀', { ms: 2000 });
+  }
+
+  /* ---------------- 🗣️ 참가자 이름 귓속말 ---------------- */
+
+  function renderNames() {
+    const a = EO.$('#ctlName1');
+    const b = EO.$('#ctlName2');
+    if (a && document.activeElement !== a) a.value = st.names[0] || '';
+    if (b && document.activeElement !== b) b.value = st.names[1] || '';
+    const s = EO.$('#namesState');
+    if (s) s.textContent = st.names.filter(Boolean).length + '/2';
+    global.__EO_NAMES = st.names.slice();
+  }
+
+  function namesFromInputs() {
+    const a = EO.$('#ctlName1');
+    const b = EO.$('#ctlName2');
+    st.names = [
+      a ? String(a.value || '').trim().slice(0, 12) : '',
+      b ? String(b.value || '').trim().slice(0, 12) : ''
+    ];
+    const s = EO.$('#namesState');
+    if (s) s.textContent = st.names.filter(Boolean).length + '/2';
+    return st.names.slice();
+  }
+
+  function saveNames() {
+    const names = namesFromInputs();
+    saveRoomState({ names: names });
+    try { EO.store.set('names_' + st.room, names); } catch (e) { /* 무시 */ }
+    return names;
+  }
+
+  function sendWhisperName() {
+    const names = namesFromInputs();
+    const who = names.filter(Boolean);
+    if (!who.length) {
+      // 관제실에 저장된 이름이 없으면 스태프가 저장한 이름을 쓴다
+      const stored = OPS() ? (OPS().read(st.room).names || []) : [];
+      stored.filter(Boolean).forEach((n) => who.push(String(n).slice(0, 12)));
+    }
+    if (!who.length) { EO.toast('참가자 이름을 입력하세요'); return false; }
+    const sel = EO.$('#whisperTarget');
+    const target = sel ? sel.value : 'cam3';
+    who.slice(0, 2).forEach((n) => {
+      bus.pub('s', { k: 'fx', kind: 'whisper_name', name: n, text: n + '아… 거기 서 있지 마…', target: target });
+    });
+    // 관제실에서도 같은 목소리를 미리 들어본다
+    previewWhisper(who[0]);
+    addLog('🗣️ 이름 귓속말 · ' + who.join(', ') + ' → ' + (GS_TARGET_LABEL[target] || target), 'warn', 'effect');
+    EO.toast('🗣️ "' + who[0] + '아… 거기 서 있지 마…" → ' + (GS_TARGET_LABEL[target] || target), { ms: 3000 });
+    global.__EO_WHISPER_SEND = { names: who.slice(0, 2), target: target, at: Date.now() };
+    return true;
+  }
+
+  function previewWhisper(name) {
+    if (st.preview === false) return false;
+    try {
+      if (!EO.Sound.armed) EO.Sound.arm();
+      return EO.Sound.whisperName(name, { text: name + '아… 거기 서 있지 마…' });
+    } catch (e) { return false; }
+  }
+
+  /* ---------------- 📺 TV 공포 연출 ---------------- */
+
+  function renderTvScare() {
+    const cb = EO.$('#btnCctvToggle');
+    if (cb) {
+      cb.classList.toggle('btn-blood', !!st.cctv);
+      cb.setAttribute('aria-pressed', st.cctv ? 'true' : 'false');
+      cb.textContent = st.cctv ? '👁️ CCTV 생체감지 켜짐' : '👁️ CCTV 빈 허공 생체감지';
+    }
+    const sv = EO.$('#silStep');
+    if (sv) sv.textContent = st.silStep + ' / 5';
+    const rb = EO.$('#btnRunaway');
+    if (rb) {
+      rb.classList.toggle('btn-on', !!st.runaway);
+      rb.setAttribute('aria-pressed', st.runaway ? 'true' : 'false');
+      rb.textContent = st.runaway ? '⏱️ 타이머 폭주 해제' : '⏱️ 타이머 폭주 ("늦었어")';
+    }
+    const s = EO.$('#tvScareState');
+    if (s) s.textContent = [st.cctv ? 'CCTV' : '', st.silStep ? '실루엣 ' + st.silStep : '', st.runaway ? '폭주' : ''].filter(Boolean).join(' · ') || '대기';
+    global.__EO_CTL_TVSCARE = { cctv: !!st.cctv, silhouette: st.silStep, runaway: !!st.runaway };
+  }
+
+  function setCctv(on) {
+    st.cctv = !!on;
+    bus.pub('s', { k: 'cctv_ghost', on: st.cctv, target: 'tv' });
+    addLog('👁️ CCTV 빈 허공 생체감지 ' + (st.cctv ? 'ON' : 'OFF') + ' → TV', 'warn', 'effect');
+    renderTvScare();
+  }
+
+  function silStepNext() {
+    st.silStep = st.silStep >= 5 ? 1 : st.silStep + 1;
+    bus.pub('s', { k: 'tv_silhouette', step: st.silStep, target: 'tv' });
+    addLog('👣 실루엣 접근 ' + st.silStep + '단계 → TV', 'warn', 'effect');
+    EO.haptic(8);
+    renderTvScare();
+  }
+
+  function silReset() {
+    st.silStep = 0;
+    bus.pub('s', { k: 'tv_silhouette', step: 0, target: 'tv' });
+    addLog('👣 실루엣 초기화', 'dim');
+    renderTvScare();
+  }
+
+  function toggleRunaway() {
+    st.runaway = !st.runaway;
+    bus.pub('s', { k: 'tv_timer_runaway', on: st.runaway, target: 'tv' });
+    addLog('⏱️ 타이머 폭주 ' + (st.runaway ? 'ON · "늦었어"' : 'OFF · 실제 타이머 복구'), 'warn', 'effect');
+    renderTvScare();
+  }
+
+  /* ---------------- 🩺 전 기기 헬스체크 ---------------- */
+
+  function healthStatus(rep) {
+    if (!rep) return { cls: 'bad', text: '미연결' };
+    const a = rep.audio || {};
+    const b = rep.battery || {};
+    const warn = [];
+    if (a.state && a.state !== 'running' && !a.armed) return { cls: 'bad', text: '오디오 잠김' };
+    if (b.supported && typeof b.level === 'number' && b.level <= 20 && !b.charging) warn.push('배터리 ' + b.level + '%');
+    if (rep.mic && rep.mic.state === 'denied') warn.push('마이크 거부');
+    if (!rep.mqtt || !rep.mqtt.connected) warn.push('MQTT 끊김');
+    return warn.length ? { cls: 'warn', text: '주의 · ' + warn.join(' · ') } : { cls: 'ok', text: '정상' };
+  }
+
+  function healthMeta(rep) {
+    const b = rep.battery || {};
+    const a = rep.audio || {};
+    const bat = b.supported ? ('배터리 ' + b.level + '%' + (b.charging ? ' ⚡' : '')) : ('배터리 ' + (b.text || b.note || '미지원'));
+    const aud = '오디오 ' + (a.state || '?') + (a.armed ? '' : '·잠김');
+    const sfx = 'SFX ' + (a.sfx || ('0/' + (a.sfxTotal || 0)));
+    const mic = '마이크 ' + ((rep.mic && rep.mic.state) || '?');
+    const mq = rep.mqtt && rep.mqtt.connected ? 'MQTT online' : 'MQTT off';
+    return [bat, aud, sfx, mic, mq].join(' · ');
+  }
+
+  function renderHealth(pending) {
+    const box = EO.$('#healthTable');
+    if (!box) return;
+    const order = { control: 0, tv: 1, cam1: 2, cam2: 3, cam3: 4, staff: 5, drawer: 6 };
+    const entries = Object.keys(st.health).map((k) => st.health[k])
+      .sort((x, y) => (order[x.role] === undefined ? 9 : order[x.role]) - (order[y.role] === undefined ? 9 : order[y.role]));
+    if (!st.healthAskedAt && !entries.length) {
+      box.innerHTML = '<div class="health-empty">버튼을 누르면 접속 기기의 배터리·오디오·마이크를 확인해요</div>';
+      return;
+    }
+    const seen = {};
+    entries.forEach((r) => { seen[r.role] = true; });
+    const html = entries.map((rep) => {
+      const s = healthStatus(rep);
+      const lab = rep.label || (rep.role || '?').toUpperCase();
+      const extra = (rep.role || '').toUpperCase() + (rep.platform ? ' · ' + rep.platform : '');
+      return '<div class="health-row ' + s.cls + '" data-role="' + esc(rep.role || '') + '">' +
+        '<i class="hdot"></i><b>' + esc(lab) + '</b>' +
+        '<span class="hmeta" title="' + esc(extra + ' · ' + healthMeta(rep)) + '">' + esc(s.text + ' · ' + healthMeta(rep)) + '</span></div>';
+    }).join('');
+    const missing = ['tv', 'cam1', 'cam2', 'cam3'].filter((r) => !seen[r]);
+    const missHtml = pending ? '<div class="health-empty">응답을 기다리는 중…</div>'
+      : missing.map((r) => '<div class="health-row bad" data-role="' + r + '"><i class="hdot"></i><b>' + r.toUpperCase() + '</b><span class="hmeta">미연결 · 응답 없음</span></div>').join('');
+    box.innerHTML = html + (pending && !entries.length ? '<div class="health-empty">응답을 기다리는 중…</div>' : '') + missHtml || '<div class="health-empty">응답한 기기가 없어요</div>';
+    const sEl = EO.$('#healthState');
+    if (sEl) sEl.textContent = pending ? '확인 중…' : ('응답 ' + entries.length + '기기' + (missing.length ? ' · 미연결 ' + missing.length : ''));
+    global.__EO_HEALTH_TABLE = {
+      pending: !!pending, entries: entries.length, missing: missing,
+      rows: entries.map((r) => ({ role: r.role, label: r.label, status: healthStatus(r).cls, meta: healthMeta(r), battery: r.battery }))
+    };
+  }
+
+  function addHealth(role, rep) {
+    if (!rep) return;
+    const key = (role || '?') + ':' + (rep.__cid || 'self');
+    st.health[key] = Object.assign({ role: role, label: rep.label || (role || '?').toUpperCase() }, rep);
+    renderHealth(!st.healthDone);
+  }
+
+  function runHealthCheck() {
+    st.health = {};
+    st.healthDone = false;
+    st.healthAskedAt = Date.now();
+    renderHealth(true);
+    bus.pub('s', { k: 'health_ping', from: '관제실' });
+    if (EO.Health) {
+      EO.Health.report('control', { label: '관제실', __cid: 'self' })
+        .then((rep) => addHealth('control', rep)).catch(() => { /* 무시 */ });
+    }
+    clearTimeout(st.healthTimer);
+    st.healthTimer = setTimeout(() => { st.healthDone = true; renderHealth(false); }, 3200);
+    addLog('🩺 전 기기 헬스체크 · 배터리·오디오·마이크 확인 요청');
+    EO.haptic(10);
+  }
+
+  /* ---------------- 🎥 움직임 감지 ---------------- */
+
+  function renderMotion(n) {
+    const b = EO.$('#mo' + n);
+    if (!b) return;
+    const m = st.motionAt[n];
+    const fresh = !!(m && Date.now() - m.at < 8000);
+    b.hidden = !fresh;
+    if (fresh) b.textContent = '🚨 움직임 감지! ' + Math.round(m.level || 0) + '%';
+    global['__EO_CTL_MOTION' + n] = { cam: n, at: m ? m.at : 0, fresh: fresh, level: m ? m.level : 0 };
+  }
+
+  function renderMotionAll() {
+    [1, 2, 3].forEach(renderMotion);
+    global.__EO_CTL_MOTION = { on: !!st.motionOn, sound: st.motionSound, at: st.motionAt };
+  }
+
+  function handleMotionAlert(msg) {
+    const n = Number(msg.cam) || 0;
+    if (!n) return;
+    st.motionAt[n] = { at: Date.now(), level: Number(msg.level) || 0 };
+    renderMotion(n);
+    addLog('🎥 CAM ' + n + ' 움직임 감지 (' + Math.round(Number(msg.level) || 0) + '%)', 'warn', 'effect');
+    setTimeout(() => renderMotion(n), 8200);
+  }
+
+  function sendMotionSound(n, btn) {
+    const sound = st.motionSound;
+    bus.pub('s', { k: 'fx', kind: 'sound', sound: sound, target: 'cam' + n });
+    previewSound(sound);
+    addLog('🔊 CAM ' + n + ' 움직임 효과음 ' + sound, 'warn', 'effect');
+    if (btn) { btn.classList.add('hit'); setTimeout(() => btn.classList.remove('hit'), 420); }
+    global.__EO_MOTION_SEND = { cam: n, sound: sound, at: Date.now() };
+    EO.haptic(10);
+  }
+
+  function setMotion(on) {
+    st.motionOn = !!on;
+    const b = EO.$('#btnMotionToggle');
+    if (b) {
+      b.classList.toggle('btn-on', st.motionOn);
+      b.setAttribute('aria-pressed', st.motionOn ? 'true' : 'false');
+      b.textContent = st.motionOn ? '🎥 움직임 감지 켜짐' : '🎥 움직임 감지 꺼짐';
+    }
+    const s = EO.$('#motionState');
+    if (s) s.textContent = st.motionOn ? '켜짐' : '꺼짐';
+    bus.pub('s', { k: 'motion_cfg', enabled: st.motionOn, target: 'all' });
+    saveRoomState({ motionCfg: { enabled: st.motionOn, sound: st.motionSound } });
+    global.__EO_CTL_MOTION_CFG = { on: st.motionOn, sound: st.motionSound };
+  }
+
+  /* ---------------- 🎙 도청 에코 / 초자연 소리 / 🪫 가짜 배터리 ---------------- */
+
+  function sendWiretap() {
+    const from = (EO.$('#wireTapFrom') || {}).value || 'cam1';
+    const to = (EO.$('#wireTapTo') || {}).value || 'cam3';
+    if (from === to) { EO.toast('녹음 기기와 재생 기기가 같아요 · 다른 기기를 골라 주세요', { tone: 'warn' }); return false; }
+    st.wireFrom = from; st.wireTo = to;
+    bus.pub('s', { k: 'wiretap', record: from, to: to, ms: 3000, delay: 5000 });
+    const s = EO.$('#wiretapState');
+    if (s) s.textContent = '🎙 ' + from.toUpperCase() + ' 녹음 중… 3초 → 5초 뒤 ' + to.toUpperCase();
+    addLog('🎙 ' + from.toUpperCase() + ' 3초 도청 → 5초 뒤 ' + to.toUpperCase() + ' 등 뒤 재생', 'warn', 'effect');
+    EO.toast('🎙 녹음 3초 → 5초 뒤 재생 · 마이크 권한이 필요해요', { ms: 3200 });
+    global.__EO_WIRETAP_SEND = { from: from, to: to, ms: 3000, delay: 5000, at: Date.now() };
+    return true;
+  }
+
+  function sendSoundTool(kind) {
+    if (kind === 'breath_pan') {
+      // 전체/관제실은 CAM1(−1) → CAM2(+1) 두 폰으로 좌우를 만든다
+      if (st.target === 'all') {
+        bus.pub('s', { k: 'fx', kind: 'breath_pan', pan: -1, target: 'cam1' });
+        bus.pub('s', { k: 'fx', kind: 'breath_pan', pan: 1, target: 'cam2' });
+      } else {
+        bus.pub('s', { k: 'fx', kind: 'breath_pan', target: st.target });
+      }
+      previewSound(null);
+      try { EO.Sound.breathPan(null); } catch (e) { /* 무시 */ }
+      addLog('🌬 좌우 이동 숨소리 → ' + targetLabel(), 'warn', 'effect');
+    } else if (kind === 'tinnitus') {
+      bus.pub('s', { k: 'fx', kind: 'tinnitus', seconds: 10, target: st.target });
+      try { EO.Sound.tinnitusDrop({ seconds: 10 }); } catch (e) { /* 무시 */ }
+      addLog('🩸 이명 12kHz · 10초 상승 → 정적 → ' + targetLabel(), 'warn', 'effect');
+    } else if (kind === 'clock_warp') {
+      bus.pub('s', { k: 'fx', kind: 'clock_warp', target: st.target });
+      try { EO.Sound.clockWarp(); } catch (e) { /* 무시 */ }
+      addLog('🕰 시계 초침 박자 비틀기 → ' + targetLabel(), 'warn', 'effect');
+    }
+    EO.haptic(8);
+    global.__EO_SOUND_TOOL = { kind: kind, target: st.target, at: Date.now() };
+  }
+
+  function sendBatteryTrap(on) {
+    const sel = EO.$('#batteryTarget');
+    const target = sel ? sel.value : 'all';
+    st.batteryTarget = target;
+    if (on) bus.pub('s', { k: 'fx', kind: 'battery_die', target: target, stepMs: 900 });
+    else bus.pub('s', { k: 'fx', kind: 'battery_die_off', target: target });
+    const s = EO.$('#batteryState');
+    if (s) s.textContent = on ? '발동 · ' + (GS_TARGET_LABEL[target] || target) : '대기';
+    addLog('🪫 가짜 배터리 1% ' + (on ? '발동 → ' : '해제 → ') + (GS_TARGET_LABEL[target] || target), 'warn', 'effect');
+    global.__EO_BATTERY_SEND = { on: !!on, target: target, at: Date.now() };
   }
 
   /* ---------------- 🗂 통합 운영 로그 ---------------- */

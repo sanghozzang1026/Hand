@@ -269,6 +269,81 @@
         s[i] = (Math.sin(2 * Math.PI * f * t) * 0.5 + Math.sin(2 * Math.PI * f * 2 * t) * 0.18) * env;
       }
       return normalize(s, 0.85);
+    },
+
+    // 🤡 기괴한 웃음소리 (히히히… 하하하…) — 목이 찢어지는 듯한 저음 웃음 신스
+    //   숨을 들이쉴 때마다 끊기는 8음절 + 점점 느려지며 낮아지는 음정 + 복도 잔향
+    ghost_laugh() {
+      const dur = 3.4, n = Math.floor(dur * SR), s = new Float32Array(n);
+      // 웃음 음절 시작 시각 (점점 간격이 벌어져 숨이 차오르는 느낌)
+      const starts = [0.02, 0.30, 0.55, 0.86, 1.20, 1.62, 2.10, 2.66];
+      for (let k = 0; k < starts.length; k++) {
+        const t0 = starts[k];
+        const syll = 0.24 + k * 0.012;              // 음절 길이
+        const f0 = 210 - k * 9;                     // 음정 하강 210 → 147Hz
+        const i0 = Math.floor(t0 * SR);
+        const len = Math.floor((syll + 0.09) * SR);
+        let ph = 0, f1l = 0, f1b = 0, f2l = 0, f2b = 0;
+        for (let j = 0; j < len; j++) {
+          const i = i0 + j;
+          if (i >= n) break;
+          const t = j / SR;
+          // '하' — 숨이 터지며 시작해 배로 울리고 목에서 끊긴다
+          const env = Math.min(1, t / 0.012) * Math.exp(-t * 5.2) * Math.min(1, Math.max(0, (syll + 0.09 - t) / 0.06));
+          const jitter = 1 + 0.06 * Math.sin(2 * Math.PI * 17 * (t + t0) + k);
+          ph += 2 * Math.PI * f0 * jitter / SR;
+          const saw = 2 * ((ph / (2 * Math.PI)) % 1) - 1;
+          // 성대 포르만트 F1 620Hz · F2 1180Hz — 사람 웃음의 '하' 모음
+          const bf1 = 2 * Math.sin(Math.PI * (620 + 90 * Math.sin(2 * Math.PI * 3 * t + k)) / SR);
+          const h1 = saw - f1l - 0.28 * f1b; f1b += bf1 * h1; f1l += bf1 * f1b;
+          const bf2 = 2 * Math.sin(Math.PI * 1180 / SR);
+          const h2 = saw - f2l - 0.22 * f2b; f2b += bf2 * h2; f2l += bf2 * f2b;
+          const breath = (Math.random() * 2 - 1) * 0.16;
+          s[i] += (f1b * 0.55 + f2b * 0.3 + saw * 0.12 + breath) * env * (1 - k * 0.03);
+        }
+        // 웃음 사이 코웃음(들이쉬는 숨)
+        const gi0 = Math.floor((t0 + syll + 0.02) * SR);
+        const glen = Math.floor(0.05 * SR);
+        for (let j = 0; j < glen; j++) {
+          const i = gi0 + j;
+          if (i >= n) break;
+          const w = j / glen;
+          s[i] += (Math.random() * 2 - 1) * 0.05 * Math.sin(Math.PI * w);
+        }
+      }
+      const out = reverb(s, 1.7);
+      // 저역 웅웅거림 정리
+      let hp1 = 0, px1 = 0;
+      for (let i = 0; i < n; i++) {
+        const xn = out[i];
+        hp1 = 0.985 * (hp1 + xn - px1); px1 = xn;
+        out[i] = hp1;
+      }
+      return normalize(out, 0.9);
+    },
+
+    // 🔪 칼로 베는 소리 — 공기를 가르는 날카로운 휘슬 + 금속 마찰 단발
+    knife_slash() {
+      const dur = 0.72, n = Math.floor(dur * SR), s = new Float32Array(n);
+      let low = 0, band = 0, low2 = 0, band2 = 0;
+      for (let i = 0; i < n; i++) {
+        const t = i / SR;
+        const x = Math.random() * 2 - 1;
+        // ① 4kHz → 900Hz 로 떨어지는 칼날 휘슬 (공기 절단)
+        const f = 4200 - 3300 * Math.min(1, t / 0.34);
+        const bp = 2 * Math.sin(Math.PI * f / SR);
+        const h = x - low - 0.22 * band; band += bp * h; low += bp * band;
+        // ② 6kHz 대역 금속 마찰 — 아주 짧게
+        const bp2 = 2 * Math.sin(Math.PI * 6200 / SR);
+        const h2 = x - low2 - 0.5 * band2; band2 += bp2 * h2; low2 += bp2 * band2;
+        const env = Math.min(1, t / 0.006) * Math.exp(-t * 7.5);
+        const swipe = band * 0.85 * env + band2 * 0.35 * env * Math.exp(-t * 22);
+        // ③ 금속벨 본체 (칼날이 부딪히는 '챙')
+        const bell = Math.sin(2 * Math.PI * 2350 * t) * Math.exp(-t * 9) * 0.12
+                   + Math.sin(2 * Math.PI * 3520 * t) * Math.exp(-t * 12) * 0.08;
+        s[i] = swipe + bell;
+      }
+      return normalize(reverb(s, 0.7), 0.94);
     }
   };
 
@@ -279,7 +354,9 @@
     heart: '심장박동 BGM',
     chime: '힌트 알림음',
     chime2: '스피커 확인음',
-    siren: '긴급 사이렌'
+    siren: '긴급 사이렌',
+    ghost_laugh: '기괴한 웃음소리',
+    knife_slash: '칼 베는 소리'
   };
 
   /* ================= 사용자 녹화 MP3 효과음 =================
@@ -748,7 +825,12 @@
         a.volume = opts.volume === undefined ? this.volume : opts.volume;
         a.__eoPlayAt = Date.now();
         if (this.outputId && typeof a.setSinkId === 'function') {
-          try { a.setSinkId(this.outputId); } catch (e) { /* 무시 */ }
+          // 출력 스피커가 사라진 뒤(기기 해제·블루투스 끊김)에는 프로미스가 거부된다 —
+          // 그 거부는 조용히 삼켜 기본 스피커로 재생한다 (pageerror 방지)
+          try {
+            const sp = a.setSinkId(this.outputId);
+            if (sp && typeof sp.catch === 'function') sp.catch(() => { this.outputId = ''; });
+          } catch (e) { this.outputId = ''; }
         }
         this.mp3Name = name;
         const p = a.play();
@@ -1034,6 +1116,305 @@
 
     // 🎧 커스텀 MP3 목록 (관제실 버튼 · 검증용)
     customSfx: CUSTOM_SFX,
+
+    /* ---------- 🗣️ 낮은 목소리 + 에코 (귓속말 · 쏘우 오프닝) ---------- */
+
+    // 추가 취소 없이 음성 하나를 큐에 넣는다 (에코를 겹쳐 말하려면 cancel 하면 안 된다)
+    utter(text, opts) {
+      opts = opts || {};
+      const u = new SpeechSynthesisUtterance(String(text));
+      u.lang = 'ko-KR';
+      u.rate = opts.rate === undefined ? 0.78 : opts.rate;
+      u.pitch = opts.pitch === undefined ? 0.35 : opts.pitch;
+      u.volume = opts.volume === undefined ? 1 : opts.volume;
+      try {
+        const voices = speechSynthesis.getVoices() || [];
+        const ko = voices.find((v) => /ko[-_]?KR/i.test(v.lang)) || voices.find((v) => /^ko/i.test(v.lang));
+        if (ko) u.voice = ko;
+      } catch (e) { /* 무시 */ }
+      speechSynthesis.speak(u);
+      return u;
+    },
+
+    // 낮은 톤으로 말하고, 조금 뒤 마지막 단어를 더 낮고 작게 되풀이해 에코처럼 만든다.
+    // opts: { pitch, rate, volume, echo, echoDelay }
+    speakEcho(text, opts) {
+      opts = opts || {};
+      if (!text || !('speechSynthesis' in window)) return false;
+      const pitch = opts.pitch === undefined ? 0.35 : opts.pitch;
+      const rate = opts.rate === undefined ? 0.78 : opts.rate;
+      const vol = opts.volume === undefined ? 1 : opts.volume;
+      try {
+        speechSynthesis.cancel();
+        this.utter(text, { pitch: pitch, rate: rate, volume: vol });
+        let echoAt = 0;
+        if (opts.echo !== false) {
+          const words = String(text).split(/\s+/).filter(Boolean);
+          const tail = words.slice(-2).join(' ') || String(text);
+          const delay = opts.echoDelay === undefined
+            ? Math.max(650, Math.min(3600, 520 + String(text).length * 78))
+            : opts.echoDelay;
+          echoAt = Date.now() + delay;
+          setTimeout(() => {
+            try { this.utter(tail, { pitch: Math.max(0.1, pitch - 0.12), rate: rate * 0.94, volume: vol * 0.42 }); }
+            catch (e) { /* 무시 */ }
+          }, delay);
+        }
+        global.__EO_LAST_SPEECH_ECHO = {
+          text: String(text), pitch: pitch, rate: rate, volume: vol,
+          echo: opts.echo !== false, echoAt: echoAt, at: Date.now()
+        };
+        return true;
+      } catch (e) {
+        return false;
+      }
+    },
+
+    // 🌬 음산한 바람 소리 (로우패스 노이즈 + 느린 LFO) — 귓속말 배경
+    wind(ms, volume) {
+      const ctx = audioCtx();
+      if (!ctx) return false;
+      resumeCtx(ctx);
+      const dur = Math.max(0.4, (Number(ms) || 2600) / 1000);
+      const len = Math.floor(ctx.sampleRate * dur);
+      try {
+        const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+        const d = buf.getChannelData(0);
+        let last = 0;
+        for (let i = 0; i < len; i++) {
+          const t = i / ctx.sampleRate;
+          const w = Math.random() * 2 - 1;
+          last = (last + 0.035 * w) / 1.035;
+          const e = Math.min(1, t / 0.35) * Math.min(1, (dur - t) / 0.6);
+          d[i] = last * 3.4 * e * (0.55 + 0.45 * Math.sin(2 * Math.PI * 0.37 * t));
+        }
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        const lp = ctx.createBiquadFilter();
+        lp.type = 'lowpass'; lp.frequency.value = 420;
+        const g = ctx.createGain();
+        g.gain.value = volume === undefined ? 0.5 : Math.max(0, Math.min(1, Number(volume) || 0));
+        src.connect(lp); lp.connect(g); g.connect(ctx.destination);
+        src.start();
+        global.__EO_LAST_WIND = { ms: Math.round(dur * 1000), at: Date.now() };
+        return true;
+      } catch (e) { return false; }
+    },
+
+    // 🗣️ 참가자 이름 귓속말 — 낮은 톤(pitch 0.55 · rate 0.78) + 에코 + 바람
+    whisperName(name, opts) {
+      opts = opts || {};
+      const who = String(name || '').trim();
+      if (!who) return false;
+      const text = opts.text || (who + '아… 거기 서 있지 마…');
+      this.wind(opts.windMs || 3400, 0.55);
+      const ok = this.speakEcho(text, {
+        pitch: opts.pitch === undefined ? 0.55 : opts.pitch,
+        rate: opts.rate === undefined ? 0.78 : opts.rate,
+        volume: 1,
+        echo: true,
+        echoDelay: 1500
+      });
+      global.__EO_WHISPER_NAME = { name: who, text: text, at: Date.now(), pitch: 0.55, rate: 0.78, echo: true, wind: true };
+      return ok;
+    },
+
+    /* ---------- ⑨ 고주파 이명 → 갑작스러운 정적 ---------- */
+
+    // 12kHz 오실레이터를 아주 작은 볼륨(0.001)에서 opts.seconds(기본 10초) 동안 서서히 키우다가
+    // 칼같이 0으로 끊고, 그 순간 배경음(루프·하트 BGM)도 함께 뮤트한다.
+    tinnitusDrop(opts) {
+      opts = opts || {};
+      const ctx = audioCtx();
+      if (!ctx) return false;
+      resumeCtx(ctx);
+      const sec = Math.max(0.6, Number(opts.seconds) || 10);
+      const f = Number(opts.freq) || 12000;
+      const peak = opts.peak === undefined ? 0.06 : Number(opts.peak);
+      const t0 = ctx.currentTime;
+      try {
+        const o = ctx.createOscillator();
+        const g = ctx.createGain();
+        o.type = 'sine';
+        o.frequency.setValueAtTime(f, t0);
+        g.gain.setValueAtTime(0.001, t0);
+        g.gain.exponentialRampToValueAtTime(Math.max(0.002, peak), t0 + sec);
+        o.connect(g);
+        g.connect(ctx.destination);
+        o.start(t0);
+        o.stop(t0 + sec + 0.02);
+        const at = Date.now();
+        global.__EO_TINNITUS = {
+          active: true, phase: 'rising', freq: f, from: 0.001, to: Math.max(0.002, peak),
+          seconds: sec, at: at
+        };
+        this.tinnitusTimer = setTimeout(() => {
+          // 칼같이 정적 — 오실레이터는 이미 멈췄고 배경음도 여기서 끊는다
+          try { g.gain.cancelScheduledValues(ctx.currentTime); g.gain.setValueAtTime(0, ctx.currentTime); } catch (e) { /* 무시 */ }
+          try { this.stopLoops(); } catch (e) { /* 무시 */ }
+          try { Tension.set(0); } catch (e) { /* 무시 */ }
+          global.__EO_TINNITUS = {
+            active: false, phase: 'silence', freq: f, from: 0.001, to: Math.max(0.002, peak),
+            seconds: sec, at: at, cutAt: Date.now(), silence: true
+          };
+        }, Math.round(sec * 1000));
+        return true;
+      } catch (e) { return false; }
+    },
+
+    /* ---------- ⑫ 시계 초침 박자 비틀기 ---------- */
+
+    // 똑… 딱… 규칙적인 4초 뒤 점점 박자가 어긋나며 빨라지고, 마지막에 뚝 멈춘다.
+    clockWarp(opts) {
+      opts = opts || {};
+      const ctx = audioCtx();
+      if (!ctx) return false;
+      resumeCtx(ctx);
+      const t0 = ctx.currentTime + 0.05;
+      const tickAt = (at, accent) => {
+        try {
+          const o = ctx.createOscillator();
+          const g = ctx.createGain();
+          o.type = 'square';
+          o.frequency.setValueAtTime(accent ? 1950 : 1620, at);
+          o.frequency.exponentialRampToValueAtTime(accent ? 880 : 760, at + 0.035);
+          g.gain.setValueAtTime(0.0001, at);
+          g.gain.exponentialRampToValueAtTime(accent ? 0.22 : 0.14, at + 0.006);
+          g.gain.exponentialRampToValueAtTime(0.0001, at + 0.09);
+          o.connect(g); g.connect(ctx.destination);
+          o.start(at); o.stop(at + 0.11);
+          // 딱 — 바늘 기계음(짧은 노이즈 클릭)
+          const len = Math.floor(ctx.sampleRate * 0.02);
+          const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+          const d = buf.getChannelData(0);
+          for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.25)) * 0.4;
+          const src = ctx.createBufferSource(); src.buffer = buf;
+          const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 2600;
+          src.connect(hp); hp.connect(ctx.destination);
+          src.start(at);
+        } catch (e) { /* 무시 */ }
+      };
+      // 0,1,2,3초 규칙 → 4초부터 간격 0.5·0.42·0.34·0.26·0.2·0.15·0.11초로 빨라진다
+      const times = [0, 1, 2, 3];
+      let at = 3.55;
+      [0.5, 0.42, 0.34, 0.26, 0.2, 0.15, 0.11].forEach((gap, i) => {
+        at += gap * (1 + (i % 2 === 0 ? 0.12 : -0.12));   // 박자가 살짝 어긋난다
+        times.push(at);
+      });
+      times.forEach((t, i) => tickAt(t0 + t, i === times.length - 1));
+      const endSec = times[times.length - 1] + 0.12;
+      const atMs = Date.now();
+      global.__EO_CLOCK_WARP = { active: true, ticks: times.length, jitter: true, seconds: Math.round(endSec * 100) / 100, at: atMs };
+      clearTimeout(this.clockTimer);
+      this.clockTimer = setTimeout(() => {
+        global.__EO_CLOCK_WARP = { active: false, ticks: times.length, jitter: true, stopped: true, seconds: Math.round(endSec * 100) / 100, at: atMs, endedAt: Date.now() };
+      }, Math.round(endSec * 1000));
+      return true;
+    },
+
+    /* ---------- ⑬ 좌우로 스쳐 지나가는 숨소리 ---------- */
+
+    // 거친 숨소리('하아… 하아…')를 opts.ms(기본 2000ms) 동안 왼쪽에서 오른쪽으로 이동시킨다.
+    // pan 값이 고정되어 있으면 그 위치에서 숨만 쉰다 (CAM 1 = -1, CAM 2 = +1).
+    breathPan(pan, opts) {
+      opts = opts || {};
+      const ctx = audioCtx();
+      if (!ctx) return false;
+      resumeCtx(ctx);
+      const ms = Math.max(600, Number(opts.ms) || 2000);
+      const sec = ms / 1000;
+      const len = Math.floor(ctx.sampleRate * sec);
+      const fixed = (pan === null || pan === undefined) ? null : Math.max(-1, Math.min(1, Number(pan)));
+      try {
+        const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+        const d = buf.getChannelData(0);
+        let last = 0, band = 0, low = 0;
+        for (let i = 0; i < len; i++) {
+          const t = i / ctx.sampleRate;
+          const w = Math.random() * 2 - 1;
+          // 두 번의 숨 (들이쉬기-내쉬기)
+          const ph = (t / sec) * 2 * Math.PI * 2;
+          const breath = Math.max(0, Math.sin(ph)) ** 1.6;
+          // 거친 숨결 — 700Hz 대역 공명 + 저역 바람
+          last = (last + 0.06 * w) / 1.06;
+          const bp = 2 * Math.sin(Math.PI * 780 / ctx.sampleRate);
+          const hp = w - low - 0.35 * band; band += bp * hp; low += bp * band;
+          d[i] = (band * 0.85 + last * 1.6) * breath * Math.min(1, (sec - t) / 0.18);
+        }
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        const g = ctx.createGain();
+        g.gain.value = 0.9;
+        const panner = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+        if (panner) {
+          if (fixed === null) {
+            panner.pan.setValueAtTime(-1, ctx.currentTime);
+            panner.pan.linearRampToValueAtTime(1, ctx.currentTime + sec);
+          } else {
+            panner.pan.setValueAtTime(fixed, ctx.currentTime);
+          }
+          src.connect(g); g.connect(panner); panner.connect(ctx.destination);
+        } else {
+          src.connect(g); g.connect(ctx.destination);
+        }
+        src.start();
+        global.__EO_BREATH_PAN = {
+          at: Date.now(), ms: ms, fixed: fixed,
+          sweep: fixed === null, from: fixed === null ? -1 : fixed, to: fixed === null ? 1 : fixed,
+          stereo: !!panner
+        };
+        return true;
+      } catch (e) { return false; }
+    },
+
+    /* ---------- ⑦ 도청 에코 — 녹음한 목소리를 변조해 속삭이듯 재생 ---------- */
+
+    // base64(또는 data URL) 오디오를 피치·로우패스·에코로 변조해 재생한다.
+    playWiretap(base64, mime, opts) {
+      opts = opts || {};
+      const ctx = audioCtx();
+      if (!ctx || !base64) return false;
+      resumeCtx(ctx);
+      const type = pureMime(mime);
+      const url = cleanDataUrl(base64, type);
+      const b64 = String(url).split(',').pop() || '';
+      let bytes;
+      try {
+        const bin = atob(b64);
+        bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      } catch (e) { return false; }
+      const rate = opts.rate === undefined ? 0.84 : Number(opts.rate);
+      const finish = (buf) => {
+        try {
+          const src = ctx.createBufferSource();
+          src.buffer = buf;
+          src.playbackRate.value = rate;
+          const lp = ctx.createBiquadFilter();
+          lp.type = 'lowpass'; lp.frequency.value = opts.lowpass || 1400; lp.Q.value = 0.8;
+          const delay = ctx.createDelay(1.0);
+          delay.delayTime.value = 0.19;
+          const fb = ctx.createGain(); fb.gain.value = 0.42;
+          const wet = ctx.createGain(); wet.gain.value = 0.55;
+          const dry = ctx.createGain(); dry.gain.value = 0.85;
+          src.connect(lp);
+          lp.connect(dry); dry.connect(ctx.destination);
+          lp.connect(delay); delay.connect(fb); fb.connect(delay);
+          delay.connect(wet); wet.connect(ctx.destination);
+          src.start();
+          global.__EO_WIRETAP_PLAY = {
+            at: Date.now(), rate: rate, lowpass: opts.lowpass || 1400,
+            echo: true, echoDelay: 0.19, duration: Math.round((buf.duration / rate) * 1000)
+          };
+          return true;
+        } catch (e) { return false; }
+      };
+      try {
+        const p = ctx.decodeAudioData(bytes.buffer.slice(0), (buf) => finish(buf), () => { /* 디코딩 실패 */ });
+        if (p && typeof p.then === 'function') p.then(finish, () => { /* 무시 */ });
+      } catch (e) { return false; }
+      return true;
+    },
 
     // 👣 묵직한 발소리 3걸음 (Web Audio)
     footstep(volume) {
@@ -1944,6 +2325,710 @@
     isOn() { return !!this.node && this.node.isConnected; }
   };
 
+  /* ================= 👻 귀신 이미지 7종 (사용자 제공) =================
+     관제실에서 고른 귀신을 TV · CAM 폰 화면에 꽉 차게 띄운다.
+     모두 #000 배경 위에 object-fit: cover 로 화면을 가득 채운다. */
+
+  const GHOST_ART = {
+    noise_ghost:         { url: './assets/img/noise_ghost.gif',         label: '🚪 문 두드리는 귀신', fit: 'cover' },
+    ghost_red_skull:     { url: './assets/img/ghost_red_skull.jpg',     label: '😈 붉은 해골',       fit: 'cover' },
+    ghost_clockwork_doll:{ url: './assets/img/ghost_clockwork_doll.jpg',label: '🪆 태엽 인형',       fit: 'cover' },
+    ghost_red_dog:       { url: './assets/img/ghost_red_dog.jpg',       label: '🩸 붉은 괴물',       fit: 'cover' },
+    ghost_boiled_one:    { url: './assets/img/ghost_boiled_one.jpg',    label: '👁️ 붉은 얼굴',       fit: 'cover' },
+    ghost_blood_tears:   { url: './assets/img/ghost_blood_tears.jpg',   label: '🩸 피눈물 귀신',     fit: 'cover' },
+    ghost_stare:         { url: './assets/img/ghost_stare.jpg',         label: '😶 응시하는 얼굴',    fit: 'cover' }
+  };
+
+  function assetUrl(p) {
+    try { return new URL(p, (global.document && global.document.baseURI) || global.location.href).href; }
+    catch (e) { return p; }
+  }
+
+  const GhostArt = {
+    node: null,
+    timer: 0,
+    kind: '',
+
+    show(layer, kind, opts) {
+      opts = opts || {};
+      const key = GHOST_ART[kind] ? kind : 'noise_ghost';
+      const rec = GHOST_ART[key];
+      this.off();
+      const n = document.createElement('div');
+      n.className = 'fx fx-ghost-art';
+      n.setAttribute('role', 'img');
+      n.setAttribute('aria-label', rec.label);
+      const img = document.createElement('img');
+      img.className = 'fx-ghost-img';
+      img.alt = '';
+      img.draggable = false;
+      img.src = assetUrl(rec.url);
+      const vin = document.createElement('div');
+      vin.className = 'fx-ghost-vin';
+      const cap = document.createElement('div');
+      cap.className = 'fx-ghost-label';
+      cap.textContent = rec.label;
+      n.appendChild(img);
+      n.appendChild(vin);
+      n.appendChild(cap);
+      n.addEventListener('click', (e) => { e.stopPropagation(); this.off(); });
+      document.body.appendChild(n);
+      this.node = n;
+      this.kind = key;
+      const ms = opts.ms === undefined ? 6000 : Number(opts.ms);
+      global.__EO_GHOST = {
+        active: true, kind: key, label: rec.label, url: img.src, ms: ms,
+        fit: rec.fit, fullscreen: true, at: Date.now(), layer: layer ? 'page' : 'body'
+      };
+      global.__EO_LAST_FX = 'ghost';
+      if (ms > 0) this.timer = setTimeout(() => this.off(), ms);
+      return true;
+    },
+
+    off() {
+      if (this.timer) { clearTimeout(this.timer); this.timer = 0; }
+      const n = this.node;
+      this.node = null;
+      if (n) { try { n.remove(); } catch (e) { /* 무시 */ } }
+      document.querySelectorAll('.fx-ghost-art').forEach((x) => { try { x.remove(); } catch (e) { /* 무시 */ } });
+      if (global.__EO_GHOST) global.__EO_GHOST.active = false;
+      this.kind = '';
+      return !!n;
+    },
+
+    isOn() { return !!this.node && this.node.isConnected; },
+
+    list() { return Object.keys(GHOST_ART).map((k) => ({ key: k, label: GHOST_ART[k].label, url: assetUrl(GHOST_ART[k].url) })); }
+  };
+
+  /* ================= 🤡 쏘우(SAW) 오프닝 — 붉은 소용돌이 볼 + 탈출자 명단 + CRT 꺼짐
+     붉은 소용돌이 볼의 삐에로가 명단을 띄우고, 지목한 이름에게 낮은 목소리로
+     "너도 탈출할 수 있을 것인가?"를 말한 뒤 글리치로 화면이 꺼진다. */
+
+  const Saw = {
+    node: null,
+    cv: null,
+    ctx: null,
+    raf: 0,
+    timers: [],
+    t0: 0,
+    names: [],
+    target: '',
+    text: '',
+    phase: 'idle',
+    speaking: false,
+    glitching: false,
+    opts: null,
+
+    after(ms, fn) {
+      const id = setTimeout(() => { try { fn(); } catch (e) { /* 무시 */ } }, ms);
+      this.timers.push(id);
+      return id;
+    },
+
+    // opts: { names:[], name:'지목 이름', speak:true, ms:6500, blackout:true, timer:false, onEnd(fn) }
+    start(opts) {
+      opts = opts || {};
+      this.stop(true);
+      // 앞서 떠 있던 귀신 화면은 새 풀스크린 시퀀스에 자리를 넘긴다
+      try { GhostArt.off(); } catch (e) { /* 무시 */ }
+      const names = (Array.isArray(opts.names) ? opts.names : [])
+        .map((x) => String(x || '').trim()).filter(Boolean).slice(0, 20);
+      const target = String(opts.name || names[names.length - 1] || '').trim();
+      this.names = names;
+      this.target = target;
+      this.text = target ? (target + '… 너도 탈출할 수 있을 것인가?') : '너도 탈출할 수 있을 것인가?';
+      this.opts = opts;
+      this.phase = 'intro';
+      this.glitching = false;
+
+      const n = document.createElement('div');
+      n.className = 'fx fx-saw';
+      n.setAttribute('role', 'dialog');
+      n.setAttribute('aria-label', '쏘우 오프닝');
+      const cv = document.createElement('canvas');
+      cv.className = 'fx-saw-canvas';
+      const body = document.createElement('div');
+      body.className = 'fx-saw-body';
+      const kicker = document.createElement('div');
+      kicker.className = 'fx-saw-kicker';
+      kicker.textContent = 'I WANT TO PLAY A GAME';
+      const title = document.createElement('h2');
+      title.className = 'fx-saw-title';
+      title.textContent = '탈출한 자들';
+      const list = document.createElement('ul');
+      list.className = 'fx-saw-names';
+      list.id = 'sawNames';
+      const line = document.createElement('p');
+      line.className = 'fx-saw-line';
+      line.id = 'sawLine';
+      const tip = document.createElement('div');
+      tip.className = 'fx-saw-tip';
+      tip.textContent = '탭하면 닫힙니다';
+      body.appendChild(kicker);
+      body.appendChild(title);
+      body.appendChild(list);
+      body.appendChild(line);
+      body.appendChild(tip);
+      n.appendChild(cv);
+      n.appendChild(body);
+      n.addEventListener('click', () => this.stop());
+      document.body.appendChild(n);
+
+      this.node = n;
+      this.cv = cv;
+      this.ctx = cv.getContext('2d');
+      this.t0 = (global.performance && global.performance.now) ? global.performance.now() : Date.now();
+      this.resize();
+      this.loop();
+
+      global.__EO_LAST_FX = 'saw';
+      global.__EO_SAW = {
+        active: true, phase: 'intro', names: names.slice(), target: target,
+        text: this.text, spoken: false, glitch: false, off: false, at: Date.now(),
+        title: '탈출한 자들'
+      };
+
+      // ① 명단이 한 줄씩 나타난다
+      const listStart = 950;
+      names.forEach((nm, i) => {
+        this.after(listStart + i * 300, () => {
+          const li = document.createElement('li');
+          li.className = 'fx-saw-name' + (nm === target ? ' target' : '');
+          li.textContent = nm;
+          if (list) list.appendChild(li);
+          if (global.__EO_SAW) global.__EO_SAW.phase = 'list';
+          this.phase = 'list';
+        });
+      });
+
+      // ② 지목한 이름 + 낮은 목소리 + 에코
+      const speakAt = opts.speak === false ? 999999 : Math.max(2400, listStart + names.length * 300 + 200);
+      this.after(speakAt, () => {
+        const el = document.getElementById('sawLine');
+        if (el) el.textContent = this.text;
+        if (global.__EO_SAW) { global.__EO_SAW.phase = 'speak'; global.__EO_SAW.line = this.text; }
+        this.phase = 'speak';
+        this.speaking = true;
+        if (opts.speak !== false) {
+          try {
+            Sound.wind(4200, 0.4);
+            Sound.speakEcho(this.text, { pitch: 0.3, rate: 0.7, volume: 1, echoDelay: 1200 });
+          } catch (e) { /* 무시 */ }
+        }
+        if (global.__EO_SAW) global.__EO_SAW.spoken = true;
+      });
+
+      // ③ CRT 글리치 → 화면 꺼짐
+      const glitchAt = opts.ms === undefined ? 6900 : Math.max(1500, Number(opts.ms));
+      this.after(glitchAt, () => {
+        this.glitching = true;
+        this.phase = 'glitch';
+        if (this.raf) { cancelAnimationFrame(this.raf); this.raf = 0; }
+        if (this.node) this.node.classList.add('glitch');
+        if (global.__EO_SAW) { global.__EO_SAW.phase = 'glitch'; global.__EO_SAW.glitch = true; }
+        try { Glitch.start(); } catch (e) { /* 무시 */ }
+      });
+      this.after(glitchAt + 2500, () => {
+        this.phase = 'off';
+        if (this.node) this.node.classList.add('off');
+        if (global.__EO_SAW) { global.__EO_SAW.phase = 'off'; global.__EO_SAW.off = true; }
+        if (opts.blackout !== false) { try { Blackout.on(document.body, 0); } catch (e) { /* 무시 */ } }
+        if (typeof opts.onEnd === 'function') { try { opts.onEnd(); } catch (e) { /* 무시 */ } }
+      });
+      return true;
+    },
+
+    resize() {
+      if (!this.cv) return;
+      const dpr = Math.min(2, Math.max(1, global.devicePixelRatio || 1));
+      const W = Math.max(320, global.innerWidth || 360);
+      const H = Math.max(240, global.innerHeight || 640);
+      this.W = W; this.H = H; this.dpr = dpr;
+      this.cv.width = Math.round(W * dpr);
+      this.cv.height = Math.round(H * dpr);
+    },
+
+    loop() {
+      if (this.phase === 'glitch' || this.phase === 'off' || this.phase === 'idle') return;
+      const now = (global.performance && global.performance.now) ? global.performance.now() : Date.now();
+      this.draw((now - this.t0) / 1000);
+      this.raf = requestAnimationFrame(() => this.loop());
+    },
+
+    draw(t) {
+      const ctx = this.ctx, W = this.W, H = this.H, dpr = this.dpr;
+      if (!ctx) return;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, W, H);
+      // 배경 — 검붉은 심연
+      const bg = ctx.createRadialGradient(W * 0.5, H * 0.42, 10, W * 0.5, H * 0.42, Math.max(W, H) * 0.78);
+      bg.addColorStop(0, '#2a0507');
+      bg.addColorStop(0.55, '#120204');
+      bg.addColorStop(1, '#000000');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, W, H);
+
+      // 붉은 소용돌이 볼 — 동심원이 천천히 돌고, 깜빡이는 삐에로 얼굴
+      const cx = W * 0.5, cy = H * 0.35, R = Math.min(W, H) * 0.27;
+      for (let i = 7; i >= 0; i--) {
+        const rr = R * (i / 7 + 0.02);
+        ctx.beginPath();
+        ctx.arc(cx, cy, rr, 0, Math.PI * 2);
+        ctx.fillStyle = i % 2 === 0 ? '#c4161c' : '#8a0a12';
+        ctx.fill();
+      }
+      // 소용돌이 팔 — 회전
+      const spin = t * 0.9;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(spin);
+      ctx.globalAlpha = 0.5;
+      for (let a = 0; a < 6; a++) {
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        const a0 = (a / 6) * Math.PI * 2;
+        ctx.arc(0, 0, R, a0, a0 + 0.42);
+        ctx.closePath();
+        ctx.fillStyle = a % 2 === 0 ? '#f3e9d8' : '#3a0308';
+        ctx.fill();
+      }
+      ctx.restore();
+      ctx.globalAlpha = 1;
+      // 삐에로 얼굴
+      const faceR = R * 0.52;
+      ctx.beginPath(); ctx.arc(cx, cy, faceR, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(246,238,224,.94)'; ctx.fill();
+      // 볼의 붉은 점
+      ctx.beginPath(); ctx.arc(cx - faceR * 0.55, cy + faceR * 0.18, faceR * 0.22, 0, Math.PI * 2);
+      ctx.fillStyle = '#c4161c'; ctx.fill();
+      ctx.beginPath(); ctx.arc(cx + faceR * 0.55, cy + faceR * 0.18, faceR * 0.22, 0, Math.PI * 2);
+      ctx.fill();
+      // 눈 — 깜빡임
+      const blink = Math.sin(t * 1.7) > 0.94 ? 0.18 : 1;
+      ctx.fillStyle = '#10060a';
+      ctx.beginPath(); ctx.ellipse(cx - faceR * 0.34, cy - faceR * 0.22, faceR * 0.12, faceR * 0.12 * blink, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(cx + faceR * 0.34, cy - faceR * 0.22, faceR * 0.12, faceR * 0.12 * blink, 0, 0, Math.PI * 2); ctx.fill();
+      // 입 — 말할 때 벌어졌다 닫힌다
+      const mouth = this.phase === 'speak' ? (0.25 + 0.75 * Math.abs(Math.sin(t * 7.5))) : 0.18;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + faceR * 0.42, faceR * 0.3, faceR * 0.16 * (0.6 + mouth), 0, 0, Math.PI * 2);
+      ctx.fillStyle = '#25050a'; ctx.fill();
+      // 이빨
+      ctx.fillStyle = '#e9e1d0';
+      for (let i = -2; i <= 2; i++) {
+        ctx.fillRect(cx + i * faceR * 0.1 - faceR * 0.02, cy + faceR * 0.42 - faceR * 0.1 * mouth, faceR * 0.04, faceR * 0.08 * mouth);
+      }
+      // 노이즈 그레인
+      ctx.globalAlpha = 0.05;
+      for (let i = 0; i < 70; i++) {
+        ctx.fillStyle = Math.random() < 0.5 ? '#c4161c' : '#f3e9d8';
+        ctx.fillRect(Math.random() * W, Math.random() * H, 1.4, 1.4);
+      }
+      ctx.globalAlpha = 1;
+      // 비네트
+      const vg = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.75);
+      vg.addColorStop(0, 'rgba(0,0,0,0)');
+      vg.addColorStop(1, 'rgba(0,0,0,.88)');
+      ctx.fillStyle = vg;
+      ctx.fillRect(0, 0, W, H);
+    },
+
+    stop(silent) {
+      if (this.raf) { cancelAnimationFrame(this.raf); this.raf = 0; }
+      this.timers.forEach((id) => clearTimeout(id));
+      this.timers = [];
+      const n = this.node;
+      this.node = null;
+      this.cv = null;
+      this.ctx = null;
+      this.phase = 'idle';
+      this.speaking = false;
+      if (n) { try { n.remove(); } catch (e) { /* 무시 */ } }
+      document.querySelectorAll('.fx-saw').forEach((x) => { try { x.remove(); } catch (e) { /* 무시 */ } });
+      if (!silent) { try { Glitch.stop(); } catch (e) { /* 무시 */ } }
+      if (global.__EO_SAW) global.__EO_SAW.active = false;
+      try { speechSynthesis.cancel(); } catch (e) { /* 무시 */ }
+      return !!n;
+    }
+  };
+
+  /* ================= 👁️ CCTV 빈 허공 생체감지 (가짜 AI) ================= */
+
+  const Cctv = {
+    box: null,
+    timer: 0,
+    on: false,
+    spots: [
+      { x: 8, y: 9, w: 22, h: 26 },     // 천장 왼쪽 구석
+      { x: 70, y: 7, w: 20, h: 24 },    // 천장 오른쪽
+      { x: 6, y: 62, w: 18, h: 24 },    // 바닥 왼쪽
+      { x: 74, y: 66, w: 17, h: 22 },   // 바닥 오른쪽
+      { x: 40, y: 4, w: 18, h: 16 }     // 천장 중앙 — 사람 얼굴이 있을 자리는 비운다
+    ],
+
+    start(opts) {
+      opts = opts || {};
+      if (!this.box) {
+        const n = document.createElement('div');
+        n.className = 'tv-cctv';
+        n.setAttribute('aria-hidden', 'true');
+        const fr = document.createElement('div');
+        fr.className = 'cctv-frame';
+        const tag = document.createElement('div');
+        tag.className = 'cctv-tag';
+        tag.innerHTML = '<b>● REC</b><span>AI THERMAL · 98.4%</span>';
+        const label = document.createElement('div');
+        label.className = 'cctv-label';
+        label.innerHTML = '<b>생체 감지: 1명 (98.4%)</b><span>UNKNOWN ENTITY</span>';
+        const scan = document.createElement('div');
+        scan.className = 'cctv-scan';
+        const grid = document.createElement('div');
+        grid.className = 'cctv-grid';
+        fr.appendChild(tag);
+        fr.appendChild(label);
+        n.appendChild(grid);
+        n.appendChild(fr);
+        n.appendChild(scan);
+        document.body.appendChild(n);
+        this.box = n;
+      }
+      this.box.hidden = false;
+      this.on = true;
+      this.place(opts.spot === undefined ? 0 : opts.spot);
+      clearInterval(this.timer);
+      this.timer = setInterval(() => {
+        if (!this.on) return;
+        // 미세하게 흔들리는 추적 박스 — 빈 허공을 계속 쫓는다
+        const fr = this.box && this.box.querySelector('.cctv-frame');
+        if (!fr) return;
+        const jx = (Math.random() - 0.5) * 1.6;
+        const jy = (Math.random() - 0.5) * 1.6;
+        fr.style.transform = 'translate(' + jx.toFixed(2) + '%, ' + jy.toFixed(2) + '%)';
+      }, 900);
+      global.__EO_CCTV = { active: true, at: Date.now(), label: '생체 감지: 1명 (98.4%)', entity: 'UNKNOWN ENTITY', spot: opts.spot === undefined ? 0 : opts.spot };
+      return true;
+    },
+
+    place(i) {
+      if (!this.box) return;
+      const s = this.spots[(Number(i) || 0) % this.spots.length];
+      const fr = this.box.querySelector('.cctv-frame');
+      if (!fr) return;
+      fr.style.left = s.x + '%';
+      fr.style.top = s.y + '%';
+      fr.style.width = s.w + '%';
+      fr.style.height = s.h + '%';
+    },
+
+    stop() {
+      this.on = false;
+      clearInterval(this.timer);
+      this.timer = 0;
+      if (this.box) { try { this.box.remove(); } catch (e) { /* 무시 */ } }
+      this.box = null;
+      if (global.__EO_CCTV) global.__EO_CCTV.active = false;
+      return true;
+    }
+  };
+
+  /* ================= 👣 점점 다가오는 실루엣 (TV) ================= */
+
+  const Silhouette = {
+    node: null,
+    cv: null,
+    ctx: null,
+    step: 0,
+
+    init() {
+      if (this.node) return;
+      const n = document.createElement('div');
+      n.className = 'tv-sil';
+      n.setAttribute('aria-hidden', 'true');
+      const cv = document.createElement('canvas');
+      cv.className = 'tv-sil-canvas';
+      n.appendChild(cv);
+      document.body.appendChild(n);
+      this.node = n;
+      this.cv = cv;
+      this.ctx = cv.getContext('2d');
+      this.resize();
+    },
+
+    resize() {
+      if (!this.cv) return;
+      const dpr = Math.min(2, Math.max(1, global.devicePixelRatio || 1));
+      const W = Math.max(320, global.innerWidth || 360);
+      const H = Math.max(240, global.innerHeight || 720);
+      this.W = W; this.H = H; this.dpr = dpr;
+      this.cv.width = Math.round(W * dpr);
+      this.cv.height = Math.round(H * dpr);
+    },
+
+    set(step) {
+      if (!this.node) this.init();
+      this.step = Math.max(0, Math.min(5, Number(step) || 0));
+      if (this.step === 0) { this.hide(); return; }
+      this.node.hidden = false;
+      this.draw(this.step);
+      global.__EO_TV_SILHOUETTE = {
+        active: true, step: this.step,
+        scale: [0, 0.16, 0.3, 0.48, 0.76, 1.18][this.step],
+        at: Date.now(), scene: 'corridor'
+      };
+    },
+
+    hide() {
+      if (this.node) this.node.hidden = true;
+      this.step = 0;
+      if (global.__EO_TV_SILHOUETTE) global.__EO_TV_SILHOUETTE.active = false;
+    },
+
+    // 어두운 학교 복도 — 원근 소실점으로 이어지는 복도와, 단계마다 커지는 실루엣
+    draw(step) {
+      const ctx = this.ctx, W = this.W, H = this.H, dpr = this.dpr;
+      if (!ctx) return;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, W, H);
+      const horizon = H * 0.44;
+      const cx = W / 2;
+
+      // 벽(위) · 바닥(아래) — 아주 어두운 회색빛 복도
+      const wall = ctx.createLinearGradient(0, 0, 0, horizon);
+      wall.addColorStop(0, '#05070b');
+      wall.addColorStop(1, '#181d27');
+      ctx.fillStyle = wall;
+      ctx.fillRect(0, 0, W, horizon);
+      const floor = ctx.createLinearGradient(0, horizon, 0, H);
+      floor.addColorStop(0, '#1b212b');
+      floor.addColorStop(0.45, '#0c1017');
+      floor.addColorStop(1, '#05070a');
+      ctx.fillStyle = floor;
+      ctx.fillRect(0, horizon, W, H - horizon);
+
+      // 원근 복도 선
+      ctx.strokeStyle = 'rgba(150,170,205,.22)';
+      ctx.lineWidth = 1.2;
+      [-1, 1].forEach((side) => {
+        ctx.beginPath();
+        ctx.moveTo(cx + side * W * 0.02, horizon);
+        ctx.lineTo(cx + side * W * 0.62, H);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(cx + side * W * 0.02, horizon);
+        ctx.lineTo(cx + side * W * 0.62, 0);
+        ctx.stroke();
+      });
+      // 바닥 타일 가로줄 (원근 간격)
+      for (let i = 1; i <= 7; i++) {
+        const k = Math.pow(i / 7, 2.1);
+        const y = horizon + (H - horizon) * k;
+        ctx.globalAlpha = Math.max(0.05, 0.34 - k * 0.2);
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(W, y);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+
+      // 양옆 사물함/교실 문 (원근)
+      for (let side = -1; side <= 1; side += 2) {
+        for (let i = 0; i < 4; i++) {
+          const k = i / 4;
+          const near = 0.66 - k * 0.5;
+          const far = near - 0.1;
+          const x1 = cx + side * W * near;
+          const x2 = cx + side * W * far;
+          const yTop = horizon - H * (0.34 - k * 0.24);
+          const yBot = horizon + H * (0.36 - k * 0.26);
+          ctx.fillStyle = i % 2 === 0 ? 'rgba(32,40,53,.9)' : 'rgba(22,28,38,.92)';
+          ctx.fillRect(Math.min(x1, x2), yTop, Math.abs(x1 - x2), yBot - yTop);
+          ctx.strokeStyle = 'rgba(140,160,195,.2)';
+          ctx.strokeRect(Math.min(x1, x2) + 0.5, yTop + 0.5, Math.max(1, Math.abs(x1 - x2) - 1), yBot - yTop - 1);
+        }
+      }
+
+      // 복도 끝 문 + 문틈 빛
+      const dw = W * 0.075, dh = H * 0.16;
+      ctx.fillStyle = '#0a0d13';
+      ctx.fillRect(cx - dw / 2, horizon - dh * 0.72, dw, dh);
+      ctx.strokeStyle = 'rgba(190,210,235,.34)';
+      ctx.strokeRect(cx - dw / 2 + 0.5, horizon - dh * 0.72 + 0.5, dw - 1, dh - 1);
+      const gap = ctx.createLinearGradient(cx, horizon - dh * 0.7, cx, horizon + dh * 0.6);
+      gap.addColorStop(0, 'rgba(220,232,255,.12)');
+      gap.addColorStop(1, 'rgba(220,232,255,0)');
+      ctx.fillStyle = gap;
+      ctx.fillRect(cx - dw * 0.07, horizon - dh * 0.72, dw * 0.14, dh * 1.4);
+
+      // 천장 형광등 + 바닥 빛웅덩이
+      for (let i = 0; i < 3; i++) {
+        const y = horizon - H * (0.06 + i * 0.1);
+        const w = W * (0.07 + i * 0.05);
+        const g = ctx.createLinearGradient(cx - w / 2, y, cx + w / 2, y);
+        g.addColorStop(0, 'rgba(200,220,245,0)');
+        g.addColorStop(0.5, 'rgba(210,228,250,.3)');
+        g.addColorStop(1, 'rgba(200,220,245,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(cx - w / 2, y - 2, w, 4);
+      }
+      const poolY = horizon + (H - horizon) * 0.24;
+      const pool = ctx.createRadialGradient(cx, poolY, 4, cx, poolY, W * 0.26);
+      pool.addColorStop(0, 'rgba(190,210,240,.12)');
+      pool.addColorStop(1, 'rgba(190,210,240,0)');
+      ctx.fillStyle = pool;
+      ctx.fillRect(0, horizon, W, H - horizon);
+
+      // 실루엣 — 단계마다 커지며 코앞까지
+      const scale = [0, 0.16, 0.3, 0.48, 0.76, 1.18][step] || 0.16;
+      const bodyH = H * 0.62 * scale;
+      const bodyW = bodyH * 0.42;
+      const fx = W * 0.5;
+      const bottom = horizon + (H - horizon) * (0.26 + scale * 0.46);
+      // 복도 빛에 역광으로 생기는 옅은 후광
+      const halo = ctx.createRadialGradient(fx, bottom - bodyH * 0.55, bodyH * 0.1, fx, bottom - bodyH * 0.55, bodyH * 0.8);
+      halo.addColorStop(0, 'rgba(150,170,200,.16)');
+      halo.addColorStop(1, 'rgba(150,170,200,0)');
+      ctx.fillStyle = halo;
+      ctx.fillRect(fx - bodyH, bottom - bodyH * 1.35, bodyH * 2, bodyH * 1.5);
+
+      ctx.save();
+      ctx.fillStyle = '#010204';
+      // 머리
+      ctx.beginPath();
+      ctx.ellipse(fx, bottom - bodyH * 0.88, bodyW * 0.28, bodyH * 0.105, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // 목
+      ctx.fillRect(fx - bodyW * 0.09, bottom - bodyH * 0.83, bodyW * 0.18, bodyH * 0.07);
+      // 몸통 — 어깨에서 아래로 퍼지는 긴 옷
+      ctx.beginPath();
+      ctx.moveTo(fx - bodyW * 0.16, bottom - bodyH * 0.79);
+      ctx.quadraticCurveTo(fx - bodyW * 0.5, bottom - bodyH * 0.58, fx - bodyW * 0.44, bottom);
+      ctx.lineTo(fx + bodyW * 0.44, bottom);
+      ctx.quadraticCurveTo(fx + bodyW * 0.5, bottom - bodyH * 0.58, fx + bodyW * 0.16, bottom - bodyH * 0.79);
+      ctx.closePath();
+      ctx.fill();
+      // 긴 팔
+      ctx.strokeStyle = '#010204';
+      ctx.lineWidth = Math.max(2, bodyW * 0.13);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(fx - bodyW * 0.28, bottom - bodyH * 0.7);
+      ctx.quadraticCurveTo(fx - bodyW * 0.52, bottom - bodyH * 0.4, fx - bodyW * 0.4, bottom - bodyH * 0.04);
+      ctx.moveTo(fx + bodyW * 0.28, bottom - bodyH * 0.7);
+      ctx.quadraticCurveTo(fx + bodyW * 0.52, bottom - bodyH * 0.4, fx + bodyW * 0.4, bottom - bodyH * 0.04);
+      ctx.stroke();
+      // 눈 — 가까울수록 붉은 두 점
+      if (step >= 3) {
+        ctx.fillStyle = 'rgba(230,40,52,' + Math.min(0.95, 0.4 + step * 0.1) + ')';
+        const ey = bottom - bodyH * 0.885;
+        const er = Math.max(1.5, bodyW * 0.045);
+        ctx.beginPath(); ctx.arc(fx - bodyW * 0.085, ey, er, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(fx + bodyW * 0.085, ey, er, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.restore();
+
+      // 비네트 + 그레인
+      const vg = ctx.createRadialGradient(W / 2, H * 0.55, Math.min(W, H) * 0.2, W / 2, H * 0.55, Math.max(W, H) * 0.72);
+      vg.addColorStop(0, 'rgba(0,0,0,0)');
+      vg.addColorStop(1, 'rgba(0,0,0,.9)');
+      ctx.fillStyle = vg;
+      ctx.fillRect(0, 0, W, H);
+      ctx.globalAlpha = 0.055;
+      for (let i = 0; i < 120; i++) {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(Math.random() * W, Math.random() * H, 1.2, 1.2);
+      }
+      ctx.globalAlpha = 1;
+    }
+  };
+
+  /* ================= 🪫 가짜 배터리 1% · 강제 종료 트랩 ================= */
+
+  const BatteryDie = {
+    node: null,
+    timers: [],
+
+    on(opts) {
+      opts = opts || {};
+      this.off(true);
+      const n = document.createElement('div');
+      n.className = 'fx fx-battery';
+      n.setAttribute('role', 'alertdialog');
+      n.setAttribute('aria-label', '배터리 부족');
+      const card = document.createElement('div');
+      card.className = 'bat-card';
+      const ic = document.createElement('div');
+      ic.className = 'bat-ic';
+      ic.textContent = '🪫';
+      const h = document.createElement('h3');
+      h.className = 'bat-h';
+      h.textContent = '배터리 부족';
+      const p = document.createElement('p');
+      p.className = 'bat-t';
+      p.innerHTML = '잔여 <b>1%</b> — <b class="bat-sec">3초 후</b> 전원이 꺼집니다';
+      const cnt = document.createElement('div');
+      cnt.className = 'bat-count';
+      cnt.textContent = '3';
+      const spin = document.createElement('div');
+      spin.className = 'bat-spin';
+      spin.hidden = true;
+      spin.innerHTML = '<i></i><span>전원을 끄는 중…</span>';
+      const hint = document.createElement('div');
+      hint.className = 'bat-hint';
+      hint.textContent = '충전기를 연결하세요';
+      card.appendChild(ic);
+      card.appendChild(h);
+      card.appendChild(p);
+      card.appendChild(cnt);
+      card.appendChild(spin);
+      card.appendChild(hint);
+      n.appendChild(card);
+      // 탭해도 꺼지지 않는다 — 관제실의 '해제'만 풀 수 있다
+      n.addEventListener('click', (e) => { e.stopPropagation(); });
+      n.addEventListener('pointerdown', (e) => { e.stopPropagation(); });
+      document.body.appendChild(n);
+      this.node = n;
+      const at = Date.now();
+      global.__EO_BATTERY_DIE = {
+        active: true, phase: 'countdown', count: 3, text: '배터리 부족', percent: 1,
+        message: '배터리 부족 · 잔여 1% — 3초 후 전원이 꺼집니다', persistent: true, at: at
+      };
+      global.__EO_LAST_FX = 'battery_die';
+      this.timers = [];
+      const stepMs = Math.max(300, Number(opts.stepMs) || 900);
+      [3, 2, 1].forEach((num, i) => {
+        this.timers.push(setTimeout(() => {
+          cnt.textContent = String(num);
+          if (global.__EO_BATTERY_DIE) { global.__EO_BATTERY_DIE.count = num; }
+        }, i * stepMs));
+      });
+      this.timers.push(setTimeout(() => {
+        // 3 → 2 → 1 → 꺼짐 스피너 → 완전 검은 화면
+        if (global.__EO_BATTERY_DIE) global.__EO_BATTERY_DIE.phase = 'shutdown';
+        cnt.hidden = true;
+        p.hidden = true;
+        hint.hidden = true;
+        spin.hidden = false;
+        n.classList.add('dead');
+        if (global.__EO_BATTERY_DIE) { global.__EO_BATTERY_DIE.phase = 'black'; global.__EO_BATTERY_DIE.blackAt = Date.now(); }
+      }, stepMs * 3 + 260));
+      return true;
+    },
+
+    off(silent) {
+      this.timers.forEach((id) => clearTimeout(id));
+      this.timers = [];
+      const n = this.node;
+      this.node = null;
+      if (n) { try { n.remove(); } catch (e) { /* 무시 */ } }
+      document.querySelectorAll('.fx-battery').forEach((x) => { try { x.remove(); } catch (e) { /* 무시 */ } });
+      if (global.__EO_BATTERY_DIE) global.__EO_BATTERY_DIE.active = false;
+      return !!n;
+    },
+
+    isOn() { return !!this.node && this.node.isConnected; }
+  };
+
   const Visual = {
     flash(layer) {
       if (!layer) return;
@@ -2007,6 +3092,11 @@
       Glitch.stop();
       Blackout.off();
       NoiseScare.off();
+      GhostArt.off();
+      Saw.stop();
+      Cctv.stop();
+      Silhouette.hide();
+      BatteryDie.off();
       clearFx(layer);
     },
 
@@ -2091,7 +3181,32 @@
       setTimeout(() => n.remove(), 8000);
       global.__EO_LAST_FX = 'page_all';
       return true;
-    }
+    },
+
+    /* ---------- 👻 귀신 화면 송출 (7종) ---------- */
+    ghost(layer, kind, opts) { return GhostArt.show(layer, kind, opts); },
+    ghostOff() { return GhostArt.off(); },
+    ghostOn() { return GhostArt.isOn(); },
+    ghosts() { return GhostArt.list(); },
+
+    /* ---------- 🤡 쏘우(SAW) 오프닝 ---------- */
+    saw(opts) { return Saw.start(opts); },
+    sawStop() { return Saw.stop(); },
+    sawOn() { return !!Saw.node && Saw.node.isConnected; },
+
+    /* ---------- 👁️ CCTV 빈 허공 생체감지 ---------- */
+    cctv(on, opts) { return on === false ? Cctv.stop() : Cctv.start(opts); },
+    cctvOff() { return Cctv.stop(); },
+    cctvOn2() { return !!Cctv.on; },
+
+    /* ---------- 👣 실루엣 접근 1→5단계 ---------- */
+    silhouette(step) { return Silhouette.set(step); },
+    silhouetteReset() { return Silhouette.hide(); },
+
+    /* ---------- 🪫 가짜 배터리 1% ---------- */
+    batteryDie(opts) { return BatteryDie.on(opts); },
+    batteryDieOff() { return BatteryDie.off(); },
+    batteryDieOn() { return BatteryDie.isOn(); }
   };
 
   /* ================= 🛑 비상 정지 (PANIC) ================= */
@@ -2106,6 +3221,11 @@
       try { if ('speechSynthesis' in window) speechSynthesis.cancel(); } catch (e) { /* 무시 */ }
       // 플래시·암전·힌트·단체 호출 배너·소음 연출까지 전부 지운다
       try { NoiseScare.off(); } catch (e) { /* 무시 */ }
+      try { GhostArt.off(); } catch (e) { /* 무시 */ }
+      try { Saw.stop(); } catch (e) { /* 무시 */ }
+      try { Cctv.stop(); } catch (e) { /* 무시 */ }
+      try { Silhouette.hide(); } catch (e) { /* 무시 */ }
+      try { BatteryDie.off(); } catch (e) { /* 무시 */ }
       try { document.querySelectorAll('.fx, .page-all, .panic-banner').forEach((n) => n.remove()); } catch (e) { /* 무시 */ }
       try { Tension.set(0); } catch (e) { /* 무시 */ }
       try { Noise.stop(); } catch (e) { /* 무시 */ }
@@ -2696,6 +3816,114 @@
     clear(room) { try { localStorage.removeItem(this.key(room)); } catch (e) { /* 무시 */ } }
   };
 
+  /* ================= 🩺 기기 헬스체크 (배터리 · 오디오 · 마이크 · MQTT) =================
+     * 배터리는 지원하는 브라우저(안드로이드 크롬 · PC)만 사실대로 보고하고,
+     * iOS 사파리처럼 Battery API 가 없는 곳은 가짜 % 없이 '미지원(iOS)'으로 표기한다. */
+
+  function isIOS() {
+    try {
+      const ua = String((global.navigator && global.navigator.userAgent) || '');
+      if (/iPad|iPhone|iPod/.test(ua)) return true;
+      // iPadOS 13+ 는 맥으로 보인다 (터치 지원 + 맥 플랫폼)
+      return /Macintosh/.test(ua) && !!(global.navigator && global.navigator.maxTouchPoints > 1);
+    } catch (e) { return false; }
+  }
+
+  function platformName() {
+    const ua = String((global.navigator && global.navigator.userAgent) || '');
+    if (isIOS()) return 'iOS';
+    if (/Android/i.test(ua)) return 'Android';
+    if (/Macintosh/i.test(ua)) return 'macOS';
+    if (/Windows/i.test(ua)) return 'Windows';
+    if (/Linux/i.test(ua)) return 'Linux';
+    return 'unknown';
+  }
+
+  const Health = {
+    lastBattery: null,
+
+    async battery() {
+      if (!(global.navigator && typeof global.navigator.getBattery === 'function')) {
+        return {
+          supported: false, platform: platformName(),
+          note: isIOS() ? '미지원(iOS)' : '미지원', text: isIOS() ? '미지원(iOS)' : '미지원',
+          level: null, charging: null
+        };
+      }
+      try {
+        const b = await global.navigator.getBattery();
+        const out = {
+          supported: true, platform: platformName(), note: '',
+          level: Math.round((b.level || 0) * 100), charging: !!b.charging
+        };
+        out.text = out.level + '%' + (out.charging ? ' ⚡충전' : '');
+        this.lastBattery = out;
+        return out;
+      } catch (e) {
+        return { supported: false, platform: platformName(), note: 'fail', text: '읽기 실패', level: null, charging: null };
+      }
+    },
+
+    async mic() {
+      try {
+        if (!(global.navigator && global.navigator.permissions && global.navigator.permissions.query)) {
+          return { state: 'unknown', supported: false };
+        }
+        const st = await global.navigator.permissions.query({ name: 'microphone' });
+        return { state: st && st.state ? st.state : 'unknown', supported: true };
+      } catch (e) {
+        return { state: 'unknown', supported: false };
+      }
+    },
+
+    audio() {
+      let web = null;
+      try { web = Sound.webAudioState(); } catch (e) { web = null; }
+      const total = Object.keys(CUSTOM_SFX).length;
+      let loaded = 0;
+      Object.keys(CUSTOM_SFX).forEach((n) => {
+        const r = Sound.custom && Sound.custom[n];
+        if (r && r.buffer) loaded++;
+      });
+      return {
+        state: web ? web.state : 'none',
+        available: !!(web && web.available),
+        armed: !!Sound.armed,
+        blocked: !!Sound.blocked,
+        sfxLoaded: loaded,
+        sfxTotal: total,
+        sfx: loaded + '/' + total,
+        volume: Sound.volume
+      };
+    },
+
+    mqtt() {
+      const b = global.EO && global.EO.Bus;
+      return {
+        connected: !!(b && b.connected),
+        state: b && typeof b.status === 'function' ? b.status() : 'idle',
+        broker: b && typeof b.brokerUrl === 'function' ? b.brokerUrl() : ''
+      };
+    },
+
+    // 전체 보고 — health_pong 페이로드
+    async report(role, extra) {
+      const [bat, mic] = await Promise.all([this.battery(), this.mic()]);
+      const out = {
+        role: role || '',
+        platform: platformName(),
+        battery: bat,
+        audio: this.audio(),
+        mic: mic,
+        mqtt: this.mqtt(),
+        at: Date.now()
+      };
+      if (extra && typeof extra === 'object') Object.assign(out, extra);
+      global.__EO_HEALTH = out;
+      return out;
+    }
+  };
+
   /* ================= 🔊 첫 터치/클릭으로 오디오 전역 잠금 해제 =================
      iOS Safari는 "사용자 제스처 안에서" 연 AudioContext 만 계속 소리를 낸다.
      어느 버튼을 누르든 한 번만 열리게 문서 전체에 once 리스너를 달아 둔다. */
@@ -2741,4 +3969,10 @@
   global.EO.Yt = Yt;
   global.EO.Radio = Radio;
   global.EO.parseYtId = parseYtId;
+  global.EO.Health = Health;
+  global.EO.GhostArt = GhostArt;
+  global.EO.Saw = Saw;
+  global.EO.Cctv = Cctv;
+  global.EO.Silhouette = Silhouette;
+  global.EO.BatteryDie = BatteryDie;
 })(window);

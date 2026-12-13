@@ -38,7 +38,9 @@
     devices: {},
     syncAt: 0,
     roomState: null,
-    approvals: {}
+    approvals: {},
+    battery: null,
+    armedAt: 0
   };
 
   let root = null;
@@ -49,6 +51,13 @@
 
   // 스냅샷 폴백 — WebRTC가 막힌 네트워크에서도 관제실·스태프에 화면이 보이게 한다
   const snap = { on: false, timer: 0, cv: null, ctx: null, seq: 0, forced: false, ctlForce: false, sent: 0 };
+
+  // 🎥 움직임 감지 — 비디오 프레임을 32×24 로 줄여 앞 프레임과 픽셀 차이를 본다
+  const MOTION_W = 32, MOTION_H = 24;
+  const motion = {
+    on: false, cfg: true, timer: 0, cv: null, ctx: null, prev: null,
+    last: 0, cooldown: 2500, alerts: 0, level: 0, frames: 0, threshold: 7
+  };
 
   // 스태프 화면이 snapreq 를 보낸 뒤 이 시간 동안은 스냅샷 송출을 유지한다
   const STAFF_SNAP_MS = 20000;
@@ -420,6 +429,16 @@
     } else if (msg.k === 'fx') {
       if (!targeted(msg.target)) return;
       applyFx(msg);
+    } else if (msg.k === 'health_ping') {
+      // 🩺 전 기기 헬스체크 — 배터리·오디오·마이크·MQTT 를 사실대로 보고한다
+      requestHealth(msg.from || '관제실');
+    } else if (msg.k === 'motion_cfg') {
+      if (!targeted(msg.target)) return;
+      setMotion(msg.enabled !== false);
+    } else if (msg.k === 'wiretap' && (!msg.record || msg.record === st.role)) {
+      startWiretap(msg);
+    } else if (msg.k === 'wiretap_audio' && msg.to === st.role) {
+      playWiretapLater(msg);
     } else if (msg.k === 'snapreq') {
       if (msg.cam && msg.cam !== st.cam) return;
       // 관제실이 실제 화면을 못 받아서 요청한 것이므로, 영상이 살아남는 것과 무관하게 계속 보낸다
@@ -511,7 +530,188 @@
     else if (msg.kind === 'blackout') EO.Visual.blackout(layer, (msg.dur === undefined || msg.dur === null) ? 4500 : msg.dur);
     else if (msg.kind === 'blackout_off') EO.Visual.blackoutOff();
     else if (msg.kind === 'alert') { EO.Visual.alert(layer, '긴급 경고'); EO.Sound.play('siren'); }
+    else if (msg.kind === 'ghost') EO.Visual.ghost(layer, msg.ghost || msg.art || 'noise_ghost', { ms: msg.ms });
+    else if (msg.kind === 'ghost_off') EO.Visual.ghostOff();
+    else if (msg.kind === 'whisper_name') EO.Sound.whisperName(msg.name, { text: msg.text });
+    else if (msg.kind === 'tinnitus') EO.Sound.tinnitusDrop({ seconds: msg.seconds });
+    else if (msg.kind === 'clock_warp') EO.Sound.clockWarp();
+    else if (msg.kind === 'breath_pan') EO.Sound.breathPan(msg.pan);
+    else if (msg.kind === 'battery_die') EO.Visual.batteryDie({ stepMs: msg.stepMs });
+    else if (msg.kind === 'battery_die_off') EO.Visual.batteryDieOff();
+    else if (msg.kind === 'saw') EO.Visual.saw({ names: msg.names, name: msg.name, speak: msg.speak, ms: msg.ms, blackout: msg.blackout });
+    else if (msg.kind === 'saw_stop') EO.Visual.sawStop();
+    else if (msg.kind === 'cctv') EO.Visual.cctv(msg.on !== false);
+    else if (msg.kind === 'silhouette') EO.Visual.silhouette(msg.step || 0);
+    else if (msg.kind === 'timer_runaway') { /* TV 전용 */ }
     else if (msg.kind === 'stop') { EO.Sound.stop(); EO.Visual.clearAll(layer); }
+  }
+
+  /* ---------------- 🩺 헬스체크 회신 ---------------- */
+
+  function requestHealth(from) {
+    if (!EO.Health || !bus) return;
+    EO.Health.report(st.role, {
+      label: 'CAM ' + st.cam,
+      cam: st.cam,
+      armed: !!st.armed,
+      link: st.link,
+      askedBy: from || ''
+    }).then((rep) => {
+      if (bus) bus.pub('s', Object.assign({ k: 'health_pong' }, rep));
+    }).catch(() => { /* 무시 */ });
+  }
+
+  /* ---------------- 🎥 움직임 감지 ---------------- */
+
+  function setMotion(on) {
+    motion.cfg = !!on;
+    global.__EO_CAM_MOTION_CFG = { cam: st.cam, enabled: motion.cfg };
+    if (motion.cfg && st.armed) startMotion();
+    else if (!motion.cfg) stopMotion();
+    return motion.cfg;
+  }
+
+  function startMotion() {
+    if (motion.timer) return true;
+    if (!motion.cv) {
+      motion.cv = document.createElement('canvas');
+      motion.cv.width = MOTION_W;
+      motion.cv.height = MOTION_H;
+      motion.ctx = motion.cv.getContext('2d', { willReadFrequently: true });
+    }
+    motion.prev = null;
+    motion.on = true;
+    motion.timer = setInterval(sampleMotion, 500);
+    global.__EO_CAM_MOTION = { on: true, cam: st.cam, cooldown: motion.cooldown, alerts: motion.alerts };;
+    return true;
+  }
+
+  function stopMotion() {
+    clearInterval(motion.timer);
+    motion.timer = 0;
+    motion.on = false;
+    motion.prev = null;
+    motion.level = 0;
+    global.__EO_CAM_MOTION = { on: false, cam: st.cam, alerts: motion.alerts };
+    return true;
+  }
+
+  function sampleMotion() {
+    const v = EO.$('#selfView');
+    if (!v || !motion.ctx || v.readyState < 2 || !v.videoWidth) return 0;
+    try {
+      motion.ctx.drawImage(v, 0, 0, MOTION_W, MOTION_H);
+    } catch (e) { return 0; }
+    motion.frames++;
+    let data;
+    try { data = motion.ctx.getImageData(0, 0, MOTION_W, MOTION_H).data; } catch (e) { return 0; }
+    let changed = 0;
+    const n = MOTION_W * MOTION_H;
+    if (!motion.prev || motion.prev.length !== data.length) {
+      motion.prev = new Uint8ClampedArray(data);
+      return 0;
+    }
+    const prev = motion.prev;
+    for (let i = 0; i < n; i++) {
+      const o = i * 4;
+      const a = (data[o] + data[o + 1] + data[o + 2]) / 3;
+      const b = (prev[o] + prev[o + 1] + prev[o + 2]) / 3;
+      if (Math.abs(a - b) > 18) changed++;
+    }
+    motion.prev = new Uint8ClampedArray(data);
+    const pct = Math.round((changed / n) * 1000) / 10;
+    motion.level = pct;
+    const now = Date.now();
+    if (pct >= motion.threshold && now - motion.last > motion.cooldown) {
+      motion.last = now;
+      motion.alerts++;
+      global.__EO_CAM_MOTION = {
+        on: motion.on, cam: st.cam, alerts: motion.alerts, level: pct,
+        at: now, cooldown: motion.cooldown, threshold: motion.threshold, frames: motion.frames
+      };
+      global.__EO_CAM_MOTION_LAST = { cam: st.cam, level: pct, at: now, alerts: motion.alerts };
+      if (bus && bus.connected) bus.pub('s', { k: 'motion_alert', cam: st.cam, level: pct, at: now });
+    }
+    return pct;
+  }
+
+  /* ---------------- 🎙 도청 에코 (3초 녹음 → 5초 뒤 다른 기기에서 재생) ---------------- */
+
+  function blobToBase64(blob) {
+    return new Promise((resolve, reject) => {
+      try {
+        const r = new FileReader();
+        r.onload = () => {
+          const s = String(r.result || '');
+          resolve(s.indexOf(',') >= 0 ? s.slice(s.indexOf(',') + 1) : s);
+        };
+        r.onerror = () => reject(r.error || new Error('read-fail'));
+        r.readAsDataURL(blob);
+      } catch (e) { reject(e); }
+    });
+  }
+
+  function pickRecMime() {
+    try {
+      const cands = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'];
+      for (let i = 0; i < cands.length; i++) {
+        if (global.MediaRecorder && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(cands[i])) return cands[i];
+      }
+    } catch (e) { /* 무시 */ }
+    return '';
+  }
+
+  async function startWiretap(msg) {
+    const to = msg.to || 'cam3';
+    const ms = Math.max(500, Math.min(6000, Number(msg.ms) || 3000));
+    const at = Date.now();
+    global.__EO_WIRETAP = { phase: 'requesting', from: st.role, to: to, ms: ms, at: at };
+    try {
+      if (EO.recordSession) EO.recordSession();
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('no-getusermedia');
+      if (typeof global.MediaRecorder !== 'function') throw new Error('no-mediarecorder');
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mime = pickRecMime();
+      const chunks = [];
+      const mr = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+      global.__EO_WIRETAP = { phase: 'recording', from: st.role, to: to, ms: ms, at: at, mime: mr.mimeType || mime };
+      mr.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+      mr.onstop = () => {
+        try { stream.getTracks().forEach((t) => t.stop()); } catch (e) { /* 무시 */ }
+        const blob = new Blob(chunks, { type: mr.mimeType || mime || 'audio/webm' });
+        blobToBase64(blob).then((b64) => {
+          if (!bus) return;
+          bus.pub('s', {
+            k: 'wiretap_audio', to: to, from: st.role, mime: blob.type || 'audio/webm',
+            data: b64, delay: Number(msg.delay) || 5000, ms: ms
+          });
+          global.__EO_WIRETAP = {
+            phase: 'sent', from: st.role, to: to, ms: ms, bytes: blob.size,
+            mime: blob.type || 'audio/webm', delay: Number(msg.delay) || 5000, at: Date.now()
+          };
+          EO.toast('🎙 ' + Math.round(ms / 1000) + '초 녹음 완료 · 5초 뒤 ' + to.toUpperCase() + '에서 재생', { ms: 3200 });
+        }).catch(() => { /* 무시 */ });
+      };
+      mr.start();
+      setTimeout(() => { try { if (mr.state !== 'inactive') mr.stop(); } catch (e) { /* 무시 */ } }, ms);
+    } catch (e) {
+      if (EO.micError) EO.micError('wiretap', e);
+      const reason = (e && e.name) || 'error';
+      global.__EO_WIRETAP = { phase: 'fail', from: st.role, to: to, reason: reason, at: Date.now() };
+      if (bus) bus.pub('s', { k: 'wiretap_fail', from: st.role, to: to, reason: reason });
+      EO.toast('🎙 도청 녹음을 시작할 수 없어요 · 마이크 권한을 확인해 주세요 (' + reason + ')', { tone: 'warn', ms: 4600 });
+    }
+  }
+
+  function playWiretapLater(msg) {
+    const delay = Math.max(0, Number(msg.delay) || 5000);
+    global.__EO_WIRETAP_IN = { from: msg.from || '', to: st.role, delay: delay, at: Date.now(), bytes: String(msg.data || '').length };
+    EO.toast('🎙 ' + delay / 1000 + '초 뒤 등 뒤에서 목소리가 들립니다…', { ms: 2600 });
+    setTimeout(() => {
+      const ok = EO.Sound.playWiretap(msg.data, msg.mime, {});
+      global.__EO_WIRETAP_IN.doneAt = Date.now();
+      global.__EO_WIRETAP_IN.played = !!ok;
+    }, delay);
   }
 
   /* ---------------- 🤫 소음 감지기 ---------------- */
@@ -996,6 +1196,8 @@
     }
     await soundReady;
     st.armed = true;
+    st.armedAt = Date.now();
+    if (motion.cfg) startMotion();   // 🎥 움직임 감지 시작
     EO.$('#idle').hidden = true;
     EO.$('#live').hidden = false;
     keepAwake();
@@ -1157,6 +1359,7 @@
 
   function stopAll() {
     st.armed = false;
+    stopMotion();
     if (EO.Noise) EO.Noise.stop();
     if (EO.Tension) EO.Tension.set(0);
     closePc();
