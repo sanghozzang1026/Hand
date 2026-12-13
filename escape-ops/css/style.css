@@ -2866,6 +2866,22 @@ body.staff-gated .staff-main { display: none; }
   cursor: pointer;
   animation: ghostFadeIn .18s ease-out both;
 }
+.fx-ghost-bg {
+  position: absolute;
+  inset: -8%;
+  width: 116%;
+  height: 116%;
+  object-fit: cover;
+  object-position: center;
+  filter: blur(26px) brightness(.5) saturate(1.15);
+  opacity: .62;
+  pointer-events: none;
+  animation: ghostBgCreep 9s ease-in-out infinite alternate;
+}
+@keyframes ghostBgCreep {
+  from { transform: scale(1); }
+  to { transform: scale(1.12); }
+}
 .fx-ghost-img {
   position: absolute;
   inset: 0;

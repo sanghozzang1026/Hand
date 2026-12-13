@@ -2358,16 +2358,35 @@
       n.className = 'fx fx-ghost-art';
       n.setAttribute('role', 'img');
       n.setAttribute('aria-label', rec.label);
+      // 세로로 긴 사진은 얼굴이 잘리지 않도록 contain + 뒤에 같은 사진의 블러 배경을 깔아 화면을 채운다
+      const bg = document.createElement('img');
+      bg.className = 'fx-ghost-bg';
+      bg.alt = '';
+      bg.setAttribute('aria-hidden', 'true');
+      bg.draggable = false;
+      bg.src = assetUrl(rec.url);
       const img = document.createElement('img');
       img.className = 'fx-ghost-img';
       img.alt = '';
       img.draggable = false;
       img.src = assetUrl(rec.url);
+      const applyFit = () => {
+        const w = img.naturalWidth || 0;
+        const h = img.naturalHeight || 0;
+        if (!w || !h) return;
+        const fit = (w / h) < 0.94 ? 'contain' : 'cover';   // 세로로 긴 사진만 잘리지 않게 contain
+        img.style.objectFit = fit;
+        n.dataset.fit = fit;
+        if (global.__EO_GHOST && global.__EO_GHOST.kind === key) global.__EO_GHOST.fit = fit;
+      };
+      img.addEventListener('load', applyFit);
+      if (img.complete) applyFit();
       const vin = document.createElement('div');
       vin.className = 'fx-ghost-vin';
       const cap = document.createElement('div');
       cap.className = 'fx-ghost-label';
       cap.textContent = rec.label;
+      n.appendChild(bg);
       n.appendChild(img);
       n.appendChild(vin);
       n.appendChild(cap);
