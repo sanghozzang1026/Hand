@@ -2705,6 +2705,7 @@
 
   function sendWhisperName() {
     const names = namesFromInputs();
+    saveRoomState({ names: names });   // 입력한 이름은 ROOM_STATE 에 남긴다
     const who = names.filter(Boolean);
     if (!who.length) {
       // 관제실에 저장된 이름이 없으면 스태프가 저장한 이름을 쓴다
