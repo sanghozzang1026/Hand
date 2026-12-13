@@ -256,6 +256,12 @@
       setSilhouette(msg.step || 0);
     } else if (msg.k === 'tv_saw') {
       startSaw(msg);
+    } else if (msg.k === 'tv_saw_speak') {
+      sawSpeak(msg);
+    } else if (msg.k === 'tv_saw_voice') {
+      sawVoice(msg);
+    } else if (msg.k === 'tv_saw_glitch') {
+      sawGlitch(msg);
     } else if (msg.k === 'tv_saw_stop') {
       EO.Visual.sawStop();
       EO.Visual.blackoutOff();
@@ -268,6 +274,7 @@
 
   /* ---------------- 🤡 쏘우(SAW) 오프닝 ---------------- */
 
+  // 화면만 띄운다 — 절대 스스로 말하지 않는다 (관제실 [🗣️ 말하기] 로만 발화)
   function startSaw(msg) {
     st.blackout = false;
     const r = EO.$('#tvRoot');
@@ -278,15 +285,61 @@
     EO.Visual.saw({
       names: Array.isArray(msg.names) ? msg.names : [],
       name: msg.name || '',
-      speak: msg.speak !== false,
-      ms: msg.ms,
+      text: msg.text || '',
       blackout: msg.blackout !== false,
       onEnd: () => {
         global.__EO_TV_SAW_DONE = { at: Date.now(), startTimer: !!msg.startTimer };
         if (msg.startTimer && bus) bus.pub('s', { k: 'saw_done', startTimer: true, from: 'tv' });
       }
     });
-    global.__EO_TV_SAW = { active: true, names: msg.names || [], name: msg.name || '', at: Date.now(), startTimer: !!msg.startTimer };
+    global.__EO_TV_SAW = {
+      active: true, names: msg.names || [], name: msg.name || '', at: Date.now(),
+      startTimer: !!msg.startTimer, spoke: false
+    };
+  }
+
+  // 관제실에서 입력한 대사를 그대로 말한다 (화면이 없으면 먼저 띄운다)
+  function sawSpeak(msg) {
+    const text = msg && msg.text !== undefined && msg.text !== null ? String(msg.text) : '';
+    if (!EO.Visual.sawOn()) {
+      startSaw({ names: (global.__EO_SAW && global.__EO_SAW.names) || [], name: msg.name || '',
+                 blackout: msg.blackout !== false, startTimer: !!msg.startTimer });
+    }
+    const r = EO.Visual.sawSpeak(text);
+    if (global.__EO_TV_SAW) {
+      global.__EO_TV_SAW.spoke = true;
+      global.__EO_TV_SAW.lastText = text;
+      global.__EO_TV_SAW.speakAt = Date.now();
+    }
+    global.__EO_TV_SAW_SPEAK = { text: text, ok: !!r, at: Date.now() };
+    return r;
+  }
+
+  // 🤡 직쏘 원음 ("안녕하신가.")
+  function sawVoice(msg) {
+    if (!EO.Visual.sawOn()) {
+      startSaw({ names: (global.__EO_SAW && global.__EO_SAW.names) || [], name: msg.name || '',
+                 blackout: msg.blackout !== false, startTimer: !!msg.startTimer });
+    }
+    const r = EO.Visual.sawVoice({ text: msg.text || '안녕하신가.' });
+    global.__EO_TV_SAW_VOICE = { ok: !!r, at: Date.now() };
+    if (global.__EO_TV_SAW) { global.__EO_TV_SAW.spoke = true; global.__EO_TV_SAW.lastText = msg.text || '안녕하신가.'; }
+    return r;
+  }
+
+  // 📺 글리치로 끄기 — CRT 노이즈 뒤 검은 화면(타이머 연동)
+  function sawGlitch(msg) {
+    msg = msg || {};
+    if (!EO.Visual.sawOn()) return false;
+    const r = EO.Visual.sawGlitch({
+      blackout: msg.blackout !== false,
+      onEnd: () => {
+        global.__EO_TV_SAW_DONE = { at: Date.now(), startTimer: !!msg.startTimer };
+        if (msg.startTimer && bus) bus.pub('s', { k: 'saw_done', startTimer: true, from: 'tv' });
+      }
+    });
+    global.__EO_TV_SAW_GLITCH = { ok: !!r, at: Date.now(), startTimer: !!msg.startTimer };
+    return r;
   }
 
   /* ---------------- 👁️ CCTV 빈 허공 생체감지 ---------------- */

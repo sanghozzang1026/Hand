@@ -2929,7 +2929,7 @@ body.staff-gated .staff-main { display: none; }
 }
 @keyframes ghostPulse { from { opacity: .72; } to { opacity: 0.98; } }
 
-/* ---------- 🤡 쏘우(SAW) 오프닝 ---------- */
+/* ---------- 🤡 쏘우(SAW) 오프닝 — 실제 빌리 인형 · 화면에는 글자 없음 ---------- */
 .fx-saw {
   position: fixed;
   inset: 0;
@@ -2940,79 +2940,9 @@ body.staff-gated .staff-main { display: none; }
   animation: ghostFadeIn .3s ease-out both;
 }
 .fx-saw-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.fx-saw-body {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: flex-end;
-  gap: clamp(4px, 1vh, 10px);
-  padding: clamp(14px, 3vw, 34px) clamp(14px, 4vw, 48px) clamp(26px, 6vh, 60px);
-  pointer-events: none;
-  text-align: center;
-}
-.fx-saw-kicker {
-  font-family: var(--mono);
-  font-size: clamp(10px, 1.4vw, 15px);
-  letter-spacing: .42em;
-  color: rgba(255, 90, 100, .8);
-  text-shadow: 0 0 14px rgba(200, 16, 46, .8);
-  margin-bottom: auto;
-  padding-top: clamp(8px, 2vh, 20px);
-}
-.fx-saw-title {
-  margin: 0;
-  font-family: var(--font-display);
-  font-size: clamp(24px, 6vw, 68px);
-  letter-spacing: .08em;
-  color: #f3e9d8;
-  text-shadow: 0 0 26px rgba(200, 16, 46, .85), 0 3px 0 rgba(0, 0, 0, .6);
-}
-.fx-saw-names {
-  list-style: none;
-  margin: 4px 0 0;
-  padding: 0;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 6px 10px;
-  max-width: min(92vw, 900px);
-}
-.fx-saw-name {
-  padding: 4px 12px;
-  border-radius: 6px;
-  background: rgba(140, 10, 20, .42);
-  border: 1px solid rgba(255, 45, 70, .45);
-  color: #ffdfe3;
-  font-size: clamp(12px, 2vw, 20px);
-  font-weight: 700;
-  animation: sawNameIn .38s ease-out both;
-}
-.fx-saw-name.target {
-  background: rgba(200, 16, 46, .82);
-  color: #fff;
-  box-shadow: 0 0 22px rgba(255, 45, 70, .55);
-}
-@keyframes sawNameIn {
-  from { opacity: 0; transform: translateY(8px) scale(.94); }
-  to { opacity: 1; transform: none; }
-}
-.fx-saw-line {
-  margin: clamp(8px, 2vh, 18px) 0 0;
-  min-height: 1.4em;
-  font-family: var(--font-display);
-  font-size: clamp(18px, 4.4vw, 46px);
-  color: #ff4d5e;
-  text-shadow: 0 0 24px rgba(200, 16, 46, .9);
-  letter-spacing: .02em;
-}
-.fx-saw-tip {
-  margin-top: 10px;
-  font-size: clamp(10px, 1.4vw, 13px);
-  color: rgba(255, 220, 225, .42);
-  letter-spacing: .18em;
-}
+/* TV 화면에는 명단·대사·배지가 일절 보이지 않는다 (연동용 노드만 숨김 유지) */
+.fx-saw-body { display: none !important; }
+.fx-saw-names, .fx-saw-line, .fx-saw-name, .fx-saw-kicker, .fx-saw-title, .fx-saw-tip { display: none !important; }
 .fx-saw.glitch { opacity: 0; }
 .fx-saw.off { display: none; }
 
@@ -3214,6 +3144,16 @@ body.staff-gated .staff-main { display: none; }
 .gs-send { width: 100%; margin-top: 9px; min-height: 44px; font-size: 14px; }
 .saw-row { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin-top: 6px; }
 .saw-row > input { flex: 1 1 110px; min-width: 0; }
+.saw-row.saw-textrow { display: block; }
+.saw-text {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  min-height: 46px;
+  line-height: 1.45;
+  font-family: inherit;
+  font-size: 13px;
+}
 .saw-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; min-height: 4px; }
 .saw-chip {
   display: inline-flex;

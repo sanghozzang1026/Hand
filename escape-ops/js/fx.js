@@ -376,7 +376,8 @@
     quiz_ding:           { url: './assets/sfx/quiz_ding.mp3',           label: '정답 딩!',               icon: '✨' },
     door_knock_real:     { url: './assets/sfx/door_knock_real.mp3',     label: '나무문 노크',            icon: '🚪' },
     iron_gate:           { url: './assets/sfx/iron_gate.mp3',           label: '녹슨 철문 삐걱',         icon: '⛓️' },
-    siren_zombie:        { url: './assets/sfx/siren_zombie.mp3',        label: '사일런트힐 사이렌',      icon: '🚨' }
+    siren_zombie:        { url: './assets/sfx/siren_zombie.mp3',        label: '사일런트힐 사이렌',      icon: '🚨' },
+    saw_voice:           { url: './assets/sfx/saw_voice.mp3',           label: '직쏘 원음',              icon: '🤡' }
   };
 
   // './assets/sfx/x.mp3' → 페이지(escape-ops/index.html) 기준 절대 URL
@@ -2420,9 +2421,11 @@
     list() { return Object.keys(GHOST_ART).map((k) => ({ key: k, label: GHOST_ART[k].label, url: assetUrl(GHOST_ART[k].url) })); }
   };
 
-  /* ================= 🤡 쏘우(SAW) 오프닝 — 붉은 소용돌이 볼 + 탈출자 명단 + CRT 꺼짐
-     붉은 소용돌이 볼의 삐에로가 명단을 띄우고, 지목한 이름에게 낮은 목소리로
-     "너도 탈출할 수 있을 것인가?"를 말한 뒤 글리치로 화면이 꺼진다. */
+  /* ================= 🤡 쏘우(SAW) 오프닝 — 실제 빌리 인형 · 턱 움직임 =================
+     TV 화면에는 글자 하나 없이, 어두운 영화 《쏘우》 VHS 화면처럼 실제 빌리(직쏘)
+     인형만 떠 있다. 관제실에서 대사를 입력해 [🗣️ 말하기]를 눌렀을 때만 인형의 턱이
+     달각거리며 낮은 목소리로 그 대사를 말하고, [📺 글리치로 끄기]로 브라운관이 꺼진다.
+     → 화면 송출(start)은 절대 스스로 말하지 않는다. 발화는 speak() 로만. */
 
   const Saw = {
     node: null,
@@ -2434,10 +2437,22 @@
     names: [],
     target: '',
     text: '',
-    phase: 'idle',
+    phase: 'idle',          // idle | live(대기) | speak | glitch | off
     speaking: false,
     glitching: false,
     opts: null,
+    img: null,
+    imgReady: false,
+    jawOpen: 0,
+    jawTarget: 0,
+    speakCount: 0,
+    speakSeq: 0,
+    idleSeed: 0,
+    blinkAt: 0,
+
+    BILLY_URL: './assets/img/saw_billy.jpg',
+    JAW_Y: 0.612,           // 입 선 (이미지 높이 비율) — 사진 속 윗입술/아랫입술 사이
+    JAW_MAX: 0.085,         // 최대 벌어짐 (사진 한 변 비율)
 
     after(ms, fn) {
       const id = setTimeout(() => { try { fn(); } catch (e) { /* 무시 */ } }, ms);
@@ -2445,7 +2460,37 @@
       return id;
     },
 
-    // opts: { names:[], name:'지목 이름', speak:true, ms:6500, blackout:true, timer:false, onEnd(fn) }
+    /* ---------- 실제 빌리 인형 사진 ---------- */
+    ensureImg() {
+      if (this.img) return this.img;
+      const img = new Image();
+      img.decoding = 'async';
+      img.alt = '';
+      img.onload = () => {
+        this.imgReady = !!(img.naturalWidth && img.naturalHeight);
+        if (global.__EO_SAW) {
+          global.__EO_SAW.billyImg = this.imgReady;
+          global.__EO_SAW.billyW = img.naturalWidth || 0;
+          global.__EO_SAW.billyH = img.naturalHeight || 0;
+        }
+      };
+      img.onerror = () => {
+        this.imgReady = false;
+        if (global.__EO_SAW) global.__EO_SAW.billyImg = false;
+      };
+      img.src = assetUrl(this.BILLY_URL);
+      this.img = img;
+      return img;
+    },
+
+    // 기본 대사 — 관제실이 대사를 주지 않았을 때만 쓰는 안전한 기본값
+    defaultLine(name) {
+      const nm = String(name || this.target || (this.names[this.names.length - 1] || '')).trim();
+      return nm ? (nm + '… 너도 탈출할 수 있을 것인가?') : '너도 탈출할 수 있을 것인가?';
+    },
+
+    /* ---------- 송출: 화면만 띄우고 조용히 기다린다 ---------- */
+    // opts: { names:[], name:'지목 이름', text:'대사', blackout:true, onEnd(fn) }
     start(opts) {
       opts = opts || {};
       this.stop(true);
@@ -2456,10 +2501,18 @@
       const target = String(opts.name || names[names.length - 1] || '').trim();
       this.names = names;
       this.target = target;
-      this.text = target ? (target + '… 너도 탈출할 수 있을 것인가?') : '너도 탈출할 수 있을 것인가?';
+      this.text = String(opts.text || '');
       this.opts = opts;
-      this.phase = 'intro';
+      this.phase = 'live';        // 말하지 않고 대기
+      this.speaking = false;
       this.glitching = false;
+      this.speakCount = 0;
+      this.speakSeq = 0;
+      this.jawOpen = 0;
+      this.jawTarget = 0;
+      this.lastT = undefined;
+      this.idleSeed = Math.random() * 10;
+      this.blinkAt = 0;
 
       const n = document.createElement('div');
       n.className = 'fx fx-saw';
@@ -2467,28 +2520,20 @@
       n.setAttribute('aria-label', '쏘우 오프닝');
       const cv = document.createElement('canvas');
       cv.className = 'fx-saw-canvas';
+      // TV 화면에는 어떤 글자도 띄우지 않는다 — 연동용 노드는 숨김 상태로만 둔다
       const body = document.createElement('div');
       body.className = 'fx-saw-body';
-      const kicker = document.createElement('div');
-      kicker.className = 'fx-saw-kicker';
-      kicker.textContent = 'I WANT TO PLAY A GAME';
-      const title = document.createElement('h2');
-      title.className = 'fx-saw-title';
-      title.textContent = '탈출한 자들';
+      body.hidden = true;
       const list = document.createElement('ul');
       list.className = 'fx-saw-names';
       list.id = 'sawNames';
+      list.hidden = true;
       const line = document.createElement('p');
       line.className = 'fx-saw-line';
       line.id = 'sawLine';
-      const tip = document.createElement('div');
-      tip.className = 'fx-saw-tip';
-      tip.textContent = '탭하면 닫힙니다';
-      body.appendChild(kicker);
-      body.appendChild(title);
+      line.hidden = true;
       body.appendChild(list);
       body.appendChild(line);
-      body.appendChild(tip);
       n.appendChild(cv);
       n.appendChild(body);
       n.addEventListener('click', () => this.stop());
@@ -2498,65 +2543,189 @@
       this.cv = cv;
       this.ctx = cv.getContext('2d');
       this.t0 = (global.performance && global.performance.now) ? global.performance.now() : Date.now();
+      this.ensureImg();
       this.resize();
       this.loop();
 
       global.__EO_LAST_FX = 'saw';
       global.__EO_SAW = {
-        active: true, phase: 'intro', names: names.slice(), target: target,
-        text: this.text, spoken: false, glitch: false, off: false, at: Date.now(),
-        title: '탈출한 자들'
+        active: true, phase: 'live', names: names.slice(), target: target,
+        text: this.text, spoken: false, spokenText: '', speakCount: 0, speaking: false,
+        waiting: true, textOnScreen: false, glitch: false, off: false, at: Date.now(),
+        billyImg: !!(this.imgReady && this.img),
+        billyUrl: (this.img && this.img.src) || assetUrl(this.BILLY_URL),
+        billyW: 600, billyH: 600, jawOpen: 0, jawPx: 0, jawY: 0, jawMax: 0
       };
+      return true;
+    },
 
-      // ① 명단이 한 줄씩 나타난다
-      const listStart = 950;
-      names.forEach((nm, i) => {
-        this.after(listStart + i * 300, () => {
-          const li = document.createElement('li');
-          li.className = 'fx-saw-name' + (nm === target ? ' target' : '');
-          li.textContent = nm;
-          if (list) list.appendChild(li);
-          if (global.__EO_SAW) global.__EO_SAW.phase = 'list';
-          this.phase = 'list';
+    /* ---------- 🗣️ 관제실에서 보낸 대사를 그대로 말한다 (유일한 발화 경로) ---------- */
+    speak(text) {
+      if (!this.node || !this.node.isConnected) return false;
+      if (this.phase === 'glitch' || this.phase === 'off') return false;
+      const say = text === undefined || text === null ? this.defaultLine() : String(text);
+      if (!say.trim()) return false;
+      // 직쏘의 실제 인사("안녕하신가.")는 원음 MP3 로 말한다
+      const bare = say.replace(/[\s.,!?~…"'`]+/g, '');
+      if (/^안녕하신가$|^안녕하십니까$|^안녕하신가요$/.test(bare)) return this.voice({ text: say });
+
+      this.text = say;
+      this.speaking = true;
+      this.phase = 'speak';
+      this.speakCount++;
+      const seq = ++this.speakSeq;
+      // 직쏘 원음처럼 아주 낮고 묵직하게(0.74배속) 읽는 시간 — 대사 길이에 맞춰 턱이 움직인다
+      const len = Array.from(say).length;
+      const durMs = Math.max(1100, Math.min(22000, 500 + len * 178));
+      if (global.__EO_SAW) {
+        Object.assign(global.__EO_SAW, {
+          phase: 'speak', speaking: true, waiting: false, spoken: true,
+          text: say, spokenText: say, speakCount: this.speakCount,
+          speakAt: Date.now(), speakDur: durMs, jawMoving: true,
+          voice: 'tts', voiceFile: false, pitch: 0.32, rate: 0.74, tape: true
         });
-      });
+      }
+      this.tapeBed(durMs);
+      try { Sound.wind(1500, 0.22); } catch (e) { /* 무시 */ }
+      try {
+        Sound.speakEcho(say, {
+          pitch: 0.32, rate: 0.74, volume: 1,
+          echoDelay: Math.max(900, Math.min(3400, 700 + len * 70))
+        });
+      } catch (e) { /* 무시 */ }
+      this.endSpeakAfter(durMs, seq);
+      return true;
+    },
 
-      // ② 지목한 이름 + 낮은 목소리 + 에코
-      const speakAt = opts.speak === false ? 999999 : Math.max(2400, listStart + names.length * 300 + 200);
-      this.after(speakAt, () => {
-        const el = document.getElementById('sawLine');
-        if (el) el.textContent = this.text;
-        if (global.__EO_SAW) { global.__EO_SAW.phase = 'speak'; global.__EO_SAW.line = this.text; }
-        this.phase = 'speak';
-        this.speaking = true;
-        if (opts.speak !== false) {
-          try {
-            Sound.wind(4200, 0.4);
-            Sound.speakEcho(this.text, { pitch: 0.3, rate: 0.7, volume: 1, echoDelay: 1200 });
-          } catch (e) { /* 무시 */ }
+    /* ---------- 🤡 직쏘 원음(대본: "안녕하신가.") ---------- */
+    voice(opts) {
+      opts = opts || {};
+      if (!this.node || !this.node.isConnected) return false;
+      if (this.phase === 'glitch' || this.phase === 'off') return false;
+      const say = String(opts.text || '안녕하신가.');
+      this.text = say;
+      this.speaking = true;
+      this.phase = 'speak';
+      this.speakCount++;
+      const seq = ++this.speakSeq;
+      let durMs = 2870;
+      try {
+        const st = Sound.customState('saw_voice');
+        if (st && st.duration) durMs = Math.max(600, st.duration);
+      } catch (e) { /* 무시 */ }
+      if (global.__EO_SAW) {
+        Object.assign(global.__EO_SAW, {
+          phase: 'speak', speaking: true, waiting: false, spoken: true,
+          text: say, spokenText: say, speakCount: this.speakCount,
+          speakAt: Date.now(), speakDur: durMs, jawMoving: true,
+          voice: 'saw_voice', voiceFile: true, url: './assets/sfx/saw_voice.mp3'
+        });
+      }
+      let played = false;
+      try { played = Sound.play('saw_voice', { volume: opts.volume === undefined ? 1 : opts.volume }); } catch (e) { /* 무시 */ }
+      if (!played) {
+        // 파일을 못 읽으면 같은 대사를 낮은 톤으로 대신 말한다
+        try { Sound.speakEcho(say, { pitch: 0.32, rate: 0.74, volume: 1, echoDelay: 1100 }); } catch (e) { /* 무시 */ }
+      }
+      this.tapeBed(durMs);
+      this.endSpeakAfter(durMs, seq);
+      return played;
+    },
+
+    // 말이 끝나면 턱을 닫고 다시 조용히 기다린다 (화면은 그대로)
+    endSpeakAfter(durMs, seq) {
+      this.after(durMs, () => {
+        if (seq !== this.speakSeq) return;          // 그 사이 새 대사가 시작됐다
+        if (this.phase !== 'speak') return;
+        this.speaking = false;
+        this.phase = 'live';
+        if (global.__EO_SAW) {
+          global.__EO_SAW.speaking = false;
+          global.__EO_SAW.phase = 'live';
+          global.__EO_SAW.waiting = true;
+          global.__EO_SAW.jawMoving = false;
         }
-        if (global.__EO_SAW) global.__EO_SAW.spoken = true;
       });
+    },
 
-      // ③ CRT 글리치 → 화면 꺼짐
-      const glitchAt = opts.ms === undefined ? 6900 : Math.max(1500, Number(opts.ms));
-      this.after(glitchAt, () => {
-        this.glitching = true;
-        this.phase = 'glitch';
-        if (this.raf) { cancelAnimationFrame(this.raf); this.raf = 0; }
-        if (this.node) this.node.classList.add('glitch');
-        if (global.__EO_SAW) { global.__EO_SAW.phase = 'glitch'; global.__EO_SAW.glitch = true; }
-        try { Glitch.start(); } catch (e) { /* 무시 */ }
-      });
-      this.after(glitchAt + 2500, () => {
+    // 브라운관 테이프 공명 — 아주 낮은 배음과 테이프 잡음이 대사 밑에 깔린다
+    tapeBed(ms) {
+      try {
+        const ctx = audioCtx();
+        if (!ctx) return false;
+        resumeCtx(ctx);
+        const dur = Math.max(0.6, (Number(ms) || 2600) / 1000);
+        const now = ctx.currentTime;
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0, now);
+        g.gain.linearRampToValueAtTime(0.05, now + 0.25);
+        g.gain.setValueAtTime(0.05, now + Math.max(0.3, dur - 0.5));
+        g.gain.linearRampToValueAtTime(0, now + dur + 0.35);
+        g.connect(ctx.destination);
+        const o1 = ctx.createOscillator();
+        o1.type = 'sine'; o1.frequency.value = 58;
+        const o2 = ctx.createOscillator();
+        o2.type = 'triangle'; o2.frequency.value = 116;
+        const lp = ctx.createBiquadFilter();
+        lp.type = 'lowpass'; lp.frequency.value = 320;
+        const g2 = ctx.createGain(); g2.gain.value = 0.35;
+        o1.connect(lp); o2.connect(g2); g2.connect(lp); lp.connect(g);
+        // 테이프 히스
+        const len = Math.floor(ctx.sampleRate * (dur + 0.4));
+        const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+        const d = buf.getChannelData(0);
+        let last = 0;
+        for (let i = 0; i < len; i++) {
+          const w = Math.random() * 2 - 1;
+          last = (last + 0.02 * w) / 1.02;
+          d[i] = last * 0.6;
+        }
+        const src = ctx.createBufferSource(); src.buffer = buf;
+        const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1800;
+        src.connect(hp); hp.connect(g);
+        o1.start(now); o2.start(now); src.start(now);
+        const end = now + dur + 0.4;
+        o1.stop(end); o2.stop(end); src.stop(end);
+        this.tapeNode = { g: g, end: end };
+        return true;
+      } catch (e) { return false; }
+    },
+
+    state() {
+      return {
+        active: this.isActive(), phase: this.phase, speaking: this.speaking,
+        speakCount: this.speakCount, text: this.text,
+        billyImg: !!(this.imgReady && this.img), jawOpen: Number(this.jawOpen.toFixed(3))
+      };
+    },
+
+    /* ---------- 📺 글리치로 끄기 — CRT 노이즈 뒤 검은 화면 ---------- */
+    glitchOff(opts) {
+      if (!this.node || !this.node.isConnected) return false;
+      if (this.phase === 'glitch' || this.phase === 'off') return false;
+      const o = Object.assign({}, this.opts || {}, opts || {});
+      this.phase = 'glitch';
+      this.glitching = true;
+      this.speaking = false;
+      try { speechSynthesis.cancel(); } catch (e) { /* 무시 */ }
+      if (this.tapeNode) { try { this.tapeNode.g.disconnect(); } catch (e) { /* 무시 */ } this.tapeNode = null; }
+      if (this.raf) { cancelAnimationFrame(this.raf); this.raf = 0; }
+      if (this.node) this.node.classList.add('glitch');
+      if (global.__EO_SAW) {
+        Object.assign(global.__EO_SAW, { phase: 'glitch', glitch: true, speaking: false, jawMoving: false });
+      }
+      try { Glitch.start(); } catch (e) { /* 무시 */ }
+      this.after(2500, () => {
         this.phase = 'off';
         if (this.node) this.node.classList.add('off');
         if (global.__EO_SAW) { global.__EO_SAW.phase = 'off'; global.__EO_SAW.off = true; }
-        if (opts.blackout !== false) { try { Blackout.on(document.body, 0); } catch (e) { /* 무시 */ } }
-        if (typeof opts.onEnd === 'function') { try { opts.onEnd(); } catch (e) { /* 무시 */ } }
+        if (o.blackout !== false) { try { Blackout.on(document.body, 0); } catch (e) { /* 무시 */ } }
+        if (typeof o.onEnd === 'function') { try { o.onEnd(); } catch (e) { /* 무시 */ } }
       });
       return true;
     },
+
+    isActive() { return !!this.node && this.node.isConnected && this.phase !== 'off'; },
 
     resize() {
       if (!this.cv) return;
@@ -2575,21 +2744,168 @@
       this.raf = requestAnimationFrame(() => this.loop());
     },
 
+    // 불규칙한 발화 리듬 — 문장 사이 짧은 쉼도 섞인다
+    speechEnv(t) {
+      const a = Math.sin(t * 17.3) * 0.5 + 0.5;
+      const b = Math.sin(t * 7.9 + 1.3) * 0.5 + 0.5;
+      const c = Math.sin(t * 33.1 + 0.6) * 0.5 + 0.5;
+      const v = 0.52 * a + 0.31 * b + 0.17 * c;
+      const gate = Math.sin(t * 1.55 + 0.4) > -0.5 ? 1 : 0.34;   // 말 사이 숨 고르기(턱은 계속 움직인다)
+      return Math.min(1, Math.max(0, v * gate * 1.25));
+    },
+
     draw(t) {
       const ctx = this.ctx, W = this.W, H = this.H, dpr = this.dpr;
       if (!ctx) return;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, W, H);
-      // 배경 — 검붉은 심연
-      const bg = ctx.createRadialGradient(W * 0.5, H * 0.42, 10, W * 0.5, H * 0.42, Math.max(W, H) * 0.78);
-      bg.addColorStop(0, '#2a0507');
-      bg.addColorStop(0.55, '#120204');
-      bg.addColorStop(1, '#000000');
-      ctx.fillStyle = bg;
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = 'source-over';
+
+      // 배경 — 영화 속 비디오테이프처럼 순수 검정
+      ctx.fillStyle = '#000';
       ctx.fillRect(0, 0, W, H);
 
-      // 붉은 소용돌이 볼 — 동심원이 천천히 돌고, 깜빡이는 삐에로 얼굴
-      const cx = W * 0.5, cy = H * 0.35, R = Math.min(W, H) * 0.27;
+      // 턱 — 말할 때는 발화 리듬, 기다릴 때는 숨 쉬듯 아주 미세하게
+      let targetJaw;
+      if (this.phase === 'speak') {
+        targetJaw = this.speechEnv(t);
+      } else {
+        const br = Math.sin(t * 0.82 + this.idleSeed) * 0.5 + 0.5;
+        targetJaw = 0.010 + 0.016 * br;
+      }
+      this.jawTarget = targetJaw;
+      // 프레임레이트와 무관하게(테스트·백그라운드 탭에서도) 턱이 같은 속도로 따라간다
+      const dt = Math.max(0.004, Math.min(0.12, (this.lastT === undefined ? 0.016 : t - this.lastT)));
+      this.lastT = t;
+      const k = 1 - Math.exp(-dt * (targetJaw > this.jawOpen ? 26 : 15));
+      this.jawOpen += (targetJaw - this.jawOpen) * k;
+      if (this.jawOpen < 0.001) this.jawOpen = 0;
+
+      if (this.imgReady && this.img && this.img.naturalWidth) this.drawBilly(t);
+      else this.drawFallback(t);
+
+      this.drawVhs(t);
+    },
+
+    /* ---------- 실제 빌리 인형 + 달각거리는 턱 ---------- */
+    drawBilly(t) {
+      const ctx = this.ctx, W = this.W, H = this.H;
+      const img = this.img;
+      const S = Math.min(W * 0.92, H * 0.84);            // 인형 사진 한 변
+      const left = (W - S) / 2;
+      const top = (H - S) / 2 - H * 0.018;
+      const jawY = top + S * this.JAW_Y;
+      const openPx = this.jawOpen * S * this.JAW_MAX;
+
+      // 미세하게 흔들리는 캠 — 오래된 테이프의 떨림 + 숨쉬는 상하 움직임
+      const breath = Math.sin(t * 0.82 + this.idleSeed);
+      const jx = Math.sin(t * 0.9) * S * 0.0022 + (Math.random() - 0.5) * S * 0.0012;
+      const jy = Math.cos(t * 1.27) * S * 0.0018 + breath * S * 0.0035;
+
+      // ① 입 선 위 — 머리·빨간 눈·소용돌이 볼 (턱은 움직이지 않는다)
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(left + jx - 10, top + jy - 10, S + 20, (jawY - top) + 10);
+      ctx.clip();
+      ctx.drawImage(img, left + jx, top + jy, S, S);
+      ctx.restore();
+
+      // ② 입 선 아래 — 인형 턱. 가운데는 크게, 입꼬리 쪽은 거의 붙은 채로
+      //    아래로 내려앉아 진짜 턱처럼 벌어진다. (세로 띠로 나눠 그린다)
+      const x0 = left + jx + S * 0.285, x1 = left + jx + S * 0.715;
+      const cxM = (x0 + x1) / 2, halfW = S * 0.175;   // 입꼬리(0.325·0.675)에서 0
+      const N = 32, ws = (x1 - x0) / N;
+      const iw = img.naturalWidth || 600, ih = img.naturalHeight || 600;
+      const kx = iw / S;
+      const sy0 = Math.max(0, Math.min(ih, (jawY - (top + jy)) / S * ih));   // 입 선(원본 좌표)
+      const dh = (ih - sy0) * (S / ih);                                       // 턱 조각의 높이
+      for (let i = 0; i < N; i++) {
+        const sx = x0 + i * ws;
+        const u = Math.min(1, Math.abs(sx + ws / 2 - cxM) / halfW);
+        const prof = Math.cos(u * Math.PI * 0.5);
+        const dy = openPx * prof;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(sx - 0.9, jawY + dy - 1, ws + 1.8, top + jy + S + 90 - (jawY + dy));
+        ctx.clip();
+        ctx.drawImage(img, (sx - (left + jx)) * kx, sy0, ws * kx, ih - sy0,
+                      sx, jawY + dy, ws, dh);
+        ctx.restore();
+      }
+
+      // ③ 사진 네 귀퉁이를 검정으로 녹여 배경과 이어 붙인다 (JPEG 사각 경계 제거)
+      const fx = S * 0.10, fyT = S * 0.09, fyB = S * 0.06;
+      const fade = (x0, y0, x1, y1) => {
+        const g = ctx.createLinearGradient(x0, y0, x1, y1);
+        g.addColorStop(0, 'rgba(0,0,0,1)');
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        return g;
+      };
+      ctx.fillStyle = fade(0, top + jy, 0, top + jy + fyT);
+      ctx.fillRect(left + jx - 2, top + jy - 2, S + 4, fyT + 2);
+      ctx.fillStyle = fade(0, top + jy + S, 0, top + jy + S - fyB);
+      ctx.fillRect(left + jx - 2, top + jy + S - fyB, S + 4, fyB + 2);
+      ctx.fillStyle = fade(left + jx, 0, left + jx + fx, 0);
+      ctx.fillRect(left + jx - 2, top + jy - 2, fx + 2, S + 4);
+      ctx.fillStyle = fade(left + jx + S, 0, left + jx + S - fx, 0);
+      ctx.fillRect(left + jx + S - fx, top + jy - 2, fx + 2, S + 4);
+
+      // ④ 붉은 스포트라이트 — 얼굴에만 떨어지는 어둡고 탁한 빛
+      ctx.globalCompositeOperation = 'lighter';
+      const spot = ctx.createRadialGradient(left + S * 0.5, top + S * 0.34, S * 0.02,
+                                            left + S * 0.5, top + S * 0.34, S * 0.62);
+      spot.addColorStop(0, 'rgba(96,10,10,.20)');
+      spot.addColorStop(0.45, 'rgba(58,4,6,.10)');
+      spot.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = spot;
+      ctx.fillRect(0, 0, W, H);
+      ctx.globalCompositeOperation = 'source-over';
+
+      // ⑤ 눈동자 미세한 붉은 발광 (+ 아주 가끔 깜빡임)
+      let blink = 1;
+      if (t * 1000 > this.blinkAt) {
+        if (Math.random() < 0.006) this.blinkAt = t * 1000 + 260;
+      }
+      if (t * 1000 < this.blinkAt) blink = 0.45;
+      const pulse = 0.55 + 0.45 * Math.sin(t * 2.15) + 0.12 * Math.sin(t * 11.7);
+      const eyes = [[0.3667, 0.3583], [0.6367, 0.3583]];
+      ctx.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < eyes.length; i++) {
+        const ex = left + jx + S * eyes[i][0], ey = top + jy + S * eyes[i][1];
+        const er = S * (0.072 + 0.012 * pulse);
+        const eg = ctx.createRadialGradient(ex, ey, 0, ex, ey, er);
+        eg.addColorStop(0, 'rgba(255,72,48,' + ((0.18 + 0.16 * pulse) * blink).toFixed(3) + ')');
+        eg.addColorStop(0.45, 'rgba(210,26,20,' + (0.11 * blink).toFixed(3) + ')');
+        eg.addColorStop(1, 'rgba(120,0,0,0)');
+        ctx.fillStyle = eg;
+        ctx.beginPath(); ctx.arc(ex, ey, er, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.globalCompositeOperation = 'source-over';
+
+      // ⑥ 어두운 비네트 — 귀퉁이로 갈수록 검게
+      const vg = ctx.createRadialGradient(W * 0.5, H * 0.46, Math.min(W, H) * 0.20,
+                                          W * 0.5, H * 0.5, Math.max(W, H) * 0.72);
+      vg.addColorStop(0, 'rgba(0,0,0,0)');
+      vg.addColorStop(0.62, 'rgba(0,0,0,.40)');
+      vg.addColorStop(1, 'rgba(0,0,0,.95)');
+      ctx.fillStyle = vg;
+      ctx.fillRect(0, 0, W, H);
+
+      // E2E 상태 노출
+      if (global.__EO_SAW) {
+        global.__EO_SAW.jawOpen = Number(this.jawOpen.toFixed(3));
+        global.__EO_SAW.jawPx = Number(openPx.toFixed(1));
+        global.__EO_SAW.jawY = Math.round(jawY);
+        global.__EO_SAW.jawMax = Math.round(S * this.JAW_MAX);
+        global.__EO_SAW.speaking = this.speaking;
+      }
+    },
+
+    /* ---------- 사진 로딩 전·실패 시 폴백 — 예전 도형 삐에로 ---------- */
+    drawFallback(t) {
+      const ctx = this.ctx, W = this.W, H = this.H;
+      const cx = W * 0.5, cy = H * 0.42, R = Math.min(W, H) * 0.27;
       for (let i = 7; i >= 0; i--) {
         const rr = R * (i / 7 + 0.02);
         ctx.beginPath();
@@ -2597,7 +2913,6 @@
         ctx.fillStyle = i % 2 === 0 ? '#c4161c' : '#8a0a12';
         ctx.fill();
       }
-      // 소용돌이 팔 — 회전
       const spin = t * 0.9;
       ctx.save();
       ctx.translate(cx, cy);
@@ -2614,43 +2929,71 @@
       }
       ctx.restore();
       ctx.globalAlpha = 1;
-      // 삐에로 얼굴
       const faceR = R * 0.52;
       ctx.beginPath(); ctx.arc(cx, cy, faceR, 0, Math.PI * 2);
       ctx.fillStyle = 'rgba(246,238,224,.94)'; ctx.fill();
-      // 볼의 붉은 점
       ctx.beginPath(); ctx.arc(cx - faceR * 0.55, cy + faceR * 0.18, faceR * 0.22, 0, Math.PI * 2);
       ctx.fillStyle = '#c4161c'; ctx.fill();
       ctx.beginPath(); ctx.arc(cx + faceR * 0.55, cy + faceR * 0.18, faceR * 0.22, 0, Math.PI * 2);
       ctx.fill();
-      // 눈 — 깜빡임
       const blink = Math.sin(t * 1.7) > 0.94 ? 0.18 : 1;
       ctx.fillStyle = '#10060a';
       ctx.beginPath(); ctx.ellipse(cx - faceR * 0.34, cy - faceR * 0.22, faceR * 0.12, faceR * 0.12 * blink, 0, 0, Math.PI * 2); ctx.fill();
       ctx.beginPath(); ctx.ellipse(cx + faceR * 0.34, cy - faceR * 0.22, faceR * 0.12, faceR * 0.12 * blink, 0, 0, Math.PI * 2); ctx.fill();
-      // 입 — 말할 때 벌어졌다 닫힌다
       const mouth = this.phase === 'speak' ? (0.25 + 0.75 * Math.abs(Math.sin(t * 7.5))) : 0.18;
       ctx.beginPath();
       ctx.ellipse(cx, cy + faceR * 0.42, faceR * 0.3, faceR * 0.16 * (0.6 + mouth), 0, 0, Math.PI * 2);
       ctx.fillStyle = '#25050a'; ctx.fill();
-      // 이빨
-      ctx.fillStyle = '#e9e1d0';
-      for (let i = -2; i <= 2; i++) {
-        ctx.fillRect(cx + i * faceR * 0.1 - faceR * 0.02, cy + faceR * 0.42 - faceR * 0.1 * mouth, faceR * 0.04, faceR * 0.08 * mouth);
+      if (global.__EO_SAW) {
+        global.__EO_SAW.jawOpen = Number(this.jawOpen.toFixed(3));
+        global.__EO_SAW.jawPx = Number((this.jawOpen * Math.min(W, H) * 0.27 * 0.115).toFixed(1));
       }
-      // 노이즈 그레인
+    },
+
+    /* ---------- CRT/VHS — 주사선·그레인·롤링 밴드·트래킹 노이즈 ---------- */
+    drawVhs(t) {
+      const ctx = this.ctx, W = this.W, H = this.H;
+
+      // 주사선
+      ctx.fillStyle = 'rgba(0,0,0,.17)';
+      for (let y = 0; y < H; y += 3) ctx.fillRect(0, y, W, 1);
+      ctx.fillStyle = 'rgba(210,220,235,.026)';
+      for (let y = 1; y < H; y += 3) ctx.fillRect(0, y, W, 1);
+
+      // 아래로 흐르는 롤링 밴드
+      const bandY = ((t * 46) % (H + 160)) - 80;
+      const band = ctx.createLinearGradient(0, bandY - 60, 0, bandY + 60);
+      band.addColorStop(0, 'rgba(255,255,255,0)');
+      band.addColorStop(0.5, 'rgba(200,205,215,.032)');
+      band.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = band;
+      ctx.fillRect(0, bandY - 60, W, 120);
+
+      // 트래킹 노이즈 — 가끔 지나가는 밝은 줄
+      if (Math.random() < 0.07) {
+        ctx.fillStyle = 'rgba(190,196,206,' + (0.03 + Math.random() * 0.05).toFixed(3) + ')';
+        ctx.fillRect(0, Math.random() * H, W, 1 + Math.random() * 2);
+      }
+
+      // 그레인
       ctx.globalAlpha = 0.05;
-      for (let i = 0; i < 70; i++) {
-        ctx.fillStyle = Math.random() < 0.5 ? '#c4161c' : '#f3e9d8';
-        ctx.fillRect(Math.random() * W, Math.random() * H, 1.4, 1.4);
+      for (let i = 0; i < 90; i++) {
+        ctx.fillStyle = Math.random() < 0.22 ? '#b9aeb0' : '#d7d9de';
+        ctx.fillRect(Math.random() * W, Math.random() * H, 1.3, 1.3);
       }
       ctx.globalAlpha = 1;
-      // 비네트
-      const vg = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.75);
-      vg.addColorStop(0, 'rgba(0,0,0,0)');
-      vg.addColorStop(1, 'rgba(0,0,0,.88)');
-      ctx.fillStyle = vg;
+
+      // 미세한 플리커 + 차가운 녹청 기운
+      ctx.globalAlpha = 0.032 + 0.028 * Math.abs(Math.sin(t * 9.1)) + Math.random() * 0.012;
+      ctx.fillStyle = '#0d2026';
       ctx.fillRect(0, 0, W, H);
+      ctx.globalAlpha = 1;
+
+      // 아주 가끔 화면이 어두워지는 테이프 흔들림
+      if (Math.random() < 0.02) {
+        ctx.fillStyle = 'rgba(0,0,0,' + (0.10 + Math.random() * 0.18).toFixed(3) + ')';
+        ctx.fillRect(0, 0, W, H);
+      }
     },
 
     stop(silent) {
@@ -2663,6 +3006,11 @@
       this.ctx = null;
       this.phase = 'idle';
       this.speaking = false;
+      this.glitching = false;
+      this.jawOpen = 0;
+      this.jawTarget = 0;
+      this.speakSeq++;
+      if (this.tapeNode) { try { this.tapeNode.g.disconnect(); } catch (e) { /* 무시 */ } this.tapeNode = null; }
       if (n) { try { n.remove(); } catch (e) { /* 무시 */ } }
       document.querySelectorAll('.fx-saw').forEach((x) => { try { x.remove(); } catch (e) { /* 무시 */ } });
       if (!silent) { try { Glitch.stop(); } catch (e) { /* 무시 */ } }
@@ -3210,8 +3558,12 @@
 
     /* ---------- 🤡 쏘우(SAW) 오프닝 ---------- */
     saw(opts) { return Saw.start(opts); },
+    sawSpeak(text, opts) { return Saw.speak(text, opts); },
+    sawVoice(opts) { return Saw.voice(opts); },
+    sawGlitch(opts) { return Saw.glitchOff(opts); },
     sawStop() { return Saw.stop(); },
     sawOn() { return !!Saw.node && Saw.node.isConnected; },
+    sawState() { return Saw.state(); },
 
     /* ---------- 👁️ CCTV 빈 허공 생체감지 ---------- */
     cctv(on, opts) { return on === false ? Cctv.stop() : Cctv.start(opts); },

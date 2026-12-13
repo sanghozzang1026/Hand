@@ -438,15 +438,24 @@
           '</div>' +
 
           '<div class="panel ops-panel saw-panel" id="sawPanel">' +
-            '<div class="panel-h"><span>🤡 쏘우(SAW) 오프닝 · 탈출자 명단</span><small id="sawCount">0명</small></div>' +
+            '<div class="panel-h"><span>🤡 쏘우(SAW) · 빌리 인형</span><small id="sawCount">0명</small></div>' +
             '<div class="saw-row">' +
               '<input id="sawName" class="staff-input" placeholder="탈출한 사람 이름" maxlength="12" autocomplete="off">' +
               '<button class="btn btn-sm" id="btnSawAdd">추가</button>' +
             '</div>' +
             '<div class="saw-chips" id="sawChips"></div>' +
+            '<div class="saw-row saw-textrow">' +
+              '<textarea id="sawText" class="staff-input saw-text" rows="2" maxlength="120" autocomplete="off"' +
+                ' placeholder="빌리에게 말할 대사 — 입력한 그대로 음성으로 나갑니다"></textarea>' +
+            '</div>' +
             '<div class="saw-row">' +
-              '<button class="btn btn-sm" id="btnSawPreview">▶ 미리보기</button>' +
-              '<button class="btn btn-sm btn-blood" id="btnSawSend">📺 TV 송출</button>' +
+              '<button class="btn btn-sm btn-blood" id="btnSawSpeak">🗣️ 말하기</button>' +
+              '<button class="btn btn-sm" id="btnSawVoice">🤡 직쏘 원음</button>' +
+              '<button class="btn btn-sm" id="btnSawPreview">▶ 화면</button>' +
+            '</div>' +
+            '<div class="saw-row">' +
+              '<button class="btn btn-sm" id="btnSawSend">📺 TV 송출</button>' +
+              '<button class="btn btn-sm btn-blood" id="btnSawGlitch">📺 글리치로 끄기</button>' +
               '<button class="btn btn-xs btn-ghost" id="btnSawStop">해제</button>' +
             '</div>' +
             '<div class="saw-row">' +
@@ -971,7 +980,14 @@
     });
     if ($('#btnSawPreview')) $('#btnSawPreview').addEventListener('click', () => previewSaw(false));
     if ($('#btnSawSend')) $('#btnSawSend').addEventListener('click', () => previewSaw(true));
+    if ($('#btnSawSpeak')) $('#btnSawSpeak').addEventListener('click', () => speakSaw());
+    if ($('#btnSawVoice')) $('#btnSawVoice').addEventListener('click', () => voiceSaw());
+    if ($('#btnSawGlitch')) $('#btnSawGlitch').addEventListener('click', () => glitchSaw());
     if ($('#btnSawStop')) $('#btnSawStop').addEventListener('click', () => stopSaw());
+    if ($('#sawText')) $('#sawText').addEventListener('keydown', (e) => {
+      // Enter 는 줄바꿈, Ctrl/⌘+Enter 로 바로 말한다
+      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); speakSaw(); }
+    });
     if ($('#sawTimerOn')) $('#sawTimerOn').addEventListener('change', (e) => {
       st.sawTimer = !!e.target.checked;
       global.__EO_SAW_LIST = Object.assign({}, global.__EO_SAW_LIST, { timer: st.sawTimer });
@@ -2592,6 +2608,20 @@
     try { EO.store.set('escapees_' + st.room, st.escapees.slice()); } catch (e) { /* 무시 */ }
   }
 
+  // 이름 → 대사 기본 문장 · 이름 칩을 누르면 입력창에 채워진다 (자동 발화 없음)
+  function sawLineFor(name) {
+    const nm = String(name || '').trim();
+    return nm ? (nm + '… 너도 탈출할 수 있을 것인가?') : '너도 탈출할 수 있을 것인가?';
+  }
+
+  function fillSawText(name) {
+    const inp = EO.$('#sawText');
+    if (!inp) return '';
+    inp.value = sawLineFor(name);
+    global.__EO_SAW_TEXT = inp.value;
+    return inp.value;
+  }
+
   function renderSawPanel() {
     const box = EO.$('#sawChips');
     if (box) {
@@ -2609,8 +2639,8 @@
               return;
             }
             st.sawPick = b.dataset.sawPick;
+            fillSawText(st.sawPick);      // 이름 칩 → 입력창에 대사가 채워진다 (말하지 않는다)
             renderSawPanel();
-            previewSaw(false);   // 이름 버튼을 누르면 바로 그 이름으로 미리보기
           });
         });
       }
@@ -2630,6 +2660,7 @@
     if (st.escapees.indexOf(name) < 0) st.escapees.push(name);
     st.sawPick = name;
     inp.value = '';
+    fillSawText(name);      // 추가한 이름으로 기본 대사를 채워 준다 (말은 버튼으로만)
     saveEscapees();
     renderSawPanel();
     EO.toast('🤡 명단에 추가 · ' + name, { ms: 1800 });
@@ -2649,17 +2680,60 @@
   function previewSaw(send) {
     const names = st.escapees.slice();
     const pick = st.sawPick || names[names.length - 1] || '';
-    if (!names.length && !pick) { EO.toast('탈출자 이름을 먼저 추가하세요'); return false; }
     if (send) {
-      bus.pub('s', { k: 'tv_saw', names: names, name: pick, speak: true, ms: 6900, blackout: true, startTimer: !!st.sawTimer });
-      addLog('🤡 쏘우 오프닝 → TV · 명단 ' + names.length + '명 · 지목 "' + (pick || '없음') + '"' + (st.sawTimer ? ' · 타이머 시작' : ''), 'warn', 'effect');
-      EO.toast('📺 TV 로 쏘우 오프닝을 보냈어요', { ms: 2600 });
+      // 화면만 띄운다 — 말은 [🗣️ 말하기] 버튼을 눌렀을 때만
+      bus.pub('s', {
+        k: 'tv_saw', names: names, name: pick, blackout: true,
+        startTimer: !!st.sawTimer
+      });
+      addLog('🤡 쏘우 오프닝 화면 → TV · 명단 ' + names.length + '명 (대사 대기)' +
+        (st.sawTimer ? ' · 타이머 시작' : ''), 'warn', 'effect');
+      EO.toast('📺 TV 에 빌리 인형을 띄웠어요 · 대사를 입력하고 [🗣️ 말하기]', { ms: 2600 });
       global.__EO_SAW_SEND = { names: names.slice(), name: pick, timer: !!st.sawTimer, at: Date.now() };
     } else {
-      EO.Visual.saw({ names: names, name: pick, speak: true, ms: 5200, blackout: false });
+      EO.Visual.saw({ names: names, name: pick, blackout: false });
       global.__EO_SAW_PREVIEW = { names: names.slice(), name: pick, at: Date.now() };
+      EO.toast('🤡 관제실 화면으로 미리보기 (소리는 TV 로만 나갑니다)', { ms: 2200 });
     }
     EO.haptic(12);
+    return true;
+  }
+
+  // 🗣️ 입력한 대사 그대로(한 글자도 바꾸지 않고) TV 의 빌리 인형이 말한다
+  function speakSaw() {
+    const inp = EO.$('#sawText');
+    const raw = inp ? String(inp.value) : '';
+    if (!raw.trim()) {
+      EO.toast('빌리에게 말할 대사를 입력하세요');
+      if (inp) inp.focus();
+      return false;
+    }
+    const pick = st.sawPick || st.escapees[st.escapees.length - 1] || '';
+    bus.pub('s', { k: 'tv_saw_speak', text: raw, name: pick, startTimer: !!st.sawTimer });
+    addLog('🤡 빌리 발화 → "' + raw.slice(0, 60) + (raw.length > 60 ? '…' : '') + '"', 'warn', 'effect');
+    EO.toast('🗣️ 빌리가 말합니다', { ms: 1800 });
+    global.__EO_SAW_SPEAK_SEND = { text: raw, at: Date.now() };
+    EO.haptic(10);
+    return true;
+  }
+
+  // 🤡 직쏘 원음 ("안녕하신가.")
+  function voiceSaw() {
+    const pick = st.sawPick || st.escapees[st.escapees.length - 1] || '';
+    bus.pub('s', { k: 'tv_saw_voice', text: '안녕하신가.', name: pick, startTimer: !!st.sawTimer });
+    addLog('🤡 직쏘 원음 → "안녕하신가."', 'warn', 'effect');
+    EO.toast('🤡 직쏘 원음 재생', { ms: 1600 });
+    global.__EO_SAW_VOICE_SEND = { at: Date.now() };
+    EO.haptic(10);
+    return true;
+  }
+
+  // 📺 글리치로 끄기 — CRT 노이즈 뒤 검은 화면
+  function glitchSaw() {
+    bus.pub('s', { k: 'tv_saw_glitch', blackout: true, startTimer: !!st.sawTimer });
+    addLog('📺 쏘우 · 글리치로 끄기' + (st.sawTimer ? ' · 타이머 시작' : ''), 'dim');
+    EO.toast('📺 브라운관이 꺼집니다', { ms: 2000 });
+    global.__EO_SAW_GLITCH_SEND = { at: Date.now(), startTimer: !!st.sawTimer };
     return true;
   }
 
