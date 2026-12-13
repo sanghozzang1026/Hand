@@ -762,7 +762,7 @@ small { font-size: 11px; }
 
 .cam-live { position: absolute; inset: 0; }
 #selfView { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #000; display: block; }
-.live-shade { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg, rgba(0, 0, 0, .55), transparent 18%, transparent 76%, rgba(0, 0, 0, .65)); }
+.live-shade { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg, rgba(0, 0, 0, .55), transparent 18%, transparent 76%, rgba(0, 0, 0, .65)); transition: opacity .45s; }
 .live-top { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 8px; padding: 14px 14px 0; font-family: var(--mono); font-size: 11px; transition: opacity .4s; }
 .live-cam { letter-spacing: .2em; color: #fff; text-shadow: 0 1px 6px #000; font-weight: 700; }
 .live-link { padding: 3px 8px; border-radius: 999px; background: rgba(0, 0, 0, .55); border: 1px solid rgba(255, 255, 255, .16); color: #cbd2e0; font-size: 10px; font-weight: 700; letter-spacing: .06em; }
@@ -811,8 +811,17 @@ small { font-size: 11px; }
 .vol-v { font-family: var(--mono); font-size: 10px; color: var(--faint); width: 18px; text-align: right; }
 .live-armed { position: absolute; right: 12px; bottom: 60px; font-size: 9.5px; letter-spacing: .12em; color: rgba(255, 255, 255, .32); font-family: var(--mono); transition: opacity .4s; }
 
-.camnode.ui-hidden .live-top, .camnode.ui-hidden .live-bottom, .camnode.ui-hidden .live-armed, .camnode.ui-hidden .live-area { opacity: 0; pointer-events: none; }
+.camnode.ui-hidden .live-top, .camnode.ui-hidden .live-bottom, .camnode.ui-hidden .live-armed, .camnode.ui-hidden .live-area,
+.camnode.ui-hidden .live-motion, .camnode.ui-hidden .live-spk, .camnode.ui-hidden .live-shade { opacity: 0; pointer-events: none; }
 .camnode.ui-hidden .live-bottom { transform: translateY(8px); }
+
+/* 🫥 스피커를 아직 연결하지 않았을 때만 — [🔊 스피커 연결] 버튼 하나만 남긴다.
+   연결이 끝나면 이 버튼도 사라져 순수한 카메라 화면만 남는다. */
+.camnode.ui-hidden.spk-needed .live-spk { opacity: 1; pointer-events: auto; }
+.camnode.ui-hidden.spk-needed .live-spk .spk-panel { background: rgba(8, 10, 16, .55); }
+.camnode.ui-hidden.spk-needed .live-spk .spk-state-row,
+.camnode.ui-hidden.spk-needed .live-spk .spk-out-wrap,
+.camnode.ui-hidden.spk-needed .live-spk .spk-test { display: none; }
 
 /* 🕰 위장 모드 — 완전한 검은 화면(아무 곳이나 탭하면 복귀). 글자·시계는 일절 보이지 않는다 */
 .stealth {
@@ -1326,7 +1335,7 @@ body.shake { animation: shake .55s cubic-bezier(.36, .07, .19, .97); }
   font-weight: 700;
   letter-spacing: .05em;
 }
-/* 🎥 폰 화면 움직임 상태 배지 — UI 가 숨겨져도 계속 보이게 #live 바로 아래에 둔다 */
+/* 🎥 폰 화면 움직임 상태 배지 — 조작부와 함께 자동 숨김(hud-idle) 되고, 화면을 탭하면 다시 보인다 */
 .live-motion {
   position: absolute;
   top: 46px;
@@ -1343,6 +1352,7 @@ body.shake { animation: shake .55s cubic-bezier(.36, .07, .19, .97); }
   letter-spacing: .04em;
   white-space: nowrap;
   pointer-events: none;
+  transition: opacity .4s;
 }
 .live-motion.on { color: #9bf0bb; border-color: rgba(99, 214, 139, .45); }
 .live-motion.hot {
@@ -1451,7 +1461,7 @@ body.shake { animation: shake .55s cubic-bezier(.36, .07, .19, .97); }
 .idle-spk-panel { width: min(88vw, 320px); }
 
 /* 생중계 화면 좌상단 컴팩트 스피커 줄 */
-.live-spk { position: absolute; top: 50px; left: 12px; z-index: 6; max-width: min(70vw, 280px); }
+.live-spk { position: absolute; top: 50px; left: 12px; z-index: 6; max-width: min(70vw, 280px); transition: opacity .4s; }
 .live-spk .spk-panel {
   flex-direction: row;
   flex-wrap: wrap;

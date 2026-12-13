@@ -48,6 +48,14 @@
   let rafId = 0;
   let uiTimer = 0;
   let hideTimer = 0;
+  let hudHoldUntil = 0;   // 이 시각까지는 조작부(HUD)를 보인다
+  let hudReason = '';      // '' | arm | tap | spk — 지금 조작부를 보이는 이유
+
+  // 🫥 HUD 자동 숨김 — 카메라·스피커가 준비되면 잠시 뒤 조작부를 통째로 숨겨
+  //    순수한 카메라 화면만 남긴다. 화면을 한 번 탭하면 다시 보인다.
+  const HUD_ARM_MS = 3200;        // 장치 연결이 끝난 뒤 조작부를 더 보여 주는 시간
+  const HUD_TAP_MS = 5000;        // 화면을 한 번 탭했을 때 다시 보이는 시간
+  const HUD_SPK_WAIT_MS = 12000;  // 스피커 연결 전 — 연결 버튼을 찾을 시간을 넉넉히
 
   // 스냅샷 폴백 — WebRTC가 막힌 네트워크에서도 관제실·스태프에 화면이 보이게 한다
   const snap = { on: false, timer: 0, cv: null, ctx: null, seq: 0, forced: false, ctlForce: false, sent: 0 };
@@ -370,7 +378,7 @@
     ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => ptt.addEventListener(ev, () => stopCamTalk()));
 
     // 화면 터치하면 조작부가 다시 보인다
-    $('#live').addEventListener('pointerdown', reveal);
+    $('#live').addEventListener('pointerdown', () => reveal());
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible' && st.armed) keepAwake();
     });
@@ -952,6 +960,7 @@
     if (d) d.hidden = true;
     st.chatOpen = false;
     global.__EO_CAM_CHAT = false;
+    if (st.armed) scheduleHide(HUD_TAP_MS);
   }
 
   function addChat(entry) {
@@ -1050,6 +1059,7 @@
     const b = EO.$('#btnCamOps');
     if (b) { b.classList.remove('on'); b.setAttribute('aria-expanded', 'false'); }
     global.__EO_CAM_OPS = false;
+    if (st.armed) scheduleHide(HUD_TAP_MS);
   }
 
   function requestSync() {
@@ -1367,8 +1377,10 @@
     keepAwake();
     updateMicBtn();
     await offer();
-    reveal();
-    scheduleHide();
+    // 🫥 연결이 끝나면 3.2초만 조작부를 보여 주고, 스피커가 아직이면 연결 버튼을
+    //    12초 동안 찾을 수 있게 둔다 (연결이 끝나면 그때부터 3.2초)
+    reveal(hudHoldMs(), 'arm');
+    global.__EO_HUD_ARM = { at: Date.now(), armedAt: st.armedAt, hold: hudHoldMs() };
   }
 
   async function ensureMedia() {
@@ -1534,6 +1546,10 @@
     EO.$('#live').hidden = true;
     EO.$('#idle').hidden = false;
     EO.$('#stealth').hidden = true;
+    clearTimeout(hideTimer);
+    const camNode = EO.$('#camNode');
+    if (camNode) camNode.classList.remove('ui-hidden', 'hud-idle', 'spk-needed');
+    global.__EO_HUD = { idle: false, at: Date.now(), speaker: speakerReady() };
     st.stealth = false;
     const node = EO.$('#camNode');
     if (node) node.classList.remove('is-stealth');
@@ -1547,6 +1563,12 @@
     const badge = EO.$('#armedBadge');
     if (badge && st.speakerOnly) badge.textContent = '🔊 스피커 전용 · 수신 대기';
     global.__EO_SPEAKER_ONLY = !!st.speakerOnly;
+    // 스피커까지 연결됐으면 조작부를 더 붙들고 있지 않다 (3.2초 뒤 깔끔하게)
+    syncHudSpeaker();
+    if (st.armed && speakerReady() && hudReason === 'arm' && !hudIdle()) {
+      hudReason = 'spk';
+      scheduleHide(HUD_ARM_MS);
+    }
   }
 
   /* ---------------- 🔋 배터리 잔량 (지원 기기만) ---------------- */
@@ -1591,6 +1613,7 @@
     document.body.classList.toggle('cam-stealth', !!on);
     global.__EO_CAM_STEALTH = !!on;
     if (on) renderStealth();
+    else if (st.armed) reveal();   // 위장에서 돌아오면 조작부를 5초 보여 준다
   }
 
   function renderStealth() {
@@ -1628,6 +1651,7 @@
   function renderLive() {
     renderTimer();
     renderMotionBadge();
+    hudTick();
     // 스태프가 보기를 끝냈으면 원래 동작(WebRTC 복구 시 스냅샷 종료)으로 돌아간다
     if (snap.forced && !snapWanted()) snap.forced = false;
     // WebRTC가 5초 안에 붙지 않으면 스냅샷 폴백을 시작한다
@@ -1664,19 +1688,94 @@
     rafId = requestAnimationFrame(tick);
   }
 
-  function reveal() {
-    const node = EO.$('#camNode');
-    if (!node) return;
-    EO.Sound.prime();
-    node.classList.remove('ui-hidden');
-    scheduleHide();
+  /* ---------------- 🫥 조작부 자동 숨김 (hud-idle) ---------------- */
+
+  function hudNode() { return EO.$('#camNode'); }
+
+  // 스피커(오디오 잠금)가 실제로 풀렸는지 — 아직이면 연결 버튼을 남겨 둔다
+  function speakerReady() { return !!(EO.Sound && EO.Sound.armed); }
+
+  // 조작부를 보여 주는 시간 — 스피커 연결 전에는 연결 버튼을 찾을 시간을 넉넉히 준다
+  function hudHoldMs() { return speakerReady() ? HUD_ARM_MS : HUD_SPK_WAIT_MS; }
+
+  function hudIdle() {
+    const node = hudNode();
+    return !!(node && node.classList.contains('ui-hidden'));
   }
-  function scheduleHide() {
+
+  // 스피커가 연결되기 전에는 [🔊 스피커 연결] 버튼만 남긴다 (연결되면 그것도 사라진다)
+  function syncHudSpeaker() {
+    const node = hudNode();
+    if (!node) return false;
+    node.classList.toggle('spk-needed', !speakerReady());
+    return !speakerReady();
+  }
+
+  function showHud() {
+    const node = hudNode();
+    if (!node) return false;
+    node.classList.remove('ui-hidden');
+    node.classList.remove('hud-idle');
+    syncHudSpeaker();
+    global.__EO_HUD = { idle: false, at: Date.now(), speaker: speakerReady() };
+    return true;
+  }
+
+  function hideHud() {
+    const node = hudNode();
+    if (!node) return false;
+    syncHudSpeaker();
+    node.classList.add('ui-hidden');
+    node.classList.add('hud-idle');
+    global.__EO_HUD = { idle: true, at: Date.now(), speaker: speakerReady() };
+    return true;
+  }
+
+  // 화면을 한 번 탭하면 조작부가 다시 보이고, 기본 5초 뒤 스스로 사라진다
+  function reveal(ms, reason) {
+    const hold = typeof ms === 'number' && ms > 0 ? ms : HUD_TAP_MS;
+    EO.Sound.prime();
+    hudReason = reason || 'tap';
+    showHud();
+    scheduleHide(hold);
+    return true;
+  }
+
+  function scheduleHide(ms) {
     clearTimeout(hideTimer);
-    hideTimer = setTimeout(() => {
-      const node = EO.$('#camNode');
-      if (node && st.armed && st.link === 'live') node.classList.add('ui-hidden');
-    }, 9000);
+    const wait = typeof ms === 'number' && ms > 0 ? ms : hudHoldMs();
+    hudHoldUntil = Date.now() + wait;
+    hideTimer = setTimeout(hideNow, wait);
+    return wait;
+  }
+
+  // 지금 숨겨도 되는지 — 조작부를 쓰는 중(운영 패널·무전·소음 감지)에는 가리지 않는다
+  function hudBusy() {
+    if (st.opsOpen || st.chatOpen) return true;
+    const nz = EO.$('#noiseCard');
+    return !!(nz && !nz.hidden);
+  }
+
+  function hideNow() {
+    if (!st.armed || st.stealth) return false;
+    if (hudBusy()) { hudHoldUntil = Date.now() + HUD_TAP_MS; scheduleHide(HUD_TAP_MS); return false; }
+    return hideHud();
+  }
+
+  // 1초마다 — 스피커 연결이 늦게 끝나면 남은 시간을 3.2초로 당긴다
+  function hudTick() {
+    const node = hudNode();
+    if (!node) return;
+    if (!st.armed) { node.classList.remove('spk-needed'); return; }
+    syncHudSpeaker();
+    if (hudIdle()) return;
+    // 연결 직후 창(arm)에서 스피커까지 끝났으면 남은 시간을 3.2초로 당긴다
+    // (탭으로 연 조작부는 5초를 그대로 지킨다)
+    const left = hudHoldUntil - Date.now();
+    if (hudReason === 'arm' && speakerReady() && left > HUD_ARM_MS) {
+      hudReason = 'spk';
+      scheduleHide(HUD_ARM_MS);
+    }
   }
 
   function unmount() {
@@ -1687,5 +1786,8 @@
   }
 
   global.EO = global.EO || {};
-  global.EO.Cam = { mount, unmount, state: st };
+  global.EO.Cam = {
+    mount, unmount, state: st, reveal, hideHud, hudIdle,
+    hudTiming: { arm: HUD_ARM_MS, tap: HUD_TAP_MS, spkWait: HUD_SPK_WAIT_MS }
+  };
 })(window);

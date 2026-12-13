@@ -447,6 +447,68 @@
     return name;
   }
 
+  // 둥근 사각 경로 (구형 사파리에도 roundRect 가 없을 수 있어 직접 그린다)
+  function roundPath(ctx, x, y, w, h, r) {
+    const rr = Math.max(0, Math.min(Number(r) || 0, Math.min(w, h) / 2));
+    ctx.beginPath();
+    ctx.moveTo(x + rr, y);
+    ctx.lineTo(x + w - rr, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + rr);
+    ctx.lineTo(x + w, y + h - rr);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
+    ctx.lineTo(x + rr, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - rr);
+    ctx.lineTo(x, y + rr);
+    ctx.quadraticCurveTo(x, y, x + rr, y);
+    ctx.closePath();
+  }
+
+  // ---------------- 🗣 iOS 사파리 speechSynthesis 헬퍼 --------------
+  //  · cancel() 직후 같은 틱에 speak() 하면 iOS WebKit 이 새 발화를 통째로 삼킨다(무음).
+  //  · 그래서 말 중일 때만 취소하고 70ms 뒤에 말한다. 대기 중인 게 없으면 취소 자체를 하지 않는다.
+
+  function koVoice() {
+    try {
+      const voices = speechSynthesis.getVoices() || [];
+      return voices.find((v) => /ko[-_]?KR/i.test(v.lang)) || voices.find((v) => /^ko/i.test(v.lang)) || null;
+    } catch (e) { return null; }
+  }
+
+  function speakSafe(u) {
+    if (!('speechSynthesis' in global) || !u) return false;
+    const busy = !!(speechSynthesis.speaking || speechSynthesis.pending);
+    const go = () => {
+      try { speechSynthesis.resume(); } catch (e) { /* 무시 */ }
+      try { speechSynthesis.speak(u); } catch (e) { /* 무시 */ }
+    };
+    if (busy) {
+      try { speechSynthesis.cancel(); } catch (e) { /* 무시 */ }
+      setTimeout(go, 70);
+    } else {
+      go();
+    }
+    return true;
+  }
+
+  // iOS 사파리 원격 발화 잠금 해제 — 공백을 volume .01 로 끝까지 읽게 둔다.
+  //  (예전처럼 speak() 직후 같은 틱에 cancel() 하면 잠금이 실제로 풀리지 않는다)
+  function ttsUnlock() {
+    if (!('speechSynthesis' in global)) return false;
+    try {
+      const u = new SpeechSynthesisUtterance(' ');
+      u.lang = 'ko-KR';
+      u.volume = 0.01;
+      u.rate = 1.5;
+      u.pitch = 1;
+      const ko = koVoice();
+      if (ko) u.voice = ko;
+      if (speechSynthesis.paused) { try { speechSynthesis.resume(); } catch (e) { /* 무시 */ } }
+      speechSynthesis.speak(u);          // cancel() 금지 — 끝까지 재생돼야 잠금이 풀린다
+      global.__EO_TTS_UNLOCK = { at: Date.now(), canceled: false, volume: 0.01, text: ' ' };
+      return true;
+    } catch (e) { return false; }
+  }
+
   function audioCtx() {
     playbackSession();
     if (sharedCtx) return sharedCtx;
@@ -661,14 +723,9 @@
         const wctx = audioCtx();
         resumeCtx(wctx);
         Tension.init();
-        // TTS 잠금 해제
-        if ('speechSynthesis' in window) {
-          const u = new SpeechSynthesisUtterance(' ');
-          u.volume = 0;
-          u.lang = 'ko-KR';
-          speechSynthesis.speak(u);
-          speechSynthesis.cancel();
-        }
+        // TTS 잠금 해제 — iOS 사파리는 cancel() 을 같은 틱에 부르면 잠금이 풀리지 않는다.
+        // 아주 작은 소리(volume .01)의 짧은 발화를 끝까지 재생해 두어야 이후 원격 발화가 들린다.
+        ttsUnlock();
         // 무음 재생 후 정지 (요소는 열린 상태로 유지)
         // — arm 도중에 이미 play()가 시작된 소리(chime 등)는 건드리지 않는다
         setTimeout(() => {
@@ -1101,12 +1158,10 @@
         u.rate = opts.rate || 0.87;
         u.pitch = opts.pitch === undefined ? 0.42 : opts.pitch;
         u.volume = opts.volume === undefined ? this.volume : opts.volume;
-        const voices = speechSynthesis.getVoices() || [];
-        const ko = voices.find((v) => /ko[-_]?KR/i.test(v.lang)) || voices.find((v) => /^ko/i.test(v.lang));
+        const ko = koVoice();
         if (ko) u.voice = ko;
-        speechSynthesis.cancel();
-        speechSynthesis.speak(u);
         global.__EO_LAST_SPEECH = String(text);
+        speakSafe(u);
         return true;
       } catch (e) {
         return false;
@@ -1126,13 +1181,10 @@
       const u = new SpeechSynthesisUtterance(String(text));
       u.lang = 'ko-KR';
       u.rate = opts.rate === undefined ? 0.78 : opts.rate;
-      u.pitch = opts.pitch === undefined ? 0.35 : opts.pitch;
+      u.pitch = opts.pitch === undefined ? 0.58 : opts.pitch;
       u.volume = opts.volume === undefined ? 1 : opts.volume;
-      try {
-        const voices = speechSynthesis.getVoices() || [];
-        const ko = voices.find((v) => /ko[-_]?KR/i.test(v.lang)) || voices.find((v) => /^ko/i.test(v.lang));
-        if (ko) u.voice = ko;
-      } catch (e) { /* 무시 */ }
+      const ko = koVoice();
+      if (ko) u.voice = ko;
       speechSynthesis.speak(u);
       return u;
     },
@@ -1142,12 +1194,18 @@
     speakEcho(text, opts) {
       opts = opts || {};
       if (!text || !('speechSynthesis' in window)) return false;
-      const pitch = opts.pitch === undefined ? 0.35 : opts.pitch;
+      const pitch = opts.pitch === undefined ? 0.58 : opts.pitch;
       const rate = opts.rate === undefined ? 0.78 : opts.rate;
       const vol = opts.volume === undefined ? 1 : opts.volume;
       try {
-        speechSynthesis.cancel();
-        this.utter(text, { pitch: pitch, rate: rate, volume: vol });
+        const u = new SpeechSynthesisUtterance(String(text));
+        u.lang = 'ko-KR';
+        u.rate = rate;
+        u.pitch = pitch;
+        u.volume = vol;
+        const ko = koVoice();
+        if (ko) u.voice = ko;
+        speakSafe(u);   // 말 중일 때만 취소 + 70ms 뒤 speak (iOS 에서 새 발화가 씹히지 않게)
         let echoAt = 0;
         if (opts.echo !== false) {
           const words = String(text).split(/\s+/).filter(Boolean);
@@ -2521,8 +2579,16 @@
     blinkAt: 0,
 
     BILLY_URL: './assets/img/saw_billy.jpg',
-    JAW_Y: 0.612,           // 입 선 (이미지 높이 비율) — 사진 속 윗입술/아랫입술 사이
-    JAW_MAX: 0.085,         // 최대 벌어짐 (사진 한 변 비율)
+    // 복화술 인형의 아래턱만 — 가로 39~61% · 세로 60.5~78.5% 영역
+    //  볼·광대·나비넥타이는 고정한 채 이 조각만 달각거린다.
+    JAW_X0: 0.415,
+    JAW_X1: 0.585,
+    JAW_Y0: 0.598,
+    JAW_Y1: 0.752,
+    JAW_Y: 0.605,           // 입 선 (이미지 높이 비율)
+    JAW_MAX: 0.032,         // 최대 벌어짐 (사진 한 변 비율 ≈ 얼굴 높이의 3.2%)
+    jawCv: null,
+    jawKey: '',
 
     after(ms, fn) {
       const id = setTimeout(() => { try { fn(); } catch (e) { /* 무시 */ } }, ms);
@@ -2647,19 +2713,20 @@
       // 직쏘 원음처럼 아주 낮고 묵직하게(0.74배속) 읽는 시간 — 대사 길이에 맞춰 턱이 움직인다
       const len = Array.from(say).length;
       const durMs = Math.max(1100, Math.min(22000, 500 + len * 178));
+      // 직쏘처럼 또렷하게 낮게 깔리는 목소리 — iOS 한국어 보이스에서도 깨지지 않는 톤
       if (global.__EO_SAW) {
         Object.assign(global.__EO_SAW, {
           phase: 'speak', speaking: true, waiting: false, spoken: true,
           text: say, spokenText: say, speakCount: this.speakCount,
           speakAt: Date.now(), speakDur: durMs, jawMoving: true,
-          voice: 'tts', voiceFile: false, pitch: 0.32, rate: 0.74, tape: true
+          voice: 'tts', voiceFile: false, pitch: 0.58, rate: 0.78, tape: true
         });
       }
       this.tapeBed(durMs);
       try { Sound.wind(1500, 0.22); } catch (e) { /* 무시 */ }
       try {
         Sound.speakEcho(say, {
-          pitch: 0.32, rate: 0.74, volume: 1,
+          pitch: 0.58, rate: 0.78, volume: 1,
           echoDelay: Math.max(900, Math.min(3400, 700 + len * 70))
         });
       } catch (e) { /* 무시 */ }
@@ -2695,7 +2762,7 @@
       try { played = Sound.play('saw_voice', { volume: opts.volume === undefined ? 1 : opts.volume }); } catch (e) { /* 무시 */ }
       if (!played) {
         // 파일을 못 읽으면 같은 대사를 낮은 톤으로 대신 말한다
-        try { Sound.speakEcho(say, { pitch: 0.32, rate: 0.74, volume: 1, echoDelay: 1100 }); } catch (e) { /* 무시 */ }
+        try { Sound.speakEcho(say, { pitch: 0.58, rate: 0.78, volume: 1, echoDelay: 1100 }); } catch (e) { /* 무시 */ }
       }
       this.tapeBed(durMs);
       this.endSpeakAfter(durMs, seq);
@@ -2859,49 +2926,118 @@
     },
 
     /* ---------- 실제 빌리 인형 + 달각거리는 턱 ---------- */
+    // 아래턱 조각(가로 39~61% · 세로 60.5~78.5%)만 잘라 캐시하고,
+    // 좌우 턱 선과 턱 밑은 부드럽게 깎아 사진이 직선으로 잘린 티가 나지 않게 한다.
+    jawPiece(S) {
+      const img = this.img;
+      if (!img || !img.naturalWidth) return null;
+      const iw = img.naturalWidth, ih = img.naturalHeight;
+      const w = Math.max(4, Math.round(S * (this.JAW_X1 - this.JAW_X0)));
+      const h = Math.max(4, Math.round(S * (this.JAW_Y1 - this.JAW_Y0)));
+      const key = w + 'x' + h + ':' + iw + 'x' + ih;
+      if (this.jawCv && this.jawKey === key) return this.jawCv;
+      const cv = document.createElement('canvas');
+      cv.width = w;
+      cv.height = h;
+      const c = cv.getContext('2d');
+      if (!c) return null;
+      c.clearRect(0, 0, w, h);
+      c.drawImage(img,
+        iw * this.JAW_X0, ih * this.JAW_Y0, iw * (this.JAW_X1 - this.JAW_X0), ih * (this.JAW_Y1 - this.JAW_Y0),
+        0, 0, w, h);
+      c.globalCompositeOperation = 'destination-in';
+      // 턱 윗면 — 입 선을 따라 가운데가 살짝 내려간 곡선 (직선으로 잘린 티 제거)
+      c.beginPath();
+      c.moveTo(0, h);
+      c.lineTo(0, h * 0.06);
+      c.quadraticCurveTo(w * 0.5, h * 0.20, w, h * 0.06);
+      c.lineTo(w, h);
+      c.closePath();
+      c.fillStyle = '#000';
+      c.fill();
+      // 좌우 턱 선 · 턱 밑만 부드럽게 (가운데 얼굴은 그대로)
+      const fw = Math.max(3, Math.round(w * 0.22));
+      const fb = Math.max(3, Math.round(h * 0.26));
+      let g = c.createLinearGradient(0, 0, fw, 0);
+      g.addColorStop(0, 'rgba(0,0,0,0)');
+      g.addColorStop(1, 'rgba(0,0,0,1)');
+      c.fillStyle = g;
+      c.fillRect(0, 0, fw, h);
+      g = c.createLinearGradient(w - fw, 0, w, 0);
+      g.addColorStop(0, 'rgba(0,0,0,1)');
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      c.fillStyle = g;
+      c.fillRect(w - fw, 0, fw, h);
+      g = c.createLinearGradient(0, h - fb, 0, h);
+      g.addColorStop(0, 'rgba(0,0,0,1)');
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      c.fillStyle = g;
+      c.fillRect(0, h - fb, w, fb);
+      c.globalCompositeOperation = 'source-over';
+      this.jawCv = cv;
+      this.jawKey = key;
+      return cv;
+    },
+
     drawBilly(t) {
       const ctx = this.ctx, W = this.W, H = this.H;
       const img = this.img;
       const S = Math.min(W * 0.92, H * 0.84);            // 인형 사진 한 변
       const left = (W - S) / 2;
       const top = (H - S) / 2 - H * 0.018;
-      const jawY = top + S * this.JAW_Y;
+      const jawY = top + S * this.JAW_Y;                 // 입 선
+      const jawX0 = left + S * this.JAW_X0;
+      const jawW = S * (this.JAW_X1 - this.JAW_X0);
+      const jawH = S * (this.JAW_Y1 - this.JAW_Y0);
       const openPx = this.jawOpen * S * this.JAW_MAX;
 
       // 미세하게 흔들리는 캠 — 오래된 테이프의 떨림 + 숨쉬는 상하 움직임
       const breath = Math.sin(t * 0.82 + this.idleSeed);
       const jx = Math.sin(t * 0.9) * S * 0.0022 + (Math.random() - 0.5) * S * 0.0012;
       const jy = Math.cos(t * 1.27) * S * 0.0018 + breath * S * 0.0035;
+      const jyY = jawY + jy;
+      const pieceY = top + jy + S * this.JAW_Y0;         // 턱 조각의 원래 윗면
 
-      // ① 입 선 위 — 머리·빨간 눈·소용돌이 볼 (턱은 움직이지 않는다)
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(left + jx - 10, top + jy - 10, S + 20, (jawY - top) + 10);
-      ctx.clip();
+      // ① 사진 전체 — 볼·광대뻐·나비넥타이는 이 위에 고정된 채로 남는다
       ctx.drawImage(img, left + jx, top + jy, S, S);
-      ctx.restore();
 
-      // ② 입 선 아래 — 인형 턱. 가운데는 크게, 입꼬리 쪽은 거의 붙은 채로
-      //    아래로 내려앉아 진짜 턱처럼 벌어진다. (세로 띠로 나눠 그린다)
-      const x0 = left + jx + S * 0.285, x1 = left + jx + S * 0.715;
-      const cxM = (x0 + x1) / 2, halfW = S * 0.175;   // 입꼬리(0.325·0.675)에서 0
-      const N = 32, ws = (x1 - x0) / N;
-      const iw = img.naturalWidth || 600, ih = img.naturalHeight || 600;
-      const kx = iw / S;
-      const sy0 = Math.max(0, Math.min(ih, (jawY - (top + jy)) / S * ih));   // 입 선(원본 좌표)
-      const dh = (ih - sy0) * (S / ih);                                       // 턱 조각의 높이
-      for (let i = 0; i < N; i++) {
-        const sx = x0 + i * ws;
-        const u = Math.min(1, Math.abs(sx + ws / 2 - cxM) / halfW);
-        const prof = Math.cos(u * Math.PI * 0.5);
-        const dy = openPx * prof;
+      // ② 벌어진 입 안 — 입 틈에만 작은 어두운 렌즈를 채운다 (볼으로 번지지 않게)
+      if (openPx > 0.25) {
+        const g = ctx.createLinearGradient(0, jyY - S * 0.004, 0, jyY + openPx);
+        g.addColorStop(0, 'rgba(5,0,0,0)');
+        g.addColorStop(0.4, 'rgba(5,0,0,.92)');
+        g.addColorStop(1, 'rgba(5,0,0,1)');
+        const cx = jawX0 + jawW / 2;
+        const rx = jawW * 0.40;
+        const ry = Math.max(openPx * 0.75, jawW * 0.05);
         ctx.save();
         ctx.beginPath();
-        ctx.rect(sx - 0.9, jawY + dy - 1, ws + 1.8, top + jy + S + 90 - (jawY + dy));
+        ctx.ellipse(cx + jx, jyY + openPx * 0.45, rx, ry + openPx * 0.35, 0, 0, Math.PI * 2);
         ctx.clip();
-        ctx.drawImage(img, (sx - (left + jx)) * kx, sy0, ws * kx, ih - sy0,
-                      sx, jawY + dy, ws, dh);
+        ctx.fillStyle = g;
+        ctx.fillRect(jawX0, jyY - S * 0.01, jawW, openPx + S * 0.02);
         ctx.restore();
+      }
+
+      // ③ 아래턱 조각만 아래로 달각 — 최대 얼굴 높이의 3.2% (약 14~20px)
+      const piece = this.jawPiece(S);
+      if (piece) {
+        ctx.drawImage(piece, jawX0 + jx, pieceY + openPx, jawW, jawH);
+        // ④ 턱 윗면은 입 안 그늘에 잠겨 있게 — 잘린 테두리가 빛나 보이지 않게
+        if (openPx > 0.5) {
+          const depth = jawH * 0.26;
+          const top = pieceY + openPx;
+          const shade = ctx.createLinearGradient(0, top, 0, top + depth);
+          shade.addColorStop(0, 'rgba(0,0,0,.66)');
+          shade.addColorStop(0.55, 'rgba(0,0,0,.24)');
+          shade.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.save();
+          roundPath(ctx, jawX0 + jx, top, jawW, depth, Math.min(depth * 0.5, jawW * 0.08));
+          ctx.clip();
+          ctx.fillStyle = shade;
+          ctx.fillRect(jawX0 + jx, top, jawW, depth);
+          ctx.restore();
+        }
       }
 
       // ③ 사진 네 귀퉁이를 검정으로 녹여 배경과 이어 붙인다 (JPEG 사각 경계 제거)
@@ -2968,6 +3104,7 @@
         global.__EO_SAW.jawPx = Number(openPx.toFixed(1));
         global.__EO_SAW.jawY = Math.round(jawY);
         global.__EO_SAW.jawMax = Math.round(S * this.JAW_MAX);
+        global.__EO_SAW.jawBox = { x0: this.JAW_X0, x1: this.JAW_X1, y0: this.JAW_Y0, y1: this.JAW_Y1 };
         global.__EO_SAW.speaking = this.speaking;
       }
     },
