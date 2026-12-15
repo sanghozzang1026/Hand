@@ -2441,9 +2441,10 @@
     isOn() { return !!this.node && this.node.isConnected; }
   };
 
-  /* ================= 👻 귀신 이미지 7종 (사용자 제공) =================
+  /* ================= 👻 귀신 이미지 14종 (사용자 제공) =================
      관제실에서 고른 귀신을 TV · CAM 폰 화면에 꽉 차게 띄운다.
-     모두 #000 배경 위에 object-fit: cover 로 화면을 가득 채운다. */
+     모두 #000 배경 위에 object-fit: cover 로 화면을 가득 채운다.
+     앞 7종은 사진(JPG), 뒤 7종은 움직이는 움짤(GIF, 2026-12-15 추가)이다. */
 
   const GHOST_ART = {
     noise_ghost:         { url: './assets/img/noise_ghost.gif',         label: '🚪 문 두드리는 귀신', fit: 'cover' },
@@ -2452,7 +2453,16 @@
     ghost_red_dog:       { url: './assets/img/ghost_red_dog.jpg',       label: '🩸 붉은 괴물',       fit: 'cover' },
     ghost_boiled_one:    { url: './assets/img/ghost_boiled_one.jpg',    label: '👁️ 붉은 얼굴',       fit: 'cover' },
     ghost_blood_tears:   { url: './assets/img/ghost_blood_tears.jpg',   label: '🩸 피눈물 귀신',     fit: 'cover' },
-    ghost_stare:         { url: './assets/img/ghost_stare.jpg',         label: '😶 응시하는 얼굴',    fit: 'cover' }
+    ghost_stare:         { url: './assets/img/ghost_stare.jpg',         label: '😶 응시하는 얼굴',    fit: 'cover' },
+    // 🎞 움짤(GIF) 7종 — 2026-12-15 사용자 제공
+    //    썸네일(thumb)은 관제실 선택용 가벼운 정지컷 — 움짤 본체는 실제 송출 순간에만 받는다
+    ghost_crawl_corridor:{ url: './assets/img/ghost_crawl_corridor.gif',label: '🚪 복도 기어오는 귀신', fit: 'cover', gif: true, thumb: './assets/img/ghost_crawl_corridor_thumb.jpg' },
+    ghost_sliding_door:  { url: './assets/img/ghost_sliding_door.gif',  label: '🪟 미닫이문 손',     fit: 'cover', gif: true, thumb: './assets/img/ghost_sliding_door_thumb.jpg' },
+    ghost_forest_lady:   { url: './assets/img/ghost_forest_lady.gif',   label: '🌲 숲속 흰옷 귀신',   fit: 'cover', gif: true, thumb: './assets/img/ghost_forest_lady_thumb.jpg' },
+    ghost_mirror_girl:   { url: './assets/img/ghost_mirror_girl.gif',   label: '🪞 거울 속 소녀',     fit: 'cover', gif: true, thumb: './assets/img/ghost_mirror_girl_thumb.jpg' },
+    ghost_doorway_stare: { url: './assets/img/ghost_doorway_stare.gif', label: '🕳️ 어둠의 문가 응시', fit: 'cover', gif: true, thumb: './assets/img/ghost_doorway_stare_thumb.jpg' },
+    ghost_hood_smile:    { url: './assets/img/ghost_hood_smile.gif',    label: '😁 후드 쓴 웃는 여자', fit: 'cover', gif: true, thumb: './assets/img/ghost_hood_smile_thumb.jpg' },
+    ghost_glitch_face:   { url: './assets/img/ghost_glitch_face.gif',   label: '🌀 일그러진 얼굴',    fit: 'cover', gif: true, thumb: './assets/img/ghost_glitch_face_thumb.jpg' }
   };
 
   // 🏚 연출마다 깔리는 실제 장소 사진 (사용자 제공) — 귀신·실루엣·CCTV 배경
@@ -2472,7 +2482,15 @@
     ghost_red_dog: SCENE_BG.bloody_wall,
     ghost_boiled_one: SCENE_BG.prison_red,
     ghost_blood_tears: SCENE_BG.bloody_wall,
-    ghost_stare: SCENE_BG.glitch_vivid
+    ghost_stare: SCENE_BG.glitch_vivid,
+    // 움짤 7종 — 움짤 자체가 실제 장소라 배경은 분위기만 맞춘다
+    ghost_crawl_corridor: SCENE_BG.checker_hall,
+    ghost_sliding_door:   SCENE_BG.dark_tunnel,
+    ghost_forest_lady:    SCENE_BG.dark_tunnel,
+    ghost_mirror_girl:    SCENE_BG.bloody_wall,
+    ghost_doorway_stare:  SCENE_BG.prison_red,
+    ghost_hood_smile:     SCENE_BG.bloody_wall,
+    ghost_glitch_face:    SCENE_BG.glitch_vivid
   };
 
   function assetUrl(p) {
@@ -2526,7 +2544,7 @@
       global.__EO_GHOST = {
         active: true, kind: key, label: rec.label, url: img.src, ms: ms,
         fit: 'cover', fullscreen: true, at: Date.now(), layer: layer ? 'page' : 'body',
-        scene: bg.src, textOnScreen: false
+        scene: bg.src, textOnScreen: false, gif: !!rec.gif
       };
       global.__EO_LAST_FX = 'ghost';
       if (ms > 0) this.timer = setTimeout(() => this.off(), ms);
@@ -2546,7 +2564,7 @@
 
     isOn() { return !!this.node && this.node.isConnected; },
 
-    list() { return Object.keys(GHOST_ART).map((k) => ({ key: k, label: GHOST_ART[k].label, url: assetUrl(GHOST_ART[k].url) })); }
+    list() { return Object.keys(GHOST_ART).map((k) => ({ key: k, label: GHOST_ART[k].label, url: assetUrl(GHOST_ART[k].url), gif: !!GHOST_ART[k].gif, thumb: GHOST_ART[k].thumb ? assetUrl(GHOST_ART[k].thumb) : '' })); }
   };
 
   /* ================= 🤡 쏘우(SAW) 오프닝 — 실제 빌리 인형 · 턱 움직임 =================

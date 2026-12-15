@@ -68,7 +68,8 @@
   const GHOST = ['뒤돌아보지 마', '발밑을 봐', '아직 한 명 더 있어', '숨 쉬지 마'];
   const DRAWER_SMS = ['너 지금 내 자리 앞에 서 있어.', '방금 문 뒤에서 소리 들렸지?', '고개 들지 마. 천장 보지 마.'];
 
-  // 👻 귀신 화면 7종 — fx.js 의 GhostArt 목록을 그대로 쓴다 (이미지 · 이름 · 썸네일 동일)
+  // 👻 귀신 화면 14종 — fx.js 의 GhostArt 목록을 그대로 쓴다 (이미지 · 이름 · 썸네일 동일)
+  //    앞 7종 사진(JPG) + 뒤 7종 움짤(GIF, 2026-12-15 추가)
   const GHOST_FALLBACK = [
     { key: 'noise_ghost', label: '🚪 문 두드리는 귀신', url: './assets/img/noise_ghost.gif' },
     { key: 'ghost_red_skull', label: '😈 붉은 해골', url: './assets/img/ghost_red_skull.jpg' },
@@ -76,7 +77,14 @@
     { key: 'ghost_red_dog', label: '🩸 붉은 괴물', url: './assets/img/ghost_red_dog.jpg' },
     { key: 'ghost_boiled_one', label: '👁️ 붉은 얼굴', url: './assets/img/ghost_boiled_one.jpg' },
     { key: 'ghost_blood_tears', label: '🩸 피눈물 귀신', url: './assets/img/ghost_blood_tears.jpg' },
-    { key: 'ghost_stare', label: '😶 응시하는 얼굴', url: './assets/img/ghost_stare.jpg' }
+    { key: 'ghost_stare', label: '😶 응시하는 얼굴', url: './assets/img/ghost_stare.jpg' },
+    { key: 'ghost_crawl_corridor', label: '🚪 복도 기어오는 귀신', url: './assets/img/ghost_crawl_corridor.gif', thumb: './assets/img/ghost_crawl_corridor_thumb.jpg' },
+    { key: 'ghost_sliding_door', label: '🪟 미닫이문 손', url: './assets/img/ghost_sliding_door.gif', thumb: './assets/img/ghost_sliding_door_thumb.jpg' },
+    { key: 'ghost_forest_lady', label: '🌲 숲속 흰옷 귀신', url: './assets/img/ghost_forest_lady.gif', thumb: './assets/img/ghost_forest_lady_thumb.jpg' },
+    { key: 'ghost_mirror_girl', label: '🪞 거울 속 소녀', url: './assets/img/ghost_mirror_girl.gif', thumb: './assets/img/ghost_mirror_girl_thumb.jpg' },
+    { key: 'ghost_doorway_stare', label: '🕳️ 어둠의 문가 응시', url: './assets/img/ghost_doorway_stare.gif', thumb: './assets/img/ghost_doorway_stare_thumb.jpg' },
+    { key: 'ghost_hood_smile', label: '😁 후드 쓴 웃는 여자', url: './assets/img/ghost_hood_smile.gif', thumb: './assets/img/ghost_hood_smile_thumb.jpg' },
+    { key: 'ghost_glitch_face', label: '🌀 일그러진 얼굴', url: './assets/img/ghost_glitch_face.gif', thumb: './assets/img/ghost_glitch_face_thumb.jpg' }
   ];
   const GS_SOUNDS = [
     { key: '', label: '🔇 무음' },
@@ -2601,7 +2609,7 @@
       const list = ghostList();
       grid.innerHTML = list.map((g) =>
         '<button type="button" class="ghost-pick' + (g.key === st.ghostKind ? ' active' : '') + '" data-ghost="' + esc(g.key) + '" title="' + esc(g.label) + ' · ' + esc(g.key) + '">' +
-          '<img src="' + esc(g.url) + '" alt="" loading="lazy" draggable="false">' +
+          '<img src="' + esc(g.thumb || g.url) + '" alt="" loading="lazy" decoding="async" draggable="false">' +
           '<span>' + esc(g.label) + '</span>' +
         '</button>').join('');
       EO.$$('#ghostGrid .ghost-pick').forEach((b) => {
