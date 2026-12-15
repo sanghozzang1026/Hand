@@ -48,6 +48,8 @@
     { key: 'cam1', label: '1번 폰' },
     { key: 'cam2', label: '2번 폰' },
     { key: 'cam3', label: '3번 폰' },
+    { key: 'cam4', label: '4번 폰' },
+    { key: 'cam5', label: '5번 폰' },
     { key: 'tv', label: 'TV' }
   ];
 
@@ -152,6 +154,11 @@
     endTime: 0,
     roomState: null,
     joins: [],
+    // 📺 TV 표시 모드 — black(순수 검정) | clock(시계만) | full(기본)
+    tvDisplay: 'black',
+    // 🌙 캠 야간투시 — off | nvg(적외선 그린) | ir(흑백 고감도), 캠별 재정의 가능
+    nv: 'off',
+    nvCam: {},
     // 👻 귀신 + 소리 선택 송출
     gsTargets: ['all'],
     ghostKind: 'noise_ghost',
@@ -292,6 +299,10 @@
             '<button class="btn btn-sm" id="btnMinus">−1분</button>' +
             '<button class="btn btn-sm btn-ghost" id="btnReset">10:00 리셋</button>' +
           '</div>' +
+          '<div class="t-preset">' +
+            '<button class="btn btn-sm btn-blood" id="btn6min" title="오늘 운영 제한시간 6분">⏱ 6:00 세팅</button>' +
+            '<button class="btn btn-sm" id="btn10min" title="기본 10분">⏱ 10:00 세팅</button>' +
+          '</div>' +
           '<div class="macro-row" id="macroRow">' +
             '<button class="btn btn-xs" data-macro="opening">🎬 오프닝</button>' +
             '<button class="btn btn-xs" data-macro="powercut">⚡ 정전 연출</button>' +
@@ -325,7 +336,12 @@
       '</section>' +
 
       '<main class="ctl-main">' +
-        '<div class="cams" id="cams">' + camTile(1) + camTile(2) + camTile(3) + extTile() + '</div>' +
+        '<div class="cams-head">' +
+          '<span class="cams-title">🎥 CAM 1~5</span>' +
+          '<button type="button" class="btn btn-xs nv-btn" id="btnNvAll" data-nv="off" aria-pressed="false" title="어두운 방을 밝게 — 적외선 야간투시">🌙 야간투시 OFF</button>' +
+          '<small class="cams-tip">어두운 교실에서 윤곽·움직임이 보이게 밝기·대비를 올립니다</small>' +
+        '</div>' +
+        '<div class="cams" id="cams">' + [1, 2, 3, 4, 5].map(camTile).join('') + extTile() + '</div>' +
 
         '<div class="ops">' +
           '<div class="panel ops-panel drawer-panel" id="drawerPanel">' +
@@ -441,6 +457,8 @@
               '<button type="button" class="chip" data-gs-target="cam1">CAM 1</button>' +
               '<button type="button" class="chip" data-gs-target="cam2">CAM 2</button>' +
               '<button type="button" class="chip" data-gs-target="cam3">CAM 3</button>' +
+              '<button type="button" class="chip" data-gs-target="cam4">CAM 4</button>' +
+              '<button type="button" class="chip" data-gs-target="cam5">CAM 5</button>' +
             '</div>' +
             '<div class="gs-lab"><span>귀신 화면</span><small id="gsGhostName">문 두드리는 귀신</small></div>' +
             '<div class="ghost-grid" id="ghostGrid"></div>' +
@@ -473,6 +491,8 @@
                   '<option value="cam1">CAM 1</option>' +
                   '<option value="cam2">CAM 2</option>' +
                   '<option value="cam3">CAM 3</option>' +
+                  '<option value="cam4">CAM 4</option>' +
+                  '<option value="cam5">CAM 5</option>' +
                   '<option value="all">전체</option>' +
                 '</select>' +
               '</label>' +
@@ -495,6 +515,8 @@
                 '<option value="cam3">CAM 3 · 등 뒤</option>' +
                 '<option value="cam1">CAM 1</option>' +
                 '<option value="cam2">CAM 2</option>' +
+                '<option value="cam4">CAM 4</option>' +
+                '<option value="cam5">CAM 5</option>' +
                 '<option value="tv">TV</option>' +
                 '<option value="all">전체</option>' +
               '</select>' +
@@ -512,6 +534,8 @@
                 '<option value="cam1">CAM 1</option>' +
                 '<option value="cam2">CAM 2</option>' +
                 '<option value="cam3">CAM 3</option>' +
+                '<option value="cam4">CAM 4</option>' +
+                '<option value="cam5">CAM 5</option>' +
                 '<option value="all">전체</option>' +
               '</select>' +
             '</div>' +
@@ -519,6 +543,14 @@
               '<button class="btn btn-sm" id="btnSilNext">👣 실루엣 접근 +1</button>' +
               '<b class="tv-step-v" id="silStep">0 / 5</b>' +
               '<button class="btn btn-xs btn-ghost" id="btnSilReset">초기화</button>' +
+            '</div>' +
+            '<div class="tool-sec">' +
+              '<div class="tool-k"><span>📺 TV 화면 모드</span><small id="tvDispState">순수 검정</small></div>' +
+              '<div class="tool-row tv-disp-row" id="tvDispRow">' +
+                '<button type="button" class="btn btn-sm active" data-tvdisp="black">⬛ 순수 검정</button>' +
+                '<button type="button" class="btn btn-sm" data-tvdisp="clock">⏱️ 시계만</button>' +
+                '<button type="button" class="btn btn-sm" data-tvdisp="full">📋 기본</button>' +
+              '</div>' +
             '</div>' +
             '<div class="tool-row">' +
               '<button class="btn btn-sm btn-blood" id="btnRunaway" aria-pressed="false">⏱️ 타이머 폭주 ("늦었어")</button>' +
@@ -550,10 +582,10 @@
               '<div class="tool-k"><span>🎙️ 3초 도청 → 5초 뒤 등 뒤 재생</span><small>에코</small></div>' +
               '<div class="tool-row">' +
                 '<label>녹음<select id="wireTapFrom" class="sel-mini" aria-label="녹음 기기">' +
-                  '<option value="cam1">CAM 1</option><option value="cam2">CAM 2</option><option value="cam3">CAM 3</option>' +
+                  '<option value="cam1">CAM 1</option><option value="cam2">CAM 2</option><option value="cam3">CAM 3</option><option value="cam4">CAM 4</option><option value="cam5">CAM 5</option>' +
                 '</select></label>' +
                 '<label>재생<select id="wireTapTo" class="sel-mini" aria-label="재생 기기">' +
-                  '<option value="cam3">CAM 3</option><option value="cam1">CAM 1</option><option value="cam2">CAM 2</option><option value="tv">TV</option>' +
+                  '<option value="cam3">CAM 3</option><option value="cam1">CAM 1</option><option value="cam2">CAM 2</option><option value="cam4">CAM 4</option><option value="cam5">CAM 5</option><option value="tv">TV</option>' +
                 '</select></label>' +
               '</div>' +
               '<div class="tool-row"><button class="btn btn-sm btn-blood" id="btnWiretap">🎙️ 3초 도청 → 5초 뒤 등 뒤 재생</button></div>' +
@@ -571,7 +603,7 @@
               '<div class="tool-k"><span>🪫 가짜 배터리 1% 꺼짐</span><small id="batteryState">대기</small></div>' +
               '<div class="tool-row">' +
                 '<select id="batteryTarget" class="sel-mini" aria-label="가짜 배터리 대상">' +
-                  '<option value="all">전체</option><option value="tv">TV</option><option value="cam1">CAM 1</option><option value="cam2">CAM 2</option><option value="cam3">CAM 3</option><option value="drawer">서랍 폰</option>' +
+                  '<option value="all">전체</option><option value="tv">TV</option><option value="cam1">CAM 1</option><option value="cam2">CAM 2</option><option value="cam3">CAM 3</option><option value="cam4">CAM 4</option><option value="cam5">CAM 5</option><option value="drawer">서랍 폰</option>' +
                 '</select>' +
                 '<button class="btn btn-sm btn-blood" id="btnBatteryDie">🪫 발동</button>' +
                 '<button class="btn btn-sm btn-ghost" id="btnBatteryOff">해제</button>' +
@@ -672,6 +704,8 @@
           '<button class="btn btn-xs" data-qr="' + n + '">QR 보기</button>' +
         '</div>' +
         '<span class="cam-mode" id="m' + n + '" hidden>스냅샷</span>' +
+        '<span class="cam-nv-badge" id="nv' + n + '" hidden>NVG</span>' +
+        '<i class="cam-nv-scan" aria-hidden="true"></i>' +
         '<div class="cam-motion-bar">' +
           '<span class="cam-motion-badge" id="mo' + n + '" hidden>🚨 움직임 감지!</span>' +
           '<button class="cam-motion-snd" type="button" data-msnd="' + n + '" title="이 CAM 에 선택한 효과음을 보냄">🔊 소리 내기</button>' +
@@ -682,6 +716,7 @@
         '<span class="cam-bat" id="b' + n + '" hidden></span>' +
         '<span class="cam-state" id="s' + n + '">대기</span>' +
         '<span class="cam-btns">' +
+          '<button class="ibtn" data-nvbtn="' + n + '" title="야간투시 (OFF → NVG → IR)" aria-label="야간투시" aria-pressed="false">🌙</button>' +
           '<button class="ibtn" data-snap="' + n + '" title="스냅샷 모드" aria-label="스냅샷 모드" aria-pressed="false">▤</button>' +
           '<button class="ibtn" data-fs="' + n + '" title="전체화면" aria-label="전체화면">⛶</button>' +
           '<button class="ibtn" data-re="' + n + '" title="다시 연결" aria-label="다시 연결">⟳</button>' +
@@ -743,6 +778,12 @@
     $('#btnPlus').addEventListener('click', () => bump(60000));
     $('#btnMinus').addEventListener('click', () => bump(-60000));
     $('#btnReset').addEventListener('click', resetTimer);
+    EO.$('#btn6min').addEventListener('click', () => setTimerPreset(360000));
+    EO.$('#btn10min').addEventListener('click', () => setTimerPreset(DEFAULT_TOTAL));
+    EO.$$('#tvDispRow [data-tvdisp]').forEach((b) => {
+      b.addEventListener('click', () => setTvDisplay(b.dataset.tvdisp));
+    });
+    renderTvDisplay();
 
     $('#btnProgNext').addEventListener('click', () => {
       st.done[st.step - 1] = true;
@@ -836,6 +877,14 @@
     EO.$$('[data-snap]').forEach((b) => {
       b.addEventListener('click', () => toggleSnap(parseInt(b.dataset.snap, 10)));
     });
+
+    // 🌙 야간투시 — 전체 순환(OFF → NVG → IR) + 캠별 버튼
+    const nvAll = EO.$('#btnNvAll');
+    if (nvAll) nvAll.addEventListener('click', cycleNvAll);
+    EO.$$('[data-nvbtn]').forEach((b) => {
+      b.addEventListener('click', () => cycleNvTile(parseInt(b.dataset.nvbtn, 10)));
+    });
+    applyNv();
 
     // 📺 TV 연결 (OPS / HDMI)
     EO.$('#btnTv').addEventListener('click', showTvConnect);
@@ -1260,7 +1309,7 @@
     st.devices[cid] = { role: msg.role, at: Date.now(), bat: msg.bat || null, label: msg.label || '' };
     if (msg.role && msg.role !== 'control') {
       const cur = st.devices[cid].role;
-      if (cur === 'cam1' || cur === 'cam2' || cur === 'cam3') {
+      if (/^cam\d+$/.test(cur)) {
         const n = parseInt(cur.slice(3), 10);
         if (st.cams[n]) st.cams[n].nodeSeen = Date.now();
       }
@@ -1284,6 +1333,7 @@
       },
       currentZone: st.step,
       zoneDone: st.done.slice(),
+      tvDisplay: st.tvDisplay || 'black',
       waitPeople: st.waitCount,
       waitTeams: st.waitTeams,
       foundClues: st.clues || {},
@@ -1438,6 +1488,8 @@
     publishTimer();
     renderTimer();
     saveTimerState();
+    // TV는 검정 대기에서 시계만 보이는 화면으로 자연스럽게 넘어간다
+    if (st.tvDisplay === 'black') setTvDisplay('clock');
     addLog('타이머 시작 · ' + EO.fmt(st.remain), 'system', 'system');
   }
 
@@ -1463,6 +1515,44 @@
     renderTimer();
     saveTimerState();
     addLog((ms > 0 ? '+1분' : '−1분') + ' · ' + EO.fmt(st.remain), 'dim', 'system');
+  }
+
+  // ⏱ 프리셋 — 오늘은 6분 운영이 기본 (기존 10분도 그대로 선택 가능)
+  function setTimerPreset(ms) {
+    const total = Math.max(60000, Math.round(ms));
+    st.running = false;
+    st.total = total;
+    st.remain = total;
+    st.endTime = 0;
+    publishTimer();
+    renderTimer();
+    saveTimerState();
+    addLog('타이머 ' + EO.fmt(total) + ' 세팅', 'dim', 'system');
+    EO.toast('⏱ ' + EO.fmt(total) + ' 세팅 · 시작을 누르면 카운트다운', { ms: 2600 });
+    global.__EO_TIMER_PRESET = { total: total, at: Date.now() };
+    return total;
+  }
+
+  // 📺 TV 표시 모드 원격 전환
+  const TV_DISP_LABEL = { black: '순수 검정', clock: '시계만', full: '기본' };
+
+  function setTvDisplay(mode) {
+    const m = TV_DISP_LABEL[mode] ? mode : 'black';
+    st.tvDisplay = m;
+    if (bus) bus.pub('s', { k: 'tv_display', mode: m, from: '관제실' });
+    saveRoomState({ tvDisplay: m });
+    renderTvDisplay();
+    addLog('📺 TV 화면 → ' + TV_DISP_LABEL[m], 'system', 'system');
+    global.__EO_TV_DISPLAY_SET = { mode: m, at: Date.now() };
+    return m;
+  }
+
+  function renderTvDisplay() {
+    const el = EO.$('#tvDispState');
+    if (el) el.textContent = TV_DISP_LABEL[st.tvDisplay] || '순수 검정';
+    EO.$$('#tvDispRow [data-tvdisp]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.tvdisp === st.tvDisplay);
+    });
   }
 
   function resetTimer() {
@@ -2074,6 +2164,7 @@
     const r = (d && d.role) || '';
     if (r === 'control') return d && d.self ? '관제실 (나)' : '관제실';
     if (r === 'staff') return d.label || '스태프';
+    if (r === 'comm') return (d.label ? d.label + ' · 연락' : '스태프 연락');
     if (r === 'tv') return 'TV';
     if (r === 'clue') return '단서 폰';
     if (r === 'drawer') return '서랍 폰';
@@ -2132,6 +2223,8 @@
       { key: 'cam1', label: 'CAM 1' },
       { key: 'cam2', label: 'CAM 2' },
       { key: 'cam3', label: 'CAM 3' },
+      { key: 'cam4', label: 'CAM 4' },
+      { key: 'cam5', label: 'CAM 5' },
       { key: 'tv', label: 'TV' }
     ];
     const live = Date.now() - 12000;
@@ -2282,8 +2375,71 @@
     renderCamStates();
   }
 
+  const CAM_MAX = 5;
+
+  /* ---------------- 🌙 캠 야간투시 (밝기·대비 증폭 + 적외선 필터) ----------------
+   * 어두운 방탈출 교실에서 윤곽·움직임이 보이도록 video·snapshot 모두에 CSS 필터를 건다.
+   * off → nvg(적외선 그린) → ir(흑백 고감도) 3단계. 캠별로 따로 켤 수도 있다. */
+  const NV_MODES = ['off', 'nvg', 'ir'];
+  const NV_LABEL = { off: 'OFF', nvg: 'NVG 그린', ir: 'IR 흑백' };
+
+  function nvOf(n) {
+    return st.nvCam[n] || st.nv || 'off';
+  }
+
+  function applyNv() {
+    const cams = {};
+    for (let n = 1; n <= CAM_MAX; n++) {
+      const mode = nvOf(n);
+      cams[n] = mode;
+      const tile = EO.$('#cam' + n);
+      if (tile) {
+        tile.dataset.nv = mode;
+        tile.classList.toggle('is-nv', mode !== 'off');
+      }
+      const badge = EO.$('#nv' + n);
+      if (badge) {
+        badge.hidden = mode === 'off';
+        badge.textContent = mode === 'ir' ? 'IR' : 'NVG';
+        badge.className = 'cam-nv-badge ' + mode;
+      }
+      const btn = EO.$('[data-nvbtn="' + n + '"]');
+      if (btn) {
+        btn.classList.toggle('on', mode !== 'off');
+        btn.setAttribute('aria-pressed', mode !== 'off' ? 'true' : 'false');
+        btn.title = '야간투시 ' + NV_LABEL[mode] + ' (눌러서 단계 변경)';
+      }
+    }
+    const all = EO.$('#btnNvAll');
+    if (all) {
+      const perCam = Object.keys(st.nvCam).some((k) => st.nvCam[k] !== st.nv);
+      all.textContent = '🌙 야간투시 ' + NV_LABEL[st.nv || 'off'] + (perCam ? ' · 캠별' : '');
+      all.dataset.nv = st.nv || 'off';
+      all.classList.toggle('on', st.nv !== 'off');
+      all.setAttribute('aria-pressed', st.nv !== 'off' ? 'true' : 'false');
+    }
+    global.__EO_NV = { mode: st.nv || 'off', cams: cams, labels: NV_LABEL, at: Date.now() };
+    return cams;
+  }
+
+  function cycleNvAll() {
+    st.nv = NV_MODES[(NV_MODES.indexOf(st.nv || 'off') + 1) % NV_MODES.length];
+    st.nvCam = {};
+    applyNv();
+    EO.toast('🌙 야간투시 ' + NV_LABEL[st.nv] + (st.nv === 'off' ? ' · 원래 화면' : ' · 어두운 방을 밝게'), { ms: 2200 });
+    return st.nv;
+  }
+
+  function cycleNvTile(n) {
+    if (!(n >= 1 && n <= CAM_MAX)) return 'off';
+    const cur = nvOf(n);
+    st.nvCam[n] = NV_MODES[(NV_MODES.indexOf(cur) + 1) % NV_MODES.length];
+    applyNv();
+    return st.nvCam[n];
+  }
+
   function renderCamStates() {
-    for (let n = 1; n <= 3; n++) {
+    for (let n = 1; n <= CAM_MAX; n++) {
       const c = st.cams[n];
       if (!c) continue;
       const tile = EO.$('#cam' + n);
@@ -2346,13 +2502,14 @@
   }
 
   function onSignal(msg, kind) {
-    if (kind === 'cam1/offer' || kind === 'cam2/offer' || kind === 'cam3/offer') {
-      const n = parseInt(kind[3], 10);
+    if (/^cam\d+\/offer$/.test(kind)) {
+      const n = parseInt(kind.slice(3), 10);
+      if (!(n >= 1 && n <= CAM_MAX)) return;
       acceptOffer(n, msg);
     } else if (kind.indexOf('/ice') > 0) {
       // cam{n}/ice = 폰 -> 관제실
-      const n = parseInt(kind[3], 10);
-      if (isNaN(n)) return;
+      const n = parseInt(kind.slice(3), 10);
+      if (isNaN(n) || n < 1 || n > CAM_MAX) return;
       addIce(n, msg.cand);
     }
   }
@@ -2592,7 +2749,7 @@
 
   /* ---------------- 👻 귀신 + 소리 선택 송출 ---------------- */
 
-  const GS_TARGET_LABEL = { all: '전체', tv: 'TV', cam1: 'CAM 1', cam2: 'CAM 2', cam3: 'CAM 3', drawer: '서랍 폰' };
+  const GS_TARGET_LABEL = { all: '전체', tv: 'TV', cam1: 'CAM 1', cam2: 'CAM 2', cam3: 'CAM 3', cam4: 'CAM 4', cam5: 'CAM 5', drawer: '서랍 폰' };
 
   function gsTargetLabel() {
     return st.gsTargets.map((k) => GS_TARGET_LABEL[k] || k).join('+');
@@ -2997,7 +3154,7 @@
   function renderHealth(pending) {
     const box = EO.$('#healthTable');
     if (!box) return;
-    const order = { control: 0, tv: 1, cam1: 2, cam2: 3, cam3: 4, staff: 5, drawer: 6 };
+    const order = { control: 0, tv: 1, cam1: 2, cam2: 3, cam3: 4, cam4: 5, cam5: 6, staff: 7, comm: 8, drawer: 9 };
     const entries = Object.keys(st.health).map((k) => st.health[k])
       .sort((x, y) => (order[x.role] === undefined ? 9 : order[x.role]) - (order[y.role] === undefined ? 9 : order[y.role]));
     if (!st.healthAskedAt && !entries.length) {
@@ -3014,7 +3171,7 @@
         '<i class="hdot"></i><b>' + esc(lab) + '</b>' +
         '<span class="hmeta" title="' + esc(extra + ' · ' + healthMeta(rep)) + '">' + esc(s.text + ' · ' + healthMeta(rep)) + '</span></div>';
     }).join('');
-    const missing = ['tv', 'cam1', 'cam2', 'cam3'].filter((r) => !seen[r]);
+    const missing = ['tv', 'cam1', 'cam2', 'cam3', 'cam4', 'cam5'].filter((r) => !seen[r]);
     const missHtml = pending ? '<div class="health-empty">응답을 기다리는 중…</div>'
       : missing.map((r) => '<div class="health-row bad" data-role="' + r + '"><i class="hdot"></i><b>' + r.toUpperCase() + '</b><span class="hmeta">미연결 · 응답 없음</span></div>').join('');
     box.innerHTML = html + (pending && !entries.length ? '<div class="health-empty">응답을 기다리는 중…</div>' : '') + missHtml || '<div class="health-empty">응답한 기기가 없어요</div>';
@@ -3104,7 +3261,7 @@
   }
 
   function renderMotionAll() {
-    [1, 2, 3].forEach(renderMotion);
+    for (let n = 1; n <= CAM_MAX; n++) renderMotion(n);
     global.__EO_CTL_MOTION = { on: !!st.motionOn, sound: st.motionSound, threshold: Number(st.motionThreshold) || 3, at: st.motionAt };
   }
 
@@ -3639,7 +3796,7 @@
     let n = 0;
     Object.keys(st.devices).forEach((cid) => {
       const d = st.devices[cid];
-      if (d.role === 'staff' && now - d.at < 15000) n++;
+      if ((d.role === 'staff' || d.role === 'comm') && now - d.at < 15000) n++;
     });
     el.textContent = n ? '스태프 ' + n + '명' : '스태프 없음';
   }
@@ -3809,7 +3966,7 @@
   function showQr(onlyCam, clueOnly) {
     // 문자열을 넣으면 그 모드 하나만 QR로 띄운다 (예: openQr('drawer'))
     const single = typeof onlyCam === 'string' && onlyCam ? onlyCam : '';
-    const singleLabel = { drawer: '📵 서랍 폰 · 무음 문자', staff: '📢 스태프 · 무전', tv: 'TV · 노트북/디스플레이' };
+    const singleLabel = { drawer: '📵 서랍 폰 · 무음 문자', staff: '📢 스태프 · 무전', comm: '💬 스태프 연락 전용', tv: 'TV · 노트북/디스플레이' };
     const rooms = single
       ? [{ mode: single, label: singleLabel[single] || single }]
       : onlyCam
@@ -3818,8 +3975,11 @@
           { mode: 'cam1', label: 'CAM 1 · 1번 폰' },
           { mode: 'cam2', label: 'CAM 2 · 2번 폰' },
           { mode: 'cam3', label: 'CAM 3 · 3번 폰' },
+          { mode: 'cam4', label: 'CAM 4 · 4번 폰' },
+          { mode: 'cam5', label: 'CAM 5 · 5번 폰' },
           { mode: 'tv', label: 'TV · 노트북/디스플레이' },
           { mode: 'staff', label: '📢 스태프 · 무전' },
+          { mode: 'comm', label: '💬 스태프 연락 전용' },
           { mode: 'drawer', label: '📵 서랍 폰' },
           { mode: 'control', label: '관제실 · 아이패드' }
         ];

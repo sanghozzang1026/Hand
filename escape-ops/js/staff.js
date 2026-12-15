@@ -52,6 +52,7 @@
     cams: {},
     camFold: false,
     camFocus: 0,
+    camNv: 'off',
     snapReqAt: 0,
     snapFrames: 0,
     // ❌ 오답 카운터 (숨은 스태프) + 🗣️ 참가자 이름
@@ -73,7 +74,7 @@
   let checks = [false, false, false, false];
 
   // 📹 캠 스냅샷 — 캠 폰이 보내는 1.2초 간격 JPEG(320×180)를 그대로 보여 준다
-  const CAM_IDS = [1, 2, 3];
+  const CAM_IDS = [1, 2, 3, 4, 5];
   const SNAP_FRESH = 6000;    // 이 시간 안에 프레임이 오면 '수신 중'
   const SNAP_OFFLINE = 30000; // 이 시간 넘게 조용하면 '오프라인'
   const SNAP_REQ_EVERY = 12000;
@@ -165,6 +166,7 @@
             '<span>📹 현장 캠 모니터</span>' +
             '<small id="staffCamState">신호 대기</small>' +
             '<span class="scam-tools">' +
+              '<button type="button" class="btn btn-xs btn-ghost" id="btnStaffCamNv" data-nv="off" aria-pressed="false" title="어두운 방 — 야간투시">🌙 야간투시</button>' +
               '<button type="button" class="btn btn-xs btn-ghost" id="btnStaffCamReq">📡 화면 요청</button>' +
               '<button type="button" class="btn btn-xs btn-ghost" id="btnStaffCamFold" aria-expanded="true" aria-controls="staffCamGrid">접기</button>' +
             '</span>' +
@@ -342,6 +344,7 @@
         { ms: 2600 });
     });
     $('#btnStaffCamFold').addEventListener('click', toggleCamFold);
+    $('#btnStaffCamNv').addEventListener('click', cycleCamNv);
     EO.$$('#staffCamGrid .staff-cam-tile').forEach((t) => {
       t.addEventListener('click', () => focusCam(parseInt(t.dataset.cam, 10)));
       t.addEventListener('keydown', (e) => {
@@ -995,7 +998,7 @@
   function onSnapFrame(msg) {
     if (!msg || !msg.d) return;
     const n = parseInt(msg.cam, 10);
-    if (!(n >= 1 && n <= 3)) return;
+    if (!(n >= 1 && n <= CAM_IDS.length)) return;
     const c = st.cams[n] || (st.cams[n] = { at: 0, seq: 0, frames: 0 });
     if (msg.seq && c.seq && msg.seq < c.seq) return;   // 늦게 도착한 옛 프레임은 버린다
     if (msg.seq) c.seq = msg.seq;
@@ -1087,6 +1090,25 @@
     }, SNAP_REQ_EVERY);
   }
 
+  // 🌙 야간투시 — 스냅샷에도 같은 필터를 걸어 어두운 교실에서 윤곽이 보이게 한다
+  const CAM_NV_MODES = ['off', 'nvg', 'ir'];
+
+  function cycleCamNv() {
+    st.camNv = CAM_NV_MODES[(CAM_NV_MODES.indexOf(st.camNv || 'off') + 1) % CAM_NV_MODES.length];
+    const grid = EO.$('#staffCamGrid');
+    if (grid) grid.dataset.nv = st.camNv;
+    const b = EO.$('#btnStaffCamNv');
+    if (b) {
+      b.textContent = '🌙 ' + (st.camNv === 'off' ? '야간투시' : (st.camNv === 'nvg' ? 'NVG 그린' : 'IR 흑백'));
+      b.dataset.nv = st.camNv;
+      b.classList.toggle('on', st.camNv !== 'off');
+      b.setAttribute('aria-pressed', st.camNv !== 'off' ? 'true' : 'false');
+    }
+    global.__EO_STAFF_NV = st.camNv;
+    EO.haptic(8);
+    return st.camNv;
+  }
+
   function toggleCamFold() {
     st.camFold = !st.camFold;
     const grid = EO.$('#staffCamGrid');
@@ -1104,7 +1126,7 @@
   }
 
   function focusCam(n) {
-    if (!(n >= 1 && n <= 3)) return;
+    if (!(n >= 1 && n <= CAM_IDS.length)) return;
     st.camFocus = st.camFocus === n ? 0 : n;
     const grid = EO.$('#staffCamGrid');
     if (grid) grid.dataset.focus = String(st.camFocus);
@@ -1384,6 +1406,7 @@
       if (d.self) return (d.label || '스태프') + ' (나)';
       return d.label || '스태프';
     }
+    if (r === 'comm') return d.label ? d.label + ' · 연락' : '스태프 연락';
     if (r === 'control') return '관제실';
     if (r === 'tv') return 'TV';
     if (r === 'clue') return '단서 폰';

@@ -114,7 +114,10 @@
       { mode: 'cam1', label: 'CAM 1 · 1번 폰' },
       { mode: 'cam2', label: 'CAM 2 · 2번 폰' },
       { mode: 'cam3', label: 'CAM 3 · 3번 폰' },
+      { mode: 'cam4', label: 'CAM 4 · 4번 폰' },
+      { mode: 'cam5', label: 'CAM 5 · 5번 폰' },
       { mode: 'staff', label: '📢 스태프 · 무전' },
+      { mode: 'comm', label: '💬 스태프 연락 전용' },
       { mode: 'tv', label: 'TV · 노트북/디스플레이' }
     ];
     const wrap = document.createElement('div');
@@ -298,6 +301,92 @@
     try { if (navigator.vibrate) navigator.vibrate(ms || 12); } catch (e) { /* 무시 */ }
   }
 
+  /* ---------- ⛶ 전체화면 (TV·CAM 주소창/탭바 없애기) ---------- */
+  // 브라우저는 사용자 제스처 없이 requestFullscreen 을 막는다.
+  // 그래서 (1) 진입 시 조용히 한 번 시도(키오스크·웹뷰는 허용됨), (2) 첫 터치/클릭에서 즉시 진입.
+  const fs = {
+    supported() {
+      const el = document.documentElement;
+      return !!(el.requestFullscreen || el.webkitRequestFullscreen || el.webkitRequestFullScreen || el.msRequestFullscreen);
+    },
+    isOn() {
+      return !!(document.fullscreenElement || document.webkitFullscreenElement || document.webkitCurrentFullScreenElement || document.mozFullScreenElement);
+    },
+    request(why) {
+      let result = 'error';
+      try {
+        if (this.isOn()) result = 'already';
+        else if (!this.supported()) result = 'unsupported';
+        else {
+          const el = document.documentElement;
+          const fn = el.requestFullscreen || el.webkitRequestFullscreen || el.webkitRequestFullScreen || el.msRequestFullscreen;
+          let p;
+          try { p = fn.call(el, { navigationUI: 'hide' }); } catch (e) { p = fn.call(el); }
+          if (p && typeof p.then === 'function') {
+            p.then(() => { global.__EO_FULLSCREEN = { ok: true, why: why || '', at: Date.now() }; })
+              .catch((e) => {
+                global.__EO_FULLSCREEN = { ok: false, why: why || '', reason: String((e && e.name) || e), at: Date.now() };
+              });
+          }
+          result = 'requested';
+        }
+      } catch (e) {
+        result = 'error';
+        global.__EO_FULLSCREEN = { ok: false, why: why || '', reason: String((e && e.name) || e), at: Date.now() };
+      }
+      global.__EO_FULLSCREEN_ATTEMPT = { why: why || '', result: result, at: Date.now(), on: this.isOn(), supported: this.supported() };
+      return result;
+    },
+    exit() {
+      try {
+        const fn = document.exitFullscreen || document.webkitExitFullscreen || document.webkitCancelFullScreen || document.msExitFullscreen;
+        if (fn) { const p = fn.call(document); if (p && p.catch) p.catch(() => {}); }
+      } catch (e) { /* 무시 */ }
+      return true;
+    },
+    toggle() { return this.isOn() ? (this.exit(), false) : (this.request('toggle'), true); },
+    // 진입 시 조용히 시도 + 화면 아무 곳이나 누를 때마다(전체화면이 아닐 때) 조용히 진입.
+    // 버튼·배너·토스트는 띄우지 않는다 (현장에서 티 나지 않게).
+    auto(opts) {
+      opts = opts || {};
+      const self = this;
+      // 테스트·키오스크 설정에서 전체화면을 끌 수 있다 (eo.noFullscreen = '1')
+      try { if (localStorage.getItem('eo.noFullscreen') === '1') return null; } catch (e) { /* 무시 */ }
+      if (opts.immediate !== false) {
+        setTimeout(() => { if (!self.isOn()) self.request('mount'); }, opts.delay == null ? 400 : opts.delay);
+      }
+      if (opts.bind === false) return null;
+      const handler = () => {
+        if (self.isOn()) return;
+        // 조작부를 만지는 중에는 방해하지 않는다 (필요한 화면에서만 조건을 준다)
+        if (typeof opts.shouldEnter === 'function') {
+          try { if (!opts.shouldEnter()) return; } catch (e) { /* 무시 */ }
+        }
+        self.request('gesture');   // 제스처 안에서 동기 호출해야 브라우저가 허용한다
+      };
+      const evs = ['pointerdown', 'touchstart', 'click', 'keydown'];
+      const cleanup = () => evs.forEach((ev) => document.removeEventListener(ev, handler, true));
+      evs.forEach((ev) => {
+        try { document.addEventListener(ev, handler, { capture: true, passive: true }); }
+        catch (e) { document.addEventListener(ev, handler, true); }
+      });
+      // 전체화면에서 빠져나오면 기록만 남기고, 다시 화면을 누르면 재진입한다
+      const onChange = () => {
+        const on = self.isOn();
+        global.__EO_FULLSCREEN_ON = on;
+        // 전체화면에서는 상·하단 UI 를 CSS 로 완전히 숨긴다 (순수 카메라 / 순수 시계)
+        try {
+          document.documentElement.classList.toggle('eo-fs', on);
+          if (document.body) document.body.classList.toggle('eo-fs', on);
+        } catch (e) { /* 무시 */ }
+        global.__EO_FULLSCREEN_CHANGE = { on: on, at: Date.now() };
+      };
+      ['fullscreenchange', 'webkitfullscreenchange'].forEach((ev) => document.addEventListener(ev, onChange));
+      global.__EO_FS_AUTO = { at: Date.now(), bound: evs, silent: true };
+      return cleanup;
+    }
+  };
+
   global.EO = global.EO || {};
   global.EO.$ = $;
   global.EO.$$ = $$;
@@ -319,4 +408,5 @@
   global.EO.saveClue = saveClue;
   global.EO.normalizeRoom = normalizeRoom;
   global.EO.haptic = haptic;
+  global.EO.fullscreen = fs;
 })(window);

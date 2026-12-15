@@ -77,7 +77,7 @@
       this.client.subscribe(this.base + 'sig/#', 0);
       this.client.subscribe(this.base + 'snap', 0);
       // 스태프 무전은 관제실·스태프만 듣는다 (폰/TV 스피커로 새지 않게 분리)
-      if (this.role === 'control' || this.role === 'staff' || this.wantStaff) this.client.subscribe(this.base + 'stf', 0);
+      if (this.role === 'control' || this.role === 'staff' || this.role === 'comm' || this.wantStaff) this.client.subscribe(this.base + 'stf', 0);
       this.announce();
       this.emit('up');
     });

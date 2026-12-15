@@ -7,8 +7,11 @@
     cam1: { title: 'CAM 1', fn: () => EO.Cam, cam: 1 },
     cam2: { title: 'CAM 2', fn: () => EO.Cam, cam: 2 },
     cam3: { title: 'CAM 3', fn: () => EO.Cam, cam: 3 },
+    cam4: { title: 'CAM 4', fn: () => EO.Cam, cam: 4 },
+    cam5: { title: 'CAM 5', fn: () => EO.Cam, cam: 5 },
     tv: { title: 'TV 디스플레이', fn: () => EO.Tv },
     staff: { title: '스태프 무전', fn: () => EO.Staff },
+    comm: { title: '스태프 연락 전용', fn: () => EO.Comm },
     clue: { title: '단서 기록', fn: () => EO.Clue },
     drawer: { title: '서랍 폰', fn: () => EO.Drawer }
   };

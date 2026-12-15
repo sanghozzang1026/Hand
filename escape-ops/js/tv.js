@@ -19,7 +19,10 @@
     cctv: false,
     silhouette: 0,
     runaway: false,
-    runawayTimer: 0
+    runawayTimer: 0,
+    // 표시 모드 — black(순수 검정) | clock(시계만) | full(기본)
+    display: 'black',
+    autoClock: true
   };
 
   let root = null;
@@ -33,11 +36,15 @@
     st.timer = new EO.TimerSync();
     st.step = 1;
     st.done = [false, false, false, false, false, false];
+    st.display = 'black';
     root.innerHTML = template();
+    applyDisplay();
     document.body.classList.add('tv-body');
     wire();
     EO.Yt.init({ host: '#ytHost', badge: '#ytUnlock' });
     EO.Wake.auto();
+    // ⛶ TV는 주소창·탭바가 보이면 몰입이 깨진다 — 진입 시 조용히, 그리고 화면을 누를 때마다 조용히 전체화면
+    if (EO.fullscreen) st.fsCleanup = EO.fullscreen.auto({ delay: 250 });
     startBus();
     renderArea();
     renderTimer();
@@ -47,16 +54,10 @@
 
   function template() {
     return '' +
-    '<div class="tv" id="tvRoot">' +
+    '<div class="tv" id="tvRoot" data-display="' + st.display + '">' +
       '<div class="tv-bg"></div>' +
-      '<header class="tv-top">' +
-        '<span class="tv-brand"><b>ESCAPE</b> OPS</span>' +
-        '<span class="tv-room" id="tvRoom">' + st.room + '</span>' +
-        EO.speakerPanelHTML({ key: 'tv', armId: 'tvArm', testId: 'tvSpk',
-          armLabel: '🔊 스피커 연결 시작', testLabel: '🔔 스피커 테스트', cls: 'tv-spk-panel' }) +
-        '<button class="tv-blk" id="tvBlackout">🌑 암전 대기</button>' +
-        '<span class="tv-link" id="tvLink"><i class="dot"></i>관제실 연결 중</span>' +
-      '</header>' +
+      // 상단 UI(로고·룸코드·스피커·암전 버튼)는 두지 않는다 — 켜자마자 순수 검정
+      '<div class="tv-wake" id="tvWake" aria-label="화면을 한 번 누르면 시작합니다"></div>' +
 
       '<div class="tv-main">' +
         '<div class="tv-timer-wrap">' +
@@ -92,20 +93,50 @@
   }
 
   function wire() {
-    EO.bindSpeakerPanel('#tvRoot [data-spk="tv"]', {
-      testText: 'TV 스피커 연결 확인', volume: 0.9,
-      onArm: () => { st.armed = true; EO.Yt.load(); }
-    });
-    EO.$('#tvBlackout').addEventListener('click', (e) => { e.stopPropagation(); setBlackout(!st.blackout); });
+    // 화면 아무 곳이나 첫 터치 → 보이는 변화 없이 오디오 잠금 해제 + 조용히 전체화면
+    const wake = EO.$('#tvWake');
+    if (wake) wake.addEventListener('pointerdown', wakeUp, { capture: true });
     EO.$('#tvRoot').addEventListener('click', () => { if (st.blackout || st.ghostOn) setBlackout(false); });
     document.addEventListener('keydown', (e) => {
       if (e.key === 'f' || e.key === 'F') {
-        if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
-        else document.exitFullscreen().catch(() => {});
+        if (!EO.fullscreen) return;
+        if (EO.fullscreen.isOn()) EO.fullscreen.exit(); else EO.fullscreen.request('key');
       } else if (e.key === 'b' || e.key === 'B') {
         setBlackout(!st.blackout);
       }
     });
+  }
+
+  // 관제실이 TV 표시 모드를 원격 전환한다 (black / clock / full)
+  const TV_MODES = ['black', 'clock', 'full'];
+
+  function applyDisplay() {
+    const r = EO.$('#tvRoot');
+    if (r) r.dataset.display = st.display;
+    document.body.classList.toggle('tv-display-black', st.display === 'black');
+    const w = EO.$('#tvWake');
+    if (w) w.classList.toggle('on', st.display === 'black');
+    global.__EO_TV_DISPLAY = { mode: st.display, at: Date.now() };
+    return st.display;
+  }
+
+  function setDisplay(mode) {
+    const m = TV_MODES.indexOf(mode) >= 0 ? mode : 'black';
+    st.display = m;
+    applyDisplay();
+    if (m !== 'black') st.armed = true;   // 화면이 뜨는 순간부터 소리는 준비된 것으로 본다
+    return m;
+  }
+
+  function wakeUp() {
+    if (!st.armed) {
+      st.armed = true;
+      try { EO.Sound.arm(); } catch (e) { /* 무시 */ }
+      EO.Sound.testSpeaker; // no-op (참조 방지)
+      try { EO.Yt.load(); } catch (e) { /* 무시 */ }
+    }
+    global.__EO_TV_WAKE = { at: Date.now(), mode: st.display, armed: !!st.armed };
+    if (EO.fullscreen && !EO.fullscreen.isOn()) EO.fullscreen.request('wake');
   }
 
   function setBlackout(on) {
@@ -200,8 +231,15 @@
       applyRoomState(msg.state);
       return;
     }
+    if (msg.k === 'tv_display') {
+      // 관제실이 보낸 표시 모드 — black(순수 검정) / clock(시계만) / full(기본)
+      if (msg.mode) setDisplay(msg.mode);
+      return;
+    }
     if (msg.k === 'timer') {
       st.timer.apply(msg);
+      // 타이머가 실제로 돌기 시작하면 검정 대기에서 시계만 보이는 화면으로 스스로 전환한다
+      if (msg.run && st.autoClock && (st.display === 'black' || st.display === undefined)) setDisplay('clock');
       renderTimer();
     } else if (msg.k === 'prog') {
       st.step = msg.step || 1;
@@ -415,6 +453,7 @@
 
   function applyRoomState(state) {
     if (!state || typeof state !== 'object') return;
+    if (state.tvDisplay && TV_MODES.indexOf(state.tvDisplay) >= 0) setDisplay(state.tvDisplay);
     if (state.timer) {
       const t = state.timer;
       const remain = t.isRunning && t.endTime ? Math.max(0, t.endTime - Date.now()) : Math.max(0, Number(t.remainingMs) || 0);
@@ -520,6 +559,7 @@
     try { EO.Visual.silhouetteReset(); } catch (e) { /* 무시 */ }
     try { EO.Visual.sawStop(); } catch (e) { /* 무시 */ }
     document.body.classList.remove('tv-body');
+    if (typeof st.fsCleanup === 'function') st.fsCleanup();
   }
 
   global.EO = global.EO || {};
