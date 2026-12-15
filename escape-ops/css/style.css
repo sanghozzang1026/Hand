@@ -28,6 +28,7 @@
 html, body {
   margin: 0;
   padding: 0;
+  width: 100%;
   background: var(--bg);
   color: var(--ink);
   font-family: var(--font-body);
@@ -122,7 +123,7 @@ small { font-size: 11px; }
 }
 .land-bg {
   position: absolute;
-  inset: 0;
+  inset: 0; top: 0; right: 0; bottom: 0; left: 0;
   background:
     radial-gradient(900px 500px at 50% -10%, rgba(200, 16, 46, .22), transparent 70%),
     radial-gradient(700px 400px at 90% 110%, rgba(55, 224, 200, .07), transparent 70%),
@@ -133,7 +134,7 @@ small { font-size: 11px; }
 .land-bg::after {
   content: '';
   position: absolute;
-  inset: 0;
+  inset: 0; top: 0; right: 0; bottom: 0; left: 0;
   background: repeating-linear-gradient(0deg, rgba(255, 255, 255, .022) 0 1px, transparent 1px 3px);
   opacity: .6;
 }
@@ -467,10 +468,10 @@ small { font-size: 11px; }
 .cam.is-live { border-color: #2c5b3d; box-shadow: 0 0 0 1px rgba(99, 214, 139, .12); }
 .cam.is-failed { border-color: #6b1a24; }
 .cam-stage { position: relative; aspect-ratio: 16 / 9; background: #04050a; overflow: hidden; }
-.cam-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #04050a; display: block; }
+.cam-video { position: absolute; inset: 0; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%; object-fit: cover; background: #04050a; display: block; }
 .cam-empty {
   position: absolute;
-  inset: 0;
+  inset: 0; top: 0; right: 0; bottom: 0; left: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -514,7 +515,7 @@ small { font-size: 11px; }
 .ck { display: flex; align-items: center; gap: 7px; font-size: 11px; color: var(--dim); cursor: pointer; }
 .ck input { appearance: none; width: 15px; height: 15px; border-radius: 4px; border: 1px solid var(--line2); background: #0a0c12; flex: 0 0 auto; position: relative; }
 .ck input:checked { background: #1f5c39; border-color: #2f8a55; }
-.ck input:checked::after { content: '✓'; position: absolute; inset: 0; display: grid; place-items: center; font-size: 10px; color: #fff; }
+.ck input:checked::after { content: '✓'; position: absolute; inset: 0; top: 0; right: 0; bottom: 0; left: 0; display: grid; place-items: center; font-size: 10px; color: #fff; }
 .ext-note {
   width: 100%;
   background: #080a10;
@@ -707,11 +708,11 @@ small { font-size: 11px; }
    폰 카메라 노드
    ========================================================================== */
 .mode-cam1, .mode-cam2, .mode-cam3 { background: #05060a; overflow: hidden; }
-.camnode { position: fixed; inset: 0; background: #05060a; overflow: hidden; }
+.camnode { position: fixed; inset: 0; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%; background: #05060a; overflow: hidden; }
 
 .cam-idle {
   position: absolute;
-  inset: 0;
+  inset: 0; top: 0; right: 0; bottom: 0; left: 0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -760,9 +761,9 @@ small { font-size: 11px; }
 .idle-status { display: inline-flex; align-items: center; gap: 7px; margin-top: 18px; font-size: 11.5px; color: var(--dim); font-family: var(--mono); letter-spacing: .06em; }
 .idle-warn { margin-top: 14px; font-size: 11.5px; color: var(--gold); line-height: 1.5; background: rgba(255, 200, 87, .07); border: 1px solid rgba(255, 200, 87, .25); border-radius: 10px; padding: 8px 10px; }
 
-.cam-live { position: absolute; inset: 0; }
-#selfView { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #000; display: block; }
-.live-shade { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg, rgba(0, 0, 0, .55), transparent 18%, transparent 76%, rgba(0, 0, 0, .65)); transition: opacity .45s; }
+.cam-live { position: absolute; inset: 0; top: 0; right: 0; bottom: 0; left: 0; }
+#selfView { position: absolute; inset: 0; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%; object-fit: cover; background: #000; display: block; }
+.live-shade { position: absolute; inset: 0; top: 0; right: 0; bottom: 0; left: 0; pointer-events: none; background: linear-gradient(180deg, rgba(0, 0, 0, .55), transparent 18%, transparent 76%, rgba(0, 0, 0, .65)); transition: opacity .45s; }
 .live-top { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 8px; padding: 14px 14px 0; font-family: var(--mono); font-size: 11px; transition: opacity .4s; }
 .live-cam { letter-spacing: .2em; color: #fff; text-shadow: 0 1px 6px #000; font-weight: 700; }
 .live-link { padding: 3px 8px; border-radius: 999px; background: rgba(0, 0, 0, .55); border: 1px solid rgba(255, 255, 255, .16); color: #cbd2e0; font-size: 10px; font-weight: 700; letter-spacing: .06em; }
@@ -826,7 +827,7 @@ small { font-size: 11px; }
 /* 🕰 위장 모드 — 완전한 검은 화면(아무 곳이나 탭하면 복귀). 글자·시계는 일절 보이지 않는다 */
 .stealth {
   position: fixed;
-  inset: 0;
+  inset: 0; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%;
   display: block;
   background: #000;
   z-index: 90;
@@ -848,7 +849,7 @@ body.cam-stealth .eo-toast { display: none !important; }
 .tv-body { background: #04050a; overflow: hidden; }
 .tv {
   position: fixed;
-  inset: 0;
+  inset: 0; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%;
   display: grid;
   grid-template-rows: auto 1fr auto;
   padding: clamp(14px, 2.2vh, 28px) clamp(18px, 3vw, 54px);
@@ -860,7 +861,7 @@ body.cam-stealth .eo-toast { display: none !important; }
 }
 .tv-bg {
   position: absolute;
-  inset: 0;
+  inset: 0; top: 0; right: 0; bottom: 0; left: 0;
   pointer-events: none;
   background:
     repeating-linear-gradient(0deg, rgba(255, 255, 255, .02) 0 1px, transparent 1px 4px),
@@ -946,11 +947,11 @@ body.cam-stealth .eo-toast { display: none !important; }
 /* ==========================================================================
    화면 연출 / 모달 / 토스트
    ========================================================================== */
-.fx-layer { position: fixed; inset: 0; pointer-events: none; z-index: 60; }
+.fx-layer { position: fixed; inset: 0; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 60; }
 
 .fx-flash {
   position: absolute;
-  inset: 0;
+  inset: 0; top: 0; right: 0; bottom: 0; left: 0;
   background: #fff;
   animation: flashStrobe 1.35s steps(1) forwards;
   mix-blend-mode: screen;
@@ -968,7 +969,8 @@ body.cam-stealth .eo-toast { display: none !important; }
 /* ⬛ 암전 — 글씨 없는 순수 검은 화면 (관제실 해제 · 정지 전까지 유지) */
 .fx-blackout {
   position: fixed;
-  inset: 0;
+  inset: 0; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%;
+  min-height: 100vh;
   z-index: 2147483000;
   background: #000;
   pointer-events: none;
@@ -979,7 +981,8 @@ body.cam-stealth .eo-toast { display: none !important; }
 /* 👻 소음 초과 — 귀신이 문을 두드리는 GIF 를 화면 가득 + 문 치는 타격 흔들림 */
 .fx-noise-scare {
   position: fixed;
-  inset: 0;
+  inset: 0; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%;
+  min-height: 100vh;
   z-index: 2147483000;
   background: #000;
   pointer-events: auto;
@@ -1005,7 +1008,7 @@ body.cam-stealth .eo-toast { display: none !important; }
 .fx-noise-scare::after {
   content: '';
   position: absolute;
-  inset: 0;
+  inset: 0; top: 0; right: 0; bottom: 0; left: 0;
   pointer-events: none;
   background: radial-gradient(circle at 50% 46%, rgba(0, 0, 0, 0) 38%, rgba(120, 0, 10, .6) 100%);
   animation: noiseGlow .5s ease-in-out infinite alternate;
@@ -1031,7 +1034,7 @@ body.cam-stealth .eo-toast { display: none !important; }
 
 .fx-alert {
   position: absolute;
-  inset: 0;
+  inset: 0; top: 0; right: 0; bottom: 0; left: 0;
   pointer-events: auto;
   border: 0 solid rgba(255, 45, 70, 0);
   box-shadow: inset 0 0 0 4px rgba(255, 45, 70, .75), inset 0 0 90px rgba(255, 45, 70, .35);
@@ -1054,7 +1057,7 @@ body.cam-stealth .eo-toast { display: none !important; }
 
 .fx-hint {
   position: absolute;
-  inset: 0;
+  inset: 0; top: 0; right: 0; bottom: 0; left: 0;
   pointer-events: auto;
   display: grid;
   place-items: center;
@@ -1115,7 +1118,7 @@ body.shake { animation: shake .55s cubic-bezier(.36, .07, .19, .97); }
 
 .eo-modal {
   position: fixed;
-  inset: 0;
+  inset: 0; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%;
   z-index: 80;
   display: grid;
   place-items: center;
@@ -1209,7 +1212,7 @@ body.shake { animation: shake .55s cubic-bezier(.36, .07, .19, .97); }
 /* 카메라 스냅샷 폴백 */
 .cam-snap {
   position: absolute;
-  inset: 0;
+  inset: 0; top: 0; right: 0; bottom: 0; left: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -1524,7 +1527,7 @@ body.shake { animation: shake .55s cubic-bezier(.36, .07, .19, .97); }
 /* 🛑 비상 정지 · 불 켜기 (흰 화면) */
 .panic-lights {
   position: fixed;
-  inset: 0;
+  inset: 0; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%;
   z-index: 99;
   pointer-events: none;
   display: grid;
@@ -1549,7 +1552,7 @@ body.shake { animation: shake .55s cubic-bezier(.36, .07, .19, .97); }
 /* 📺 글리치 — 캔버스 디지털 노이즈가 격렬하게 흔들다 CRT가 꺼지며 암전 */
 .fx-glitch {
   position: fixed;
-  inset: -48px;              /* 흔들림(±10px)으로 가장자리가 드러나지 않게 여유 */
+  inset: -48px; top: -48px; right: -48px; bottom: -48px; left: -48px; /* 흔들림(±10px)으로 가장자리가 드러나지 않게 여유 */
   z-index: 2147483000;
   background: #000;
   overflow: hidden;
@@ -1559,7 +1562,7 @@ body.shake { animation: shake .55s cubic-bezier(.36, .07, .19, .97); }
   -webkit-tap-highlight-color: transparent;
 }
 .fx-glitch.out { opacity: 0; transition: opacity .2s linear; }
-.fx-glitch-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; transform-origin: 50% 50%; will-change: transform, filter; }
+.fx-glitch-canvas { position: absolute; inset: 0; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%; display: block; transform-origin: 50% 50%; will-change: transform, filter; }
 .fx-glitch.crt .fx-glitch-canvas { animation: crtCollapse .26s cubic-bezier(.5, .02, .9, .35) forwards; }
 @keyframes crtCollapse {
   0% { transform: scale(1, 1); filter: brightness(1.05) contrast(1.1); }
@@ -1567,7 +1570,7 @@ body.shake { animation: shake .55s cubic-bezier(.36, .07, .19, .97); }
   78% { transform: scale(1.06, .044); filter: brightness(3.2) contrast(2.2); }
   100% { transform: scale(1, .004); filter: brightness(6) contrast(2.6); }
 }
-.fx-glitch-black { position: absolute; inset: 0; background: #000; opacity: 0; }
+.fx-glitch-black { position: absolute; inset: 0; top: 0; right: 0; bottom: 0; left: 0; background: #000; opacity: 0; }
 .fx-glitch.off .fx-glitch-black { opacity: 1; }   /* 퍽 — 전이 없이 즉시 꺼진다 */
 .fx-glitch.off .fx-glitch-canvas { opacity: 0; transition: opacity .12s linear; }
 .fx-glitch-crt {
@@ -1621,7 +1624,7 @@ body.glitching { animation: glitchShake 1.35s steps(1, end) 1 both; transform-or
 }
 
 /* ⚡ 섬광 */
-.fx-strobe { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; mix-blend-mode: screen; }
+.fx-strobe { position: absolute; inset: 0; top: 0; right: 0; bottom: 0; left: 0; background: #fff; opacity: 0; pointer-events: none; mix-blend-mode: screen; }
 
 /* 📍 단서 발견 현황 */
 .clue-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; max-height: 168px; overflow-y: auto; }
@@ -1667,7 +1670,7 @@ body.glitching { animation: glitchShake 1.35s steps(1, end) 1 both; transform-or
 body.clue-body { background: #050506; }
 .clue {
   position: fixed;
-  inset: 0;
+  inset: 0; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%;
   overflow-y: auto;
   display: grid;
   place-items: center;
@@ -1678,7 +1681,7 @@ body.clue-body { background: #050506; }
 }
 .clue-vignette {
   position: fixed;
-  inset: 0;
+  inset: 0; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%;
   pointer-events: none;
   box-shadow: inset 0 0 140px 40px rgba(0, 0, 0, .9);
 }
@@ -1788,7 +1791,7 @@ body.clue-body { background: #050506; }
 }
 .tv-ghost {
   position: fixed;
-  inset: 0;
+  inset: 0; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%;
   z-index: 92;
   display: flex;
   flex-direction: column;
@@ -1845,7 +1848,7 @@ body.clue-body { background: #050506; }
 
 /* 📵 서랍 폰 */
 body.drawer-body { background: #000; }
-.drawer { position: fixed; inset: 0; background: #000; display: grid; place-items: center; }
+.drawer { position: fixed; inset: 0; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%; background: #000; display: grid; place-items: center; }
 .drawer-arm {
   display: flex;
   flex-direction: column;
@@ -1863,7 +1866,7 @@ body.drawer-body { background: #000; }
 }
 .drawer-arm em { font-style: normal; font-size: 11px; color: #5d3a40; font-weight: 500; }
 .drawer-arm[hidden] { display: none; }
-.drawer-ghost { position: fixed; inset: 0; display: grid; place-items: center; padding: 20px; animation: ghostIn .5s ease-out; }
+.drawer-ghost { position: fixed; inset: 0; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%; display: grid; place-items: center; padding: 20px; animation: ghostIn .5s ease-out; }
 .drawer-ghost[hidden] { display: none; }
 @keyframes ghostIn { from { opacity: 0; } to { opacity: 1; } }
 .ghost-card {
@@ -1905,7 +1908,7 @@ body.drawer-body { background: #000; }
 /* 🔒 관제실 잠금 화면 */
 .ctl-lock {
   position: fixed;
-  inset: 0;
+  inset: 0; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%;
   z-index: 80;
   display: grid;
   place-items: center;
@@ -2106,7 +2109,7 @@ body.drawer-body { background: #000; }
 .cam-chat-row .staff-input { flex: 1 1 auto; }
 .page-all {
   position: fixed;
-  inset: 0;
+  inset: 0; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%;
   z-index: 95;
   display: grid;
   place-items: center;
@@ -2319,10 +2322,10 @@ body.drawer-body { background: #000; }
 }
 .staff-cam-tile:focus-visible { outline: 2px solid var(--blood2); outline-offset: 1px; }
 .staff-cam-tile.is-live { border-color: #2b7a4b; box-shadow: inset 0 0 0 1px rgba(43, 122, 75, .35); }
-.scam-shot { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.scam-shot { position: absolute; inset: 0; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
 .scam-off {
   position: absolute;
-  inset: 0 0 17px;
+  inset: 0 0 17px; top: 0; right: 0; bottom: 17px; left: 0;
   display: grid;
   place-content: center;
   gap: 2px;
@@ -2535,7 +2538,7 @@ body.drawer-body { background: #000; }
 /* ⚠️ 예비 패닉 수신 팝업 (관제실) */
 .prepanic {
   position: fixed;
-  inset: 0;
+  inset: 0; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%;
   z-index: 95;
   display: flex;
   align-items: flex-start;
@@ -2786,7 +2789,7 @@ body.drawer-body { background: #000; }
 /* 🚪 스태프 입장 승인 게이트 */
 .entry-gate {
   position: fixed;
-  inset: 0;
+  inset: 0; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%;
   z-index: 120;
   display: flex;
   align-items: center;
@@ -2892,7 +2895,8 @@ body.staff-gated .staff-main { display: none; }
 /* ---------- 👻 귀신 화면 송출 (사용자 제공 7종, 풀스크린) ---------- */
 .fx-ghost-art {
   position: fixed;
-  inset: 0;
+  inset: 0; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%;
+  min-height: 100vh;      /* 100% 가 auto 로 풀리는 구형 브라우저 안전판 */
   z-index: 2147482900;
   background: #000;
   overflow: hidden;
@@ -2902,7 +2906,7 @@ body.staff-gated .staff-main { display: none; }
 }
 .fx-ghost-bg {
   position: absolute;
-  inset: -8%;
+  inset: -8%; top: -8%; right: -8%; bottom: -8%; left: -8%;
   width: 116%;
   height: 116%;
   object-fit: cover;
@@ -2918,7 +2922,7 @@ body.staff-gated .staff-main { display: none; }
 }
 .fx-ghost-img {
   position: absolute;
-  inset: 0;
+  inset: 0; top: 0; right: 0; bottom: 0; left: 0;
   display: block;
   width: 100%;
   height: 100%;
@@ -2931,10 +2935,15 @@ body.staff-gated .staff-main { display: none; }
   will-change: transform;
 }
 /* 세로 폰·가로 TV 어느 화면이든 귀신 이미지가 빈틈없이 꿉 찬다 */
-.fx-ghost-art .fx-ghost-img { width: 100% !important; height: 100% !important; object-fit: cover !important; }
+.fx-ghost-art .fx-ghost-img {
+  top: 0 !important; right: 0 !important; bottom: 0 !important; left: 0 !important;
+  width: 100% !important; height: 100% !important;
+  min-width: 100%; min-height: 100%;
+  object-fit: cover !important;
+}
 .fx-ghost-vin {
   position: absolute;
-  inset: 0;
+  inset: 0; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%;
   pointer-events: none;
   background:
     radial-gradient(circle at 50% 45%, rgba(0, 0, 0, 0) 34%, rgba(60, 0, 6, .55) 78%, rgba(0, 0, 0, .92) 100%),
@@ -2955,14 +2964,15 @@ body.staff-gated .staff-main { display: none; }
 /* ---------- 🤡 쏘우(SAW) 오프닝 — 실제 빌리 인형 · 화면에는 글자 없음 ---------- */
 .fx-saw {
   position: fixed;
-  inset: 0;
+  inset: 0; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%;
+  min-height: 100vh;
   z-index: 2147482960;
   background: #000;
   overflow: hidden;
   cursor: pointer;
   animation: ghostFadeIn .3s ease-out both;
 }
-.fx-saw-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.fx-saw-canvas { position: absolute; inset: 0; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%; display: block; }
 /* TV 화면에는 명단·대사·배지가 일절 보이지 않는다 (연동용 노드만 숨김 유지) */
 .fx-saw-body { display: none !important; }
 .fx-saw-names, .fx-saw-line, .fx-saw-name, .fx-saw-kicker, .fx-saw-title, .fx-saw-tip { display: none !important; }
@@ -2972,7 +2982,8 @@ body.staff-gated .staff-main { display: none; }
 /* ---------- 👁️ CCTV 빈 허공 생체감지 ---------- */
 .tv-cctv {
   position: fixed;
-  inset: 0;
+  inset: 0; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%;
+  min-height: 100vh;
   z-index: 2147482800;
   pointer-events: none;
   background:
@@ -2983,7 +2994,7 @@ body.staff-gated .staff-main { display: none; }
 /* 실제 장소 사진을 CCTV 화면처럼 (초록 기운 + 어둡게) */
 .tv-cctv .cctv-photo {
   position: absolute;
-  inset: 0;
+  inset: 0; top: 0; right: 0; bottom: 0; left: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -2996,7 +3007,7 @@ body.staff-gated .staff-main { display: none; }
 @keyframes cctvCreep { from { transform: scale(1.02); } to { transform: scale(1.1); } }
 .tv-cctv .cctv-grid {
   position: absolute;
-  inset: 0;
+  inset: 0; top: 0; right: 0; bottom: 0; left: 0;
   background-image:
     linear-gradient(rgba(80, 255, 170, .06) 1px, transparent 1px),
     linear-gradient(90deg, rgba(80, 255, 170, .06) 1px, transparent 1px);
@@ -3047,7 +3058,7 @@ body.staff-gated .staff-main { display: none; }
 .tv-cctv .cctv-label span { color: #7dffb0; letter-spacing: .16em; font-size: .86em; }
 .tv-cctv .cctv-scan {
   position: absolute;
-  inset: 0;
+  inset: 0; top: 0; right: 0; bottom: 0; left: 0;
   background: linear-gradient(180deg, transparent, rgba(125, 255, 176, .1), transparent);
   animation: cctvScan 3.4s linear infinite;
 }
@@ -3057,18 +3068,19 @@ body.staff-gated .staff-main { display: none; }
 /* ---------- 👣 점점 다가오는 실루엣 ---------- */
 .tv-sil {
   position: fixed;
-  inset: 0;
+  inset: 0; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%;
+  min-height: 100vh;
   z-index: 2147482700;
   pointer-events: none;
   background: #000;
   animation: ghostFadeIn .55s ease-out both;
 }
-.tv-sil-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.tv-sil-canvas { position: absolute; inset: 0; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%; display: block; }
 
 /* ---------- 🪫 가짜 배터리 1% 강제 종료 ---------- */
 .fx-battery {
   position: fixed;
-  inset: 0;
+  inset: 0; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%;
   z-index: 2147483000;
   background: rgba(0, 0, 0, .82);
   backdrop-filter: blur(2px);
@@ -3152,7 +3164,7 @@ body.staff-gated .staff-main { display: none; }
 }
 .ghost-pick img {
   position: absolute;
-  inset: 0;
+  inset: 0; top: 0; right: 0; bottom: 0; left: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;

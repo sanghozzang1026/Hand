@@ -1967,6 +1967,7 @@
       node.appendChild(black);   // 끊김 없는 검은 화면
       node.appendChild(crt);     // 수축하는 CRT 빔(검은 화면 위)
       document.body.appendChild(node);
+      fillViewport(node, 'fixed', 48);   // 구형 TV 에서도 화면을 꽉 덮는다
 
       this.node = node;
       this.cv = cv;
@@ -2324,6 +2325,59 @@
     }
   };
 
+  /* ================= 📐 풀스크린 고정 — 구형 학교 TV(AHA 전자칠판) 대응 =================
+     오래된 안드로이드 TV 브라우저(Chromium < 87)는 CSS `inset: 0` 을 통째로 무시하고,
+     부모 높이가 애매하면 `height: 100%` 를 auto 로 풀어 버린다. 그 결과 귀신 화면이
+     화면 위쪽 띠로만 잘리고 아래가 검게 남았다(2026-12-15 제보).
+     그래서 풀스크린 연출은 만들 때마다 top/left/right/bottom 0 과 픽셀 크기를
+     인라인으로 못 박고, 화면 크기가 바뀌면(전체화면 진입·해상도 변경) 다시 맞춘다. */
+
+  const _fillNodes = [];      // [{ n, pos, pad }] — 살아 있는 동안 계속 화면에 맞춘다
+
+  function viewportSize() {
+    const d = document.documentElement || {};
+    return {
+      w: Math.max(1, Math.round(global.innerWidth || d.clientWidth || 1)),
+      h: Math.max(1, Math.round(global.innerHeight || d.clientHeight || 1))
+    };
+  }
+
+  function fillViewport(n, pos, pad) {
+    if (!n || !n.style) return n;
+    const p = pad ? Math.abs(Number(pad) || 0) : 0;
+    const v = viewportSize();
+    const s = n.style;
+    s.position = pos || 'fixed';
+    s.top = (-p) + 'px';
+    s.left = (-p) + 'px';
+    s.right = (-p) + 'px';
+    s.bottom = (-p) + 'px';
+    s.width = (v.w + p * 2) + 'px';
+    s.height = (v.h + p * 2) + 'px';
+    s.minWidth = '0';
+    s.minHeight = '0';
+    s.maxWidth = 'none';
+    s.maxHeight = 'none';
+    s.margin = '0';
+    let rec = null;
+    for (let i = 0; i < _fillNodes.length; i++) { if (_fillNodes[i].n === n) { rec = _fillNodes[i]; break; } }
+    if (!rec) _fillNodes.push({ n: n, pos: s.position, pad: p });
+    return n;
+  }
+
+  function _refillAll() {
+    for (let i = _fillNodes.length - 1; i >= 0; i--) {
+      const rec = _fillNodes[i];
+      if (!rec.n || !rec.n.isConnected) { _fillNodes.splice(i, 1); continue; }
+      fillViewport(rec.n, rec.pos, rec.pad);
+    }
+  }
+
+  if (global.addEventListener) {
+    global.addEventListener('resize', _refillAll);
+    global.addEventListener('orientationchange', _refillAll);
+  }
+
   /* ================= ⬛ 암전 — 글씨 없는 순수 검은 화면 =================
      ms > 0  : 그 시간 뒤 자동 복귀 (기존 방식 · 정전 매크로 등)
      ms == 0 : 해제(clearAll · 정지 · blackout_off)할 때까지 계속 검은 화면 */
@@ -2344,6 +2398,7 @@
         n.className = 'fx fx-blackout';
         n.setAttribute('aria-hidden', 'true');
         document.body.appendChild(n);
+        fillViewport(n);
         this.node = n;
       }
       this.persistent = stay;
@@ -2411,6 +2466,7 @@
       // 탭하면 즉시 닫힌다 (문 두드림이 멈추고 화면이 돌아온다)
       n.addEventListener('click', (e) => { e.stopPropagation(); this.off(); });
       document.body.appendChild(n);
+      fillViewport(n);
       this.node = n;
       global.__EO_LAST_FX = 'noise_scare';
       global.__EO_NOISE_SCARE = {
@@ -2538,6 +2594,7 @@
       n.appendChild(vin);
       n.addEventListener('click', (e) => { e.stopPropagation(); this.off(); });
       document.body.appendChild(n);
+      fillViewport(n);   // inset 미지원 TV 에서도 화면 전체를 덮는다
       this.node = n;
       this.kind = key;
       const ms = opts.ms === undefined ? 6000 : Number(opts.ms);
@@ -2692,6 +2749,7 @@
       n.appendChild(body);
       n.addEventListener('click', () => this.stop());
       document.body.appendChild(n);
+      fillViewport(n);
 
       this.node = n;
       this.cv = cv;
@@ -3291,6 +3349,7 @@
         n.appendChild(fr);
         n.appendChild(scan);
         document.body.appendChild(n);
+        fillViewport(n);
         this.box = n;
       }
       this.box.hidden = false;
@@ -3368,6 +3427,7 @@
       cv.className = 'tv-sil-canvas';
       n.appendChild(cv);
       document.body.appendChild(n);
+      fillViewport(n);
       this.node = n;
       this.cv = cv;
       this.ctx = cv.getContext('2d');
@@ -3631,6 +3691,7 @@
       n.addEventListener('click', (e) => { e.stopPropagation(); });
       n.addEventListener('pointerdown', (e) => { e.stopPropagation(); });
       document.body.appendChild(n);
+      fillViewport(n);
       this.node = n;
       const at = Date.now();
       global.__EO_BATTERY_DIE = {
