@@ -585,6 +585,10 @@
     pool: [],
     poolIndex: 0,
     loopEl: null,
+    silentEl: null,  // 🔓 잠금 해제 전용 무음 <audio> — 제스처마다 이 요소로 오디오 세션을 다시 연다
+    lastTtsAt: 0,
+    lastDrop: null,  // 마지막으로 '소리 안 났던' 재생 (검증·현장 진단용)
+    dropped: 0,
     plays: [],       // 디버그/검증용 재생 기록
     built: false,
     // 🎧 커스텀 MP3 — key → { buffer, pending, url, failed }
@@ -683,11 +687,60 @@
       };
     },
 
+    // 🍎 지금 실제로 소리를 낼 수 있는가 (잠금 해제 + 컨텍스트 running)
+    ready() {
+      if (!this.armed) return false;
+      const ctx = sharedCtx;
+      return !ctx || ctx.state === 'running';
+    },
+
+    // 제스처마다 조용히 다시 깨우기 — iOS 는 백그라운드·전체화면 전환 뒤 오디오를 다시 잠근다.
+    // 화면에 아무 변화도 주지 않는다 (무음 0.05초 재생 + resume 뿐).
+    revive() {
+      playbackSession();
+      resumeCtx(sharedCtx);
+      if (!this.armed) return false;
+      let opened = false;
+      try {
+        const a = this.silentEl;
+        if (a) {
+          a.volume = 0;
+          if (!a.src) a.src = this.silent;
+          const p = a.play();
+          if (p && p.catch) p.catch(() => { /* 무시 */ });
+          opened = true;
+          setTimeout(() => { try { a.pause(); a.currentTime = 0; } catch (e) { /* 무시 */ } }, 120);
+        }
+      } catch (e) { /* 무시 */ }
+      if (Date.now() - this.lastTtsAt > 1500 && !(global.speechSynthesis && global.speechSynthesis.speaking)) {
+        this.lastTtsAt = Date.now();
+        ttsUnlock();
+      }
+      global.__EO_SOUND_REVIVE = { at: Date.now(), ctx: sharedCtx ? sharedCtx.state : 'none', opened: opened };
+      return opened;
+    },
+
+    // 🔓 모든 제스처에서 불러도 안전한 잠금 해제 — 첫 제스처면 완전히 열고, 이후엔 조용히 되살린다
+    unlock() {
+      this.build();
+      playbackSession();
+      const ctx = audioCtx();
+      resumeCtx(ctx);
+      if (!this.armed) return this.arm();
+      this.revive();
+      return true;
+    },
+
     // 반드시 사용자 제스처(탭) 안에서 호출
     async arm() {
       this.build();
       playbackSession();       // 🍎 무음 모드에서도 소리가 나도록 재생 세션 유지
-      if (this.armed) return true;
+      // 이미 열려 있어도 컨텍스트·TTS 를 다시 깨운다 (전체화면 전환·백그라운드 복귀 뒤 무음 방지)
+      if (this.armed) {
+        resumeCtx(audioCtx());
+        this.revive();
+        return true;
+      }
       const armAt = Date.now();
       const mk = (src, loop, vol) => {
         const a = new Audio();
@@ -701,14 +754,20 @@
         return a;
       };
       try {
-        for (let i = 0; i < 6; i++) this.pool.push(mk(this.silent, false));
-        this.loopEl = mk(this.urls.heart, true);
-        this.loopEl.pause();
-        this.loopEl.currentTime = 0;
+        // 여러 번 호출돼도 요소가 계속 늘어나지 않게 — 풀은 한 번만 만든다
+        if (!this.pool.length) {
+          for (let i = 0; i < 6; i++) this.pool.push(mk(this.silent, false));
+        }
+        if (!this.silentEl) this.silentEl = mk(this.silent, false, 0);
+        if (!this.loopEl) {
+          this.loopEl = mk(this.urls.heart, true);
+          this.loopEl.pause();
+          this.loopEl.currentTime = 0;
+        }
         // 무전 오디오 요소도 반드시 제스처 안에서 미리 열어 둔다.
         // (효과음 pool만 열면 비동기 수신 시 radioEl.play()가 iOS에서 차단된다)
         // 무음 WAV를 volume 0으로 재생 → 잠금 해제, 이어 chime을 무음으로 한 번 더 재생
-        this.radioEl = mk(this.silent, false, 0);
+        if (!this.radioEl) this.radioEl = mk(this.silent, false, 0);
         this.radioEl.loop = false;
         this.radioEl.volume = 0;
         if (this.outputId) this.setOutput(this.outputId);
@@ -722,10 +781,11 @@
         // Web Audio 컨텍스트도 함께 깨운다 (텐션·발소리·소음 감지 공용)
         const wctx = audioCtx();
         resumeCtx(wctx);
-        Tension.init();
+        Tension.init && Tension.init();
         // TTS 잠금 해제 — iOS 사파리는 cancel() 을 같은 틱에 부르면 잠금이 풀리지 않는다.
         // 아주 작은 소리(volume .01)의 짧은 발화를 끝까지 재생해 두어야 이후 원격 발화가 들린다.
         ttsUnlock();
+        this.lastTtsAt = Date.now();
         // 무음 재생 후 정지 (요소는 열린 상태로 유지)
         // — arm 도중에 이미 play()가 시작된 소리(chime 등)는 건드리지 않는다
         setTimeout(() => {
@@ -950,6 +1010,11 @@
       return {
         available: !!ctx,
         state: ctx ? ctx.state : 'none',
+        session: (global.navigator && global.navigator.audioSession) ? String(global.navigator.audioSession.type || '') : '',
+        armed: !!this.armed,
+        ready: this.ready(),
+        dropped: this.dropped,
+        lastDrop: this.lastDrop,
         sampleRate: ctx ? ctx.sampleRate : 0,
         buffers: Object.keys(this.buffers).length,
         playing: this.srcNodes.length + (this.heartNode ? 1 : 0) + (this.loopNode ? 1 : 0),
@@ -1032,6 +1097,16 @@
       if (this.plays.length > 60) this.plays.shift();
       global.__EO_LAST_SOUND = name;
       global.__EO_LAST_SOUND_LOOP = !!opts.loop;
+      // 잠재된 컨텍스트에서 재생을 시도한 경우 — 현장 진단용으로 남겨 둔다.
+      // (이 상태에서는 소리가 나지 않으므로, 다음 제스처에서 revive() 가 다시 깨운다)
+      const wasLocked = !!(sharedCtx && sharedCtx.state !== 'running');
+      if (wasLocked || !this.armed) {
+        this.dropped++;
+        this.lastDrop = { name: name, at: Date.now(), armed: !!this.armed,
+                          ctx: sharedCtx ? sharedCtx.state : 'none' };
+        global.__EO_SOUND_LOCKED = this.lastDrop;
+        if (this.armed) this.revive();   // 다음 제스처를 기다리지 않고 한 번 더 시도
+      }
 
       // 🎧 사용자 녹화 MP3 — 디코딩된 버퍼로 재생 (없으면 지금 디코딩)
       if (isMp3) return this.playCustom(name, opts);
@@ -4635,28 +4710,51 @@
 
   /* ================= 🔊 첫 터치/클릭으로 오디오 전역 잠금 해제 =================
      iOS Safari는 "사용자 제스처 안에서" 연 AudioContext 만 계속 소리를 낸다.
-     어느 버튼을 누르든 한 번만 열리게 문서 전체에 once 리스너를 달아 둔다. */
+     · 첫 제스처에서는 완전히 열고(arm),
+     · 그 뒤에도 모든 제스처·전체화면 전환·탭 복귀에서 조용히 다시 깨운다(revive).
+     (이전엔 첫 제스처 한 번만 열어서, 전체화면 진입이나 백그라운드 복귀 뒤 모든 소리가
+      통째로 잠기는 일이 있었다 — 이번 수리의 핵심) */
 
   function globalUnlock() {
     try {
-      const ctx = audioCtx();
-      resumeCtx(ctx);
-      Sound.arm();
+      Sound.unlock();
       global.__EO_AUTO_ARM = global.__EO_AUTO_ARM || Date.now();
     } catch (e) { /* 무시 */ }
   }
 
+  // 첫 제스처 — 완전 잠금 해제 (once)
   ['pointerdown', 'touchstart', 'click', 'keydown'].forEach((ev) => {
     try {
-      document.addEventListener(ev, globalUnlock, { once: true, passive: true });
+      document.addEventListener(ev, globalUnlock, { once: true, capture: true, passive: true });
     } catch (e) {
-      document.addEventListener(ev, globalUnlock, { once: true });
+      try { document.addEventListener(ev, globalUnlock, { once: true, capture: true }); } catch (e2) { /* 무시 */ }
     }
   });
-  // 탭이 다시 보일 때 iOS가 잠그는 경우를 대비
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && Sound.armed) resumeCtx(audioCtx());
+
+  // 이후의 모든 제스처 — 잠겼을 때만 조용히 되살린다 (화면 변화 없음)
+  let lastSoft = 0;
+  function softUnlock() {
+    if (!Sound.armed) { globalUnlock(); return; }
+    const ctx = sharedCtx;
+    if (ctx && ctx.state !== 'running') { resumeCtx(ctx); Sound.revive(); return; }
+    const now = Date.now();
+    if (now - lastSoft < 4000) return;      // 4초에 한 번만 TTS·무음 재생 점검
+    lastSoft = now;
+    Sound.revive();
+  }
+  ['pointerdown', 'touchend', 'click', 'keydown'].forEach((ev) => {
+    try { document.addEventListener(ev, softUnlock, { capture: true, passive: true }); }
+    catch (e) { try { document.addEventListener(ev, softUnlock, { capture: true }); } catch (e2) { /* 무시 */ } }
   });
+
+  // 탭이 다시 보이거나 전체화면을 드나들 때 iOS 가 잠그는 경우
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && Sound.armed) Sound.revive();
+  });
+  ['fullscreenchange', 'webkitfullscreenchange', 'pageshow'].forEach((ev) => {
+    document.addEventListener(ev, () => { if (Sound.armed) setTimeout(() => Sound.revive(), 60); });
+  });
+
 
   global.EO = global.EO || {};
   global.EO.Sound = Sound;

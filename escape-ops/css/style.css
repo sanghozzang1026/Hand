@@ -3570,3 +3570,51 @@ html.eo-fs .camnode.hud-peek .live-bottom { display: flex !important; }
 .t-preset { display: flex; gap: 6px; margin-top: 6px; }
 .t-preset .btn { flex: 1 1 auto; }
 .tv-disp-row .btn.active { border-color: var(--blood2); color: #ffd7dd; background: #2a0d16; }
+
+/* ==========================================================================
+   🎯 관제실 사람 추적 (Person Tracking) — CAM 타일 위 투명 캔버스 오버레이
+   ========================================================================== */
+.trk-btn {
+  border: 1px solid #123b46; background: #071418; color: #7fe0ef;
+  font-weight: 800; letter-spacing: .02em;
+}
+.trk-btn:hover { border-color: #1f6474; color: #b6f2ff; }
+.trk-btn.on[data-on="1"] {
+  border-color: #19a3bd; color: #d6fbff; background: #062730;
+  box-shadow: 0 0 14px rgba(70, 225, 255, .28);
+}
+.trk-btn.trk-zoom.is-off { opacity: .55; }
+.trk-btn.on[data-on="1"]::after { content: ' ●'; color: #45e6ff; font-size: .8em; }
+
+/* 타일 위 추적 캔버스 — 영상·HUD 위, 조작은 가로막지 않는다 */
+.cam-track {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  z-index: 3; pointer-events: none;
+  display: block;
+}
+.cam[data-nv="nvg"] .cam-track { mix-blend-mode: screen; }
+.cam[data-nv="ir"] .cam-track { mix-blend-mode: screen; }
+/* 🔍 추적 줌 — 영상/스냅샷만 부드럽게 확대·이동한다 (캔버스는 그대로) */
+.cam .cam-video, .cam .cam-snap { transition: transform .12s linear; }
+@media (prefers-reduced-motion: reduce) {
+  .cam .cam-video, .cam .cam-snap { transition: none; }
+}
+.ibtn[data-trkbtn].on { color: #9ff0ff; border-color: #19a3bd; background: #062730; }
+
+/* CAM 영역 묶음 — 헤더와 타일 그리드가 관제실 2단 그리드에서 같은 칸을 차지하도록 */
+.cams-col { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.cams-col .cams-head { margin: 0; }
+
+/* 좁은 관제실(1024)에서는 CAM 헤더 설명문을 접어 토글 3개가 한 줄에 들어가게 한다 */
+@media (max-width: 1100px) {
+  .cams-col .cams-tip { display: none; }
+}
+
+/* TV 소리가 잠겨 효과음을 놓쳤을 때만 6초 조용히 뜨는 🔇 (탭하면 즉시 사라짐) */
+.tv-muted {
+  position: absolute; right: 10px; bottom: 8px; z-index: 45;
+  font-size: 13px; line-height: 1; color: #8a91a6;
+  opacity: 0; transition: opacity .35s ease; pointer-events: none;
+}
+.tv-muted.on { opacity: .38; }
+.tv-muted[hidden] { display: none; }

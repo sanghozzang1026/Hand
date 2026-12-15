@@ -237,6 +237,8 @@
     tick();
     uiTimer = setInterval(renderLive, 1000);
     roomTimer = setInterval(roomTick, 200);   // endTime - Date.now() 기준 200ms 계산
+    // 🎯 사람 추적 — 관제실에서만 시작한다 (참가자 화면에는 아무 것도 만들지 않음)
+    if (global.EO.Track) { try { EO.Track.start(root); } catch (e) { /* 무시 */ } }
     EO.Wake.auto();
     st.mounted = true;
   }
@@ -336,12 +338,16 @@
       '</section>' +
 
       '<main class="ctl-main">' +
+        '<div class="cams-col">' +
         '<div class="cams-head">' +
           '<span class="cams-title">🎥 CAM 1~5</span>' +
           '<button type="button" class="btn btn-xs nv-btn" id="btnNvAll" data-nv="off" aria-pressed="false" title="어두운 방을 밝게 — 적외선 야간투시">🌙 야간투시 OFF</button>' +
+          '<button type="button" class="btn btn-xs trk-btn" id="btnTrackAll" data-on="0" aria-pressed="false" title="모든 CAM 에서 움직이는 사람을 자동으로 따라갑니다">🎯 사람 추적 OFF</button>' +
+          '<button type="button" class="btn btn-xs trk-btn trk-zoom" id="btnTrackZoom" data-on="0" aria-pressed="false" title="감지된 사람을 화면 가운데로 확대해서 따라갑니다">🔍 추적 줌 OFF</button>' +
           '<small class="cams-tip">어두운 교실에서 윤곽·움직임이 보이게 밝기·대비를 올립니다</small>' +
         '</div>' +
         '<div class="cams" id="cams">' + [1, 2, 3, 4, 5].map(camTile).join('') + extTile() + '</div>' +
+        '</div>' +
 
         '<div class="ops">' +
           '<div class="panel ops-panel drawer-panel" id="drawerPanel">' +
@@ -706,6 +712,7 @@
         '<span class="cam-mode" id="m' + n + '" hidden>스냅샷</span>' +
         '<span class="cam-nv-badge" id="nv' + n + '" hidden>NVG</span>' +
         '<i class="cam-nv-scan" aria-hidden="true"></i>' +
+        '<canvas class="cam-track" id="trk' + n + '" aria-hidden="true"></canvas>' +
         '<div class="cam-motion-bar">' +
           '<span class="cam-motion-badge" id="mo' + n + '" hidden>🚨 움직임 감지!</span>' +
           '<button class="cam-motion-snd" type="button" data-msnd="' + n + '" title="이 CAM 에 선택한 효과음을 보냄">🔊 소리 내기</button>' +
@@ -717,6 +724,7 @@
         '<span class="cam-state" id="s' + n + '">대기</span>' +
         '<span class="cam-btns">' +
           '<button class="ibtn" data-nvbtn="' + n + '" title="야간투시 (OFF → NVG → IR)" aria-label="야간투시" aria-pressed="false">🌙</button>' +
+          '<button class="ibtn" data-trkbtn="' + n + '" title="CAM ' + n + ' 사람 추적 OFF" aria-label="사람 추적" aria-pressed="false">🎯</button>' +
           '<button class="ibtn" data-snap="' + n + '" title="스냅샷 모드" aria-label="스냅샷 모드" aria-pressed="false">▤</button>' +
           '<button class="ibtn" data-fs="' + n + '" title="전체화면" aria-label="전체화면">⛶</button>' +
           '<button class="ibtn" data-re="' + n + '" title="다시 연결" aria-label="다시 연결">⟳</button>' +
@@ -2613,14 +2621,9 @@
     if (!global.EO || !EO.Sound) return false;
     try {
       if (name === 'stop') { EO.Sound.stop(); return true; }
-      if (!EO.Sound.armed) {
-        const p = EO.Sound.arm();
-        if (p && typeof p.then === 'function') {
-          p.then(() => { try { EO.Sound.play(name, opts); } catch (e) { /* 무시 */ } })
-            .catch(() => { /* 무시 */ });
-          return true;
-        }
-      }
+      // 잠금이 안 풀렸으면 같은 제스처 안에서 '동기적으로' 먼저 열고 바로 재생한다.
+      // (Promise.then 안에서 재생하면 iOS 가 제스처 밖으로 보고 막는 경우가 있었다)
+      if (!EO.Sound.armed) { try { EO.Sound.unlock ? EO.Sound.unlock() : EO.Sound.arm(); } catch (e) { /* 무시 */ } }
       return EO.Sound.play(name, opts);
     } catch (e) {
       return false;
@@ -4030,6 +4033,7 @@
     cancelAnimationFrame(rafId);
     clearInterval(uiTimer);
     clearInterval(roomTimer);
+    if (global.EO.Track) { try { EO.Track.stop(); } catch (e) { /* 무시 */ } }
     document.removeEventListener('keydown', onKey);
     document.removeEventListener('pointerdown', retryAllVideos, true);
     if (EO.Radio && EO.Radio.active) EO.Radio.stop();

@@ -180,12 +180,23 @@
     $('#stealth').addEventListener('click', () => setStealth(false));
     $('#btnStop').addEventListener('click', stopAll);
     const spk = () => {
-      EO.Sound.testSpeaker(st.cam + '번 폰 스피커 연결 확인');
+      // 제스처 안에서 먼저 잠금을 열고(arm) 그 다음 확인음을 낸다 — 순서가 바뀌면 확인음이 차단된다
       EO.Sound.arm();
+      EO.Sound.testSpeaker(st.cam + '번 폰 스피커 연결 확인');
       if (EO.refreshSpeakerPanels) EO.refreshSpeakerPanels('✅ 연결 완료 · 원격 재생 대기 중');
       refreshSpkState();
     };
     if ($('#btnSpeaker')) $('#btnSpeaker').addEventListener('click', spk);
+
+    // 🔓 화면 어디를 눌러도 오디오가 다시 깨진다 (전체화면·백그라운드 복귀 뒤 무음 방지)
+    ['pointerdown', 'touchstart', 'click', 'keydown'].forEach((ev) => {
+      try {
+        document.addEventListener(ev, () => {
+          if (!EO.Sound) return;
+          try { EO.Sound.unlock(); } catch (e) { /* 무시 */ }
+        }, { capture: true, passive: true });
+      } catch (e) { /* 무시 */ }
+    });
 
     // 🔊 스피커 연결 패널 (대기 / 생중계) · setSinkId 지원 시 출력 스피커 선택 표시
     EO.bindSpeakerPanel('#camNode [data-spk="cam-idle"]', {
@@ -451,6 +462,7 @@
       label: 'CAM ' + st.cam,
       cam: st.cam,
       armed: !!st.armed,
+      sound: !!(EO.Sound && EO.Sound.armed),
       link: st.link,
       askedBy: from || ''
     }).then((rep) => {

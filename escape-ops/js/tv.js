@@ -58,6 +58,7 @@
       '<div class="tv-bg"></div>' +
       // 상단 UI(로고·룸코드·스피커·암전 버튼)는 두지 않는다 — 켜자마자 순수 검정
       '<div class="tv-wake" id="tvWake" aria-label="화면을 한 번 누르면 시작합니다"></div>' +
+      '<div class="tv-muted" id="tvMuted" hidden aria-hidden="true">🔇</div>' +
 
       '<div class="tv-main">' +
         '<div class="tv-timer-wrap">' +
@@ -93,9 +94,18 @@
   }
 
   function wire() {
-    // 화면 아무 곳이나 첫 터치 → 보이는 변화 없이 오디오 잠금 해제 + 조용히 전체화면
+    // 화면 아무 곳이나 터치 → 보이는 변화 없이 오디오 잠금 해제 + 조용히 전체화면.
+    //  · '순수 검정' 모드가 아닐 때(시계만·기본)는 #tvWake 가 탭을 받지 않으므로,
+    //    문서 전체에서 잡아 어떤 화면 상태에서도 첫 탭에 소리가 열리게 한다.
     const wake = EO.$('#tvWake');
-    if (wake) wake.addEventListener('pointerdown', wakeUp, { capture: true });
+    if (wake) {
+      wake.addEventListener('pointerdown', wakeUp, { capture: true });
+      wake.addEventListener('touchstart', wakeUp, { capture: true, passive: true });
+    }
+    ['pointerdown', 'touchstart', 'click', 'keydown'].forEach((ev) => {
+      try { document.addEventListener(ev, wakeUp, { capture: true, passive: true }); }
+      catch (e) { try { document.addEventListener(ev, wakeUp, { capture: true }); } catch (e2) { /* 무시 */ } }
+    });
     EO.$('#tvRoot').addEventListener('click', () => { if (st.blackout || st.ghostOn) setBlackout(false); });
     document.addEventListener('keydown', (e) => {
       if (e.key === 'f' || e.key === 'F') {
@@ -124,17 +134,22 @@
     const m = TV_MODES.indexOf(mode) >= 0 ? mode : 'black';
     st.display = m;
     applyDisplay();
-    if (m !== 'black') st.armed = true;   // 화면이 뜨는 순간부터 소리는 준비된 것으로 본다
+    // ⚠️ 여기서 st.armed 를 true 로 만들면 안 된다 — 실제 잠금 해제 없이 '준비됨'이 되어
+    //    모든 효과음이 조용히 건너뛰어진다(이전 버전의 무음 원인). 실제 상태만 반영한다.
+    st.armed = !!(EO.Sound && EO.Sound.armed);
     return m;
   }
 
+  // 🔊 어떤 화면 상태에서든 첫 제스처에 오디오를 실제로 열고, 이후 제스처에서는 다시 깨운다
   function wakeUp() {
-    if (!st.armed) {
-      st.armed = true;
+    if (EO.Sound && EO.Sound.unlock) {
+      try { EO.Sound.unlock(); } catch (e) { /* 무시 */ }
+    } else if (EO.Sound && EO.Sound.arm) {
       try { EO.Sound.arm(); } catch (e) { /* 무시 */ }
-      EO.Sound.testSpeaker; // no-op (참조 방지)
-      try { EO.Yt.load(); } catch (e) { /* 무시 */ }
     }
+    st.armed = !!(EO.Sound && EO.Sound.armed);
+    if (st.armed) hideMuted();
+    try { EO.Yt.load(); } catch (e) { /* 무시 */ }
     global.__EO_TV_WAKE = { at: Date.now(), mode: st.display, armed: !!st.armed };
     if (EO.fullscreen && !EO.fullscreen.isOn()) EO.fullscreen.request('wake');
   }
@@ -220,8 +235,9 @@
     }
     noiseScareAt = now;
     EO.Visual.noiseScare(EO.$('#fxLayer'));
-    if (st.armed) EO.Sound.noiseScare();
-    global.__EO_TV_NOISE_SCARE = { cam: cam || 0, volume: volume || 0, at: now, sound: !!st.armed };
+    st.armed = !!(EO.Sound && EO.Sound.armed);
+    const sounded = EO.Sound && EO.Sound.ready() ? (EO.Sound.noiseScare(), true) : false;
+    global.__EO_TV_NOISE_SCARE = { cam: cam || 0, volume: volume || 0, at: now, sound: sounded };
     return true;
   }
 
@@ -485,23 +501,53 @@
       bar.textContent = '힌트 · ' + msg.text;
       bar.classList.add('has');
     }
-    if (msg.tts && st.armed) {
-      EO.Sound.play('chime');
-      setTimeout(() => EO.Sound.speak(msg.text, { pitch: 0.35, rate: 0.82 }), 700);
-    } else if (!st.armed) {
-      EO.$('#tvArm').classList.remove('off');
+    // 예전엔 #tvArm 버튼을 참조했는데 그 버튼이 없어져 null 예외가 났다 — 소리 준비 여부만 확인한다
+    if (msg.tts) {
+      playSfx('chime');
+      setTimeout(() => { try { EO.Sound.speak(msg.text, { pitch: 0.35, rate: 0.82 }); } catch (e) { /* 무시 */ } }, 700);
     }
+  }
+
+  // 🌸 소리가 잠겨 있어 효과음을 놓쳤을 때만 잠짐 6초 작은 🔇 표시 (누구나 한 번 탭하면 사라짐)
+  let mutedTimer = 0;
+  function flashMuted() {
+    const el = EO.$('#tvMuted');
+    if (!el) return;
+    el.hidden = false;
+    el.classList.add('on');
+    clearTimeout(mutedTimer);
+    mutedTimer = setTimeout(() => { el.classList.remove('on'); el.hidden = true; }, 6000);
+  }
+  function hideMuted() {
+    const el = EO.$('#tvMuted');
+    if (!el) return;
+    clearTimeout(mutedTimer);
+    el.classList.remove('on');
+    el.hidden = true;
+  }
+
+  // 🔊 TV 효과음 재생 — 잠금이 풀린 상태에서만 시도하고, 못 내면 기록을 남긴다
+  function playSfx(name, loop) {
+    if (!EO.Sound) return false;
+    st.armed = !!EO.Sound.armed;
+    if (!EO.Sound.ready()) {
+      global.__EO_TV_SOUND_DROPPED = { name: name, at: Date.now(), armed: !!EO.Sound.armed,
+        ctx: (EO.Sound.webAudioState ? EO.Sound.webAudioState().state : 'none') };
+      flashMuted();
+      return false;
+    }
+    try { return EO.Sound.play(name, { loop: !!loop }); } catch (e) { return false; }
   }
 
   function applyFx(msg) {
     const layer = EO.$('#fxLayer');
-    if (msg.kind === 'sound') { if (st.armed) EO.Sound.play(msg.sound, { loop: !!msg.loop }); }
+    if (msg.kind === 'sound') playSfx(msg.sound, !!msg.loop);
     else if (msg.kind === 'flash') EO.Visual.flash(layer);
     else if (msg.kind === 'strobe') EO.Visual.strobe(layer, msg.pattern, null);
     else if (msg.kind === 'glitch') EO.Visual.glitch(layer);
     else if (msg.kind === 'blackout') EO.Visual.blackout(layer, (msg.dur === undefined || msg.dur === null) ? 4500 : msg.dur);
     else if (msg.kind === 'blackout_off') EO.Visual.blackoutOff();
-    else if (msg.kind === 'alert') { EO.Visual.alert(layer, '긴급 경고'); if (st.armed) EO.Sound.play('siren'); }
+    else if (msg.kind === 'alert') { EO.Visual.alert(layer, '긴급 경고'); playSfx('siren'); }
     else if (msg.kind === 'ghost') EO.Visual.ghost(layer, msg.ghost || msg.art || 'noise_ghost', { ms: msg.ms });
     else if (msg.kind === 'ghost_off') EO.Visual.ghostOff();
     else if (msg.kind === 'whisper_name') EO.Sound.whisperName(msg.name, { text: msg.text });

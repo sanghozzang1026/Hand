@@ -362,6 +362,11 @@
         if (typeof opts.shouldEnter === 'function') {
           try { if (!opts.shouldEnter()) return; } catch (e) { /* 무시 */ }
         }
+        // 🔊 전체화면 전환이 오디오 잠금 해제를 방해하지 않도록, 같은 제스처 안에서 먼저 소리를 깨운다
+        try {
+          const s = global.EO && global.EO.Sound;
+          if (s && s.unlock && (!s.armed || (s.webAudioState && s.webAudioState().state !== 'running'))) s.unlock();
+        } catch (e) { /* 무시 */ }
         self.request('gesture');   // 제스처 안에서 동기 호출해야 브라우저가 허용한다
       };
       const evs = ['pointerdown', 'touchstart', 'click', 'keydown'];
@@ -380,6 +385,11 @@
           if (document.body) document.body.classList.toggle('eo-fs', on);
         } catch (e) { /* 무시 */ }
         global.__EO_FULLSCREEN_CHANGE = { on: on, at: Date.now() };
+        // iOS 는 전체화면 전환에서 오디오 세션을 다시 잠근다 — 돌아오면 조용히 다시 깨운다
+        try {
+          const s = global.EO && global.EO.Sound;
+          if (s && s.armed && s.revive) setTimeout(() => { try { s.revive(); } catch (e) { /* 무시 */ } }, 80);
+        } catch (e) { /* 무시 */ }
       };
       ['fullscreenchange', 'webkitfullscreenchange'].forEach((ev) => document.addEventListener(ev, onChange));
       global.__EO_FS_AUTO = { at: Date.now(), bound: evs, silent: true };
