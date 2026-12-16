@@ -17,9 +17,24 @@
 
   var isMobile = function () { return window.matchMedia("(max-width: 860px)").matches; };
 
+  /* 모바일에서는 하단 시트가 지도를 가리므로 그만큼 여백을 두고 확대한다 */
+  function fitOptions(extra) {
+    var o = { duration: 0.8 };
+    if (isMobile()) {
+      var sheet = document.getElementById("sidebar");
+      var h = sheet ? sheet.offsetHeight : 160;
+      o.paddingTopLeft = [8, 8];
+      o.paddingBottomRight = [8, h + 8];
+      if (extra && extra.maxZoom) o.maxZoom = extra.maxZoom;
+    } else if (extra && extra.maxZoom) {
+      o.maxZoom = extra.maxZoom;
+    }
+    return o;
+  }
+
   /* ── 지도 ─────────────────────────────────────────── */
   var map = L.map("map", {
-    zoomControl: true, minZoom: 10, maxZoom: 19, zoomSnap: 0.5,
+    zoomControl: true, minZoom: 9, maxZoom: 19, zoomSnap: 0.5,
     attributionControl: true, zoomAnimation: true, tap: true
   }).setView([37.5665, 126.978], 11);
   map.zoomControl.setPosition("bottomright");
@@ -142,7 +157,7 @@
           var n = cluster.getChildCount();
           var size = n < 10 ? 34 : n < 40 ? 42 : n < 120 ? 48 : 54;
           return L.divIcon({
-            html: '<div class="cluster' + (mixed ? " multi" : "") + '" style="--c:' + col + ';font-size:' + Math.round(size / 3) + 'px">' + n + "</div>",
+            html: '<div class="cluster' + (mixed ? " multi" : "") + '" style="--c:' + col + ';font-size:' + Math.round(size / 3.4) + 'px">' + n + "<small>곳</small></div>",
             className: "cluster-wrap", iconSize: [size, size]
           });
         }
@@ -290,7 +305,9 @@
     if (currentGu) {
       var b = boundsOfGu(currentGu);
       if (b && opts.fly !== false) {
-        map.flyToBounds(b.pad(0.06), { duration: 0.8, maxZoom: 14.5 });
+        var fo = fitOptions({ maxZoom: 14.5 });
+        fo.duration = 0.8;
+        map.flyToBounds(b.pad(0.05), fo);
       }
       introEl.hidden = false;
       introEl.innerHTML = "<strong>" + currentGu + "</strong> · " + metaByGu[currentGu].region +
@@ -299,7 +316,7 @@
     } else {
       introEl.hidden = true;
       subtitleEl.textContent = "구를 고르면 그 구의 10곳으로 확대됩니다";
-      if (opts.fly !== false) map.flyToBounds(L.geoJSON(GU).getBounds().pad(0.03), { duration: 0.8 });
+      if (opts.fly !== false) map.flyToBounds(L.geoJSON(GU).getBounds(), fitOptions());
     }
     closePopup();
     markSelected(null);
@@ -318,7 +335,9 @@
       var list = renderList();
       if (query && list.length) {
         var b = L.latLngBounds(list.map(function (p) { return [p.y, p.x]; }));
-        map.flyToBounds(b.pad(0.25), { duration: 0.7, maxZoom: 16 });
+        var so = fitOptions({ maxZoom: 16 });
+        so.duration = 0.7;
+        map.flyToBounds(b.pad(0.12), so);
         subtitleEl.textContent = '"' + query + '" 검색 결과 ' + list.length + "곳";
       } else if (!query) {
         subtitleEl.textContent = currentGu ? currentGu + " 10곳을 지도에서 보고 있어요" : "구를 고르면 그 구의 10곳으로 확대됩니다";
@@ -367,7 +386,7 @@
   renderChips();
   renderList();
   syncLabels();
-  map.fitBounds(L.geoJSON(GU).getBounds().pad(0.03));
+  map.fitBounds(L.geoJSON(GU).getBounds(), fitOptions());
   map.on("popupclose", function () { markSelected(null); });
 
   /* 검증용 훅 */
