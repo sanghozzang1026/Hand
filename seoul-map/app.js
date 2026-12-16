@@ -24,11 +24,10 @@
   }).setView([37.5665, 126.978], 11);
   map.zoomControl.setPosition("bottomright");
 
-  var LIGHT_TILES = "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png";
-  var DARK_TILES = "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png";
-  var ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>';
-
-  var tileLayer = L.tileLayer(LIGHT_TILES, { attribution: ATTR, maxZoom: 19, detectRetina: true, subdomains: "abcd" }).addTo(map);
+  var ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> 기여자';
+  var tileLayer = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    attribution: ATTR, maxZoom: 19, crossOrigin: true
+  }).addTo(map);
 
   /* ── 구 경계 ───────────────────────────────────────── */
   var guLayer = L.geoJSON(GU, {
@@ -129,7 +128,7 @@
   var group = useCluster
     ? L.markerClusterGroup({
         maxClusterRadius: 42,
-        disableClusteringAtZoom: 15,
+        disableClusteringAtZoom: 13,
         showCoverageOnHover: false,
         spiderfyOnMaxZoom: false,
         removeOutsideVisibleBounds: true,
@@ -295,7 +294,7 @@
       }
       introEl.hidden = false;
       introEl.innerHTML = "<strong>" + currentGu + "</strong> · " + metaByGu[currentGu].region +
-        "권역 — " + esc(metaByGu[currentGu].intro) + " <br>이 구의 10곳을 번호 순서대로 담았어요.";
+        "권역 — " + esc(metaByGu[currentGu].intro) + ". <br>이 구의 10곳을 번호 순서대로 담았어요.";
       subtitleEl.textContent = currentGu + " 10곳을 지도에서 보고 있어요";
     } else {
       introEl.hidden = true;
@@ -349,7 +348,6 @@
     document.body.classList.toggle("dark", dark);
     document.documentElement.classList.toggle("dark", dark);
     themeBtn.textContent = dark ? "☀️" : "🌙";
-    tileLayer.setUrl(dark ? DARK_TILES : LIGHT_TILES);
     try { localStorage.setItem("seoul250-theme", dark ? "dark" : "light"); } catch (e) {}
   }
   themeBtn.addEventListener("click", function () {

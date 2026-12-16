@@ -227,3 +227,7 @@ button{font:inherit; color:inherit; cursor:pointer}
   .card-links{grid-template-columns:1fr 1fr 1fr}
   .leaflet-popup-content{width:214px !important}
 }
+
+/* 다크 모드: OSM 타일을 색반전 필터로 어둡게 */
+.dark .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.88) contrast(.92) saturate(.85)}
+.dark .leaflet-container{background:#0e1420}
