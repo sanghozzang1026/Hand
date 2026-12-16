@@ -155,9 +155,9 @@
           var mixed = Object.keys(gus).length > 1;
           var col = mixed ? "#2563eb" : metaByGu[kids[0].options.gu].color;
           var n = cluster.getChildCount();
-          var size = n < 10 ? 34 : n < 40 ? 42 : n < 120 ? 48 : 54;
+          var size = n < 5 ? 32 : n < 15 ? 40 : n < 40 ? 48 : 56;
           return L.divIcon({
-            html: '<div class="cluster' + (mixed ? " multi" : "") + '" style="--c:' + col + ';font-size:' + Math.round(size / 3.4) + 'px">' + n + "<small>곳</small></div>",
+            html: '<div class="cluster' + (mixed ? " multi" : "") + '" style="--c:' + col + ';font-size:' + Math.round(size / 3.1) + 'px">' + n + (n >= 10 ? "<small>곳</small>" : "") + "</div>",
             className: "cluster-wrap", iconSize: [size, size]
           });
         }
