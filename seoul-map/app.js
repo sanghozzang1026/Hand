@@ -272,16 +272,19 @@
     if (!p) return;
     var mk = markerByKey[id];
     if (isMobile()) toggleSheet(true);
-    map.flyTo([p.y, p.x], Math.max(map.getZoom(), 16), { duration: 0.75 });
+    var targetZoom = Math.max(map.getZoom(), 16);
+    map.flyTo([p.y, p.x], targetZoom, { duration: 0.7 });
     markSelected(id);
     if (mk) {
-      setTimeout(function () {
-        if (useCluster && group.zoomToShowLayer) {
-          group.zoomToShowLayer(mk, function () { mk.openPopup(); });
-        } else {
-          mk.openPopup();
-        }
-      }, 260);
+      /* 클러스터 해제 줌(13) 이상으로 확대하므로, 이동이 끝난 뒤 바로 팝업을 연다 */
+      var opened = false;
+      var open = function () {
+        if (opened) return;
+        opened = true;
+        mk.openPopup();
+      };
+      map.once("moveend", function () { setTimeout(open, 60); });
+      setTimeout(open, 1100);
     }
     Array.prototype.forEach.call(listEl.children, function (li) {
       var b = li.querySelector(".place-item");
