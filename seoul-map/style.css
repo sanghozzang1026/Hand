@@ -242,3 +242,8 @@ button{font:inherit; color:inherit; cursor:pointer}
   .leaflet-bottom.leaflet-right{margin-bottom:calc(44dvh + 6px)}
   body.sheet-collapsed .leaflet-bottom.leaflet-right{margin-bottom:calc(158px + 6px)}
 }
+
+/* Leaflet 기본 문단 여백보다 우선 */
+.leaflet-popup-content .card-desc{margin:0 0 9px}
+.leaflet-popup-content .card-title{margin:5px 0 0}
+.leaflet-popup-content .card-cat{margin-top:6px}
