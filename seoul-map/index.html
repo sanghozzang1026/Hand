@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>서울 250 · 25개 구 갈 만한 곳 지도</title>
+<meta name="description" content="서울 25개 구별 갈 만한 곳 10곳씩, 총 250곳을 실제 좌표로 담은 인터랙티브 지도. 확대하고 핀을 눌러 장소 정보와 네이버·카카오·구글 지도 링크를 확인하세요.">
+<meta name="theme-color" content="#111827">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%97%BA%EF%B8%8F%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <header id="topbar">
+    <div class="brand">
+      <div class="logo">서울<span>250</span></div>
+      <div class="brand-text">
+        <h1>서울 25개 구 · 갈 만한 곳 250</h1>
+        <p id="subtitle">구를 고르면 그 구의 10곳으로 확대됩니다</p>
+      </div>
+    </div>
+    <div class="searchbox">
+      <span class="ic">🔍</span>
+      <input id="search" type="search" inputmode="search" autocomplete="off"
+             placeholder="장소 · 동 · 구 이름으로 찾기 (예: 익선동, 한강, 노원구)">
+      <button id="searchClear" type="button" aria-label="검색어 지우기" hidden>✕</button>
+    </div>
+    <div class="top-actions">
+      <button id="btnReset" class="icon-btn" type="button" title="서울 전체 보기" aria-label="서울 전체 보기">⤢</button>
+      <button id="btnTheme" class="icon-btn" type="button" title="지도 테마 바꾸기" aria-label="지도 테마 바꾸기">🌙</button>
+    </div>
+  </header>
+
+  <div id="main">
+    <aside id="sidebar" aria-label="구 선택과 장소 목록">
+      <button id="sheetHandle" type="button" aria-label="목록 접기/펼치기">
+        <span class="bar"></span>
+      </button>
+      <div class="side-head">
+        <div class="side-title">
+          <strong id="listTitle">서울 전체</strong>
+          <span id="listCount" class="count"></span>
+        </div>
+        <div class="region-legend" id="regionLegend" aria-hidden="true"></div>
+      </div>
+      <nav id="chips" class="chips" aria-label="25개 구 빠른 선택"></nav>
+      <div id="guIntro" class="gu-intro" hidden></div>
+      <ul id="placeList" class="place-list"></ul>
+      <p id="emptyState" class="empty" hidden>검색 결과가 없어요. 다른 이름으로 찾아보세요.</p>
+      <footer class="side-foot">
+        <span>📍 실제 지도 조회 좌표 · 구 경계: 통계청 기준</span>
+      </footer>
+    </aside>
+    <div id="map" role="application" aria-label="서울 250곳 지도"></div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
