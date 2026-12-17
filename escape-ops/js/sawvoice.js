@@ -12,7 +12,9 @@
       · 0~24초 내내 깔림 · RMS -10dBFS · 크레스트 10dB · 클리핑 9,612샘플(강한 리미팅)
       · 50~400Hz에 에너지 집중, 3.5kHz 위 -13dB·6kHz 위 -23dB로 급감(전화/라디오 대역)
       · F0 66~100Hz(낮은 남성) · 저역 럼블 + 금속성 변조 + 검은 잔향
-      → 프리셋 deep : 0.60배 피치 다운 + 저역 +8dB + 3.4kHz 컷 + 테이프 변조 + 다크 리버브
+      → 프리셋 deep : 0.60배 피치 다운 + 저역 +8dB · 230Hz +4.5dB + 3.1kHz 컷 + 테이프 변조 + 다크 리버브
+        (변조 결과를 ref2와 같은 1/3대역으로 재어 보면 700Hz 이하 ±4dB · 3.5~6kHz -25dB 로 거의 같다.
+         1.2~3.5kHz 만 ref2(음악 섞인 믹스)보다 6dB 밝게 남겼다 — 한국어가 또렷하게 들리도록)
 
    두 프리셋 모두 마이크로 말한 소리를 통째로 통과시켜, 관제실에서 누른 즉시
    TV·CAM 스피커로 같은 변조 음성이 나가게 한다. (16kHz 모노 WAV → base64 → MQTT)
@@ -20,7 +22,7 @@
 (function (global) {
   'use strict';
 
-  const SR = 16000;          // 송출 샘플레이트 — 3.4kHz 위를 잘라내므로 충분하고 용량이 작다
+  const SR = 16000;          // 송출 샘플레이트 — 3.1kHz 위를 잘라내므로 충분하고 용량이 작다
   const MAX_MS = 10000;      // 녹음 최대 길이 (MQTT 1MB 한도 안)
   const ENV_HZ = 50;         // 턱 애니메이션용 음량 엔벨로프 주기
 
@@ -31,10 +33,10 @@
       pitch: 0.60,
       drive: 3.2, outCeil: 0.94,
       lowGain: 8, lowFreq: 110,
-      midGain: 3, midFreq: 265,
-      nasalGain: -3.5, nasalFreq: 950,
+      midGain: 4.5, midFreq: 230,
+      nasalGain: -4, nasalFreq: 950,
       airGain: 0, airFreq: 2600,
-      hp: 55, lp: 3400, lp2: 5200,
+      hp: 55, lp: 3100, lp2: 5200,
       amHz: 43, amDepth: 0.30,
       wowHz: 0.55, wowMs: 1.7,
       reverb: 0.24, revMs: 1600, revLp: 2600,
