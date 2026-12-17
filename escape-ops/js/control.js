@@ -3091,6 +3091,17 @@
     if (!clip.b64) return false;
     const target = sawTargetValue();
     const label = GS_TARGET_LABEL[target] || target;
+    const sec = (clip.dur || 0).toFixed(1);
+    // 연결이 끊겼으면 조용히 삼키지 않고 알린다 (관제실에서만 들리고 끝나면 큰일)
+    if (!bus.connected) {
+      EO.toast('📡 브로커 연결이 끊겨 송출 실패 · 연결되면 🔁 다시 송출을 누르세요', { tone: 'warn', ms: 4200 });
+      addLog('🎙️ 직쏘 변조 음성 송출 실패 · 브로커 연결 끊김', 'warn');
+      if (st.preview !== false) {
+        try { EO.Sound.playSamples(clip.samples, clip.sr, { volume: 1 }); } catch (e) { /* 무시 */ }
+      }
+      global.__EO_SAW_CLIP_FAIL = { reason: 'offline', dur: Math.round((clip.dur || 0) * 1000), at: Date.now() };
+      return false;
+    }
     // 화면이 아직 없으면 빌리 화면부터 띄운다 — 소리와 화면이 같이 가야 한다
     if (!st.sawLive) { try { previewSaw(true); } catch (e) { /* 무시 */ } }
     const msg = {
@@ -3100,7 +3111,6 @@
     };
     if (st.sawTimer) msg.startTimer = true;
     bus.pub('s', msg);
-    const sec = (clip.dur || 0).toFixed(1);
     const pInfo = EO.SawVoice ? EO.SawVoice.presetInfo(clip.preset) : { label: clip.preset || '' };
     addLog('🎙️ 직쏘 변조 음성 ' + sec + 's · ' + pInfo.label + (resend ? ' (다시)' : '') + ' → ' + label, 'warn', 'effect');
     EO.toast('🎙️ 직쏘 변조 음성 송출 · ' + sec + '초 → ' + label, { ms: 2600, tone: 'warn' });
