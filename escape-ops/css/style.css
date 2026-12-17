@@ -3223,6 +3223,35 @@ body.staff-gated .staff-main { display: none; }
 .saw-chip em { font-style: normal; font-size: 10px; color: var(--faint); }
 .saw-chip b { color: var(--blood2); font-size: 13px; line-height: 1; padding: 0 2px; }
 .saw-chip.on { border-color: var(--blood2); background: #2a0d16; }
+
+/* 🎙️ 직쏘 변조 녹음 (2026-12-17) */
+.saw-row.saw-microw { align-items: center; }
+.saw-row.saw-microw #btnSawRec { flex: 1 1 150px; }
+.saw-row.saw-microw #btnSawRecResend { flex: 0 1 auto; }
+.saw-rec {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .2px;
+  color: var(--faint);
+  white-space: nowrap;
+}
+.saw-rec.on { color: #ff5b74; }
+.saw-rec.on::before { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #ff2d4d; margin-right: 5px; vertical-align: 1px; animation: sawRecBlink .9s steps(2, start) infinite; }
+.saw-rec.busy { color: #ffd479; }
+.btn.rec { border-color: #ff2d4d !important; color: #fff !important; background: linear-gradient(180deg, #b8122b, #7c0a1c) !important; }
+@keyframes sawRecBlink { 0%, 100% { opacity: 1; } 50% { opacity: .25; } }
+.saw-presets { gap: 4px; }
+.saw-presets .chip {
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--line2);
+  background: #0d1017;
+  color: var(--ink);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.saw-presets .chip.active { background: linear-gradient(180deg, #d4142f, #8f0b1f); border-color: #e2203a; color: #fff; }
+.saw-tip { margin: 6px 0 0; font-size: 10.5px; line-height: 1.5; color: var(--faint); }
 .saw-empty { font-size: 11px; color: var(--faint); }
 .sel-mini {
   min-height: 30px;

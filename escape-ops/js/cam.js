@@ -383,6 +383,10 @@
     } else if (msg.k === 'tv_saw_voice') {
       if (!targeted(msg.target)) return;
       camSawVoice(msg);
+    } else if (msg.k === 'tv_saw_clip') {
+      // 🎙️ 관제실 마이크로 만든 직쏘 변조 음성 — 이 폰 스피커로도 같은 소리
+      if (!targeted(msg.target)) return;
+      camSawClip(msg);
     } else if (msg.k === 'tv_saw_glitch') {
       if (!targeted(msg.target)) return;
       camSawGlitch(msg);
@@ -663,6 +667,19 @@
     }
     const r = EO.Visual.sawVoice({ text: msg.text || '안녕하신가.' });
     global.__EO_CAM_SAW_VOICE = { ok: !!r, at: Date.now() };
+    if (global.__EO_CAM_SAW) global.__EO_CAM_SAW.spoke = true;
+    return r;
+  }
+
+  function camSawClip(msg) {
+    msg = msg || {};
+    if (!EO.Visual.sawOn()) {
+      camSawStart({ names: (global.__EO_CAM_SAW || {}).names || [], name: msg.name || '', blackout: msg.blackout !== false });
+    }
+    const r = EO.Visual.sawClip(msg.b64 || msg.data, msg.mime || 'audio/wav', {
+      dur: msg.dur, preset: msg.preset, text: msg.text
+    });
+    global.__EO_CAM_SAW_CLIP = { ok: !!r, dur: Number(msg.dur) || 0, at: Date.now(), len: String(msg.b64 || '').length };
     if (global.__EO_CAM_SAW) global.__EO_CAM_SAW.spoke = true;
     return r;
   }

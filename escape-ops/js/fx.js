@@ -377,7 +377,10 @@
     door_knock_real:     { url: './assets/sfx/door_knock_real.mp3',     label: '나무문 노크',            icon: '🚪' },
     iron_gate:           { url: './assets/sfx/iron_gate.mp3',           label: '녹슨 철문 삐걱',         icon: '⛓️' },
     siren_zombie:        { url: './assets/sfx/siren_zombie.mp3',        label: '사일런트힐 사이렌',      icon: '🚨' },
-    saw_voice:           { url: './assets/sfx/saw_voice.mp3',           label: '직쏘 원음',              icon: '🤡' }
+    saw_voice:           { url: './assets/sfx/saw_voice.mp3',           label: '직쏘 원음',              icon: '🤡' },
+    // 🎬 상호님이 보낸 레퍼런스 영상 2편에서 뽑아낸 직쏘 목소리 (2026-12-17)
+    saw_ref_whisper:     { url: './assets/sfx/saw_ref_whisper.mp3',     label: '직쏘 속삭임 (영상1)',    icon: '🤫' },
+    saw_ref_deep:        { url: './assets/sfx/saw_ref_deep.mp3',        label: '직쏘 심연 (영상2)',      icon: '🌑' }
   };
 
   // './assets/sfx/x.mp3' → 페이지(escape-ops/index.html) 기준 절대 URL
@@ -474,6 +477,18 @@
     } catch (e) { return null; }
   }
 
+  // 🎬 직쏘 전용 — 레퍼런스 영상 2의 낮은 남성 목소리에 가장 가까운 한국어 보이스를 고른다.
+  //    (아이폰 기본은 유나(여성) 하나뿐이라, 남성 보이스가 깔린 기기에서만 갈아탄다)
+  function koVoiceLow() {
+    try {
+      const voices = speechSynthesis.getVoices() || [];
+      const ko = voices.filter((v) => /^ko/i.test(v.lang));
+      if (!ko.length) return null;
+      const male = ko.find((v) => /(male|man|남|minsu|minsang|jinho|sanghoon|junho)/i.test(String(v.name || '')));
+      return male || koVoice();
+    } catch (e) { return koVoice(); }
+  }
+
   function speakSafe(u) {
     if (!('speechSynthesis' in global) || !u) return false;
     const busy = !!(speechSynthesis.speaking || speechSynthesis.pending);
@@ -549,6 +564,16 @@
   function pureMime(mime) {
     const m = String(mime || '').split(';')[0].trim().toLowerCase();
     return /^audio\/[a-z0-9.+-]+$/.test(m) ? m : 'audio/webm';
+  }
+
+  // base64 → Uint8Array (직쏘 변조 음성 수신용)
+  function b64ToBytes(b64) {
+    try {
+      const bin = atob(String(b64 || ''));
+      const out = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out;
+    } catch (e) { return null; }
   }
 
   // base64 → Uint8Array → Blob → ObjectURL (iOS Safari 호환)
@@ -1029,6 +1054,49 @@
       };
     },
 
+    // 🎙️ 직쏘 변조 음성 — base64/WAV 를 AudioBuffer 로 디코딩해 바로 재생한다.
+    // (수신측 TV·폰은 별도 디코딩 라이브러리 없이 브라우저 기본 디코더만 쓴다)
+    decode(ab) {
+      const ctx = audioCtx();
+      if (!ctx || !ab) return Promise.resolve(null);
+      return new Promise((resolve) => {
+        let done = false;
+        const ok = (b) => { if (!done) { done = true; resolve(b || null); } };
+        try {
+          const p = ctx.decodeAudioData(ab, ok, () => ok(null));
+          if (p && typeof p.then === 'function') p.then(ok, () => ok(null));
+        } catch (e) { ok(null); }
+      });
+    },
+
+    // 이미 만들어진 AudioBuffer 를 그대로 재생 (직쏘 변조 음성 · 녹음 미리듣기)
+    playBufferData(buf, opts) {
+      opts = opts || {};
+      const ctx = audioCtx();
+      if (!ctx || !buf) return false;
+      playbackSession();
+      const out = Object.assign({ volume: opts.volume === undefined ? 1 : opts.volume }, opts);
+      if (ctx.state === 'running') return this.startBuffer(ctx, 'saw_clip', buf, out);
+      const p = Promise.resolve(ctx.resume ? ctx.resume() : null);
+      p.catch(() => { /* 무시 */ }).then(() => {
+        if (ctx.state !== 'running') resumeCtx(ctx);
+        this.startBuffer(ctx, 'saw_clip', buf, out);
+      });
+      return true;
+    },
+
+    // Float32Array 샘플을 바로 재생 (관제실에서 방금 만든 변조 음성 미리듣기)
+    playSamples(data, sr, opts) {
+      const ctx = audioCtx();
+      if (!ctx || !data || !data.length) return false;
+      let buf = null;
+      try {
+        buf = ctx.createBuffer(1, data.length, sr || ctx.sampleRate);
+        buf.getChannelData(0).set(data);
+      } catch (e) { return false; }
+      return this.playBufferData(buf, opts);
+    },
+
     /* ---------- 출력 스피커 선택 (setSinkId · 안드로이드 크롬 / PC) ---------- */
 
     sinkSupported() {
@@ -1258,7 +1326,7 @@
       u.rate = opts.rate === undefined ? 0.78 : opts.rate;
       u.pitch = opts.pitch === undefined ? 0.58 : opts.pitch;
       u.volume = opts.volume === undefined ? 1 : opts.volume;
-      const ko = koVoice();
+      const ko = opts.male ? koVoiceLow() : koVoice();
       if (ko) u.voice = ko;
       speechSynthesis.speak(u);
       return u;
@@ -1278,7 +1346,7 @@
         u.rate = rate;
         u.pitch = pitch;
         u.volume = vol;
-        const ko = koVoice();
+        const ko = opts.male ? koVoiceLow() : koVoice();
         if (ko) u.voice = ko;
         speakSafe(u);   // 말 중일 때만 취소 + 70ms 뒤 speak (iOS 에서 새 발화가 씹히지 않게)
         let echoAt = 0;
@@ -1291,7 +1359,7 @@
           const echoVol = opts.echoVolume === undefined ? 0.42 : Math.max(0, Number(opts.echoVolume) || 0);
           echoAt = Date.now() + delay;
           setTimeout(() => {
-            try { this.utter(tail, { pitch: Math.max(0.1, pitch - 0.12), rate: rate * 0.94, volume: vol * echoVol }); }
+            try { this.utter(tail, { pitch: Math.max(0.1, pitch - 0.12), rate: rate * 0.94, volume: vol * echoVol, male: !!opts.male }); }
             catch (e) { /* 무시 */ }
           }, delay);
         }
@@ -2799,6 +2867,8 @@
       this.lastT = undefined;
       this.idleSeed = Math.random() * 10;
       this.blinkAt = 0;
+      this.clipEnv = null;
+      this.clipAt = 0;
 
       const n = document.createElement('div');
       n.className = 'fx fx-saw';
@@ -2860,6 +2930,7 @@
       this.speaking = true;
       this.phase = 'speak';
       this.speakCount++;
+      this.clipEnv = null;      // TTS 로 말할 때는 절차적 턱 움직임
       const seq = ++this.speakSeq;
       // 직쏘 원음처럼 아주 낮고 묵직하게(0.74배속) 읽는 시간 — 대사 길이에 맞춰 턱이 움직인다
       const len = Array.from(say).length;
@@ -2877,7 +2948,7 @@
       try { Sound.wind(1500, 0.22); } catch (e) { /* 무시 */ }
       try {
         Sound.speakEcho(say, {
-          pitch: 0.58, rate: 0.78, volume: 1,
+          pitch: 0.58, rate: 0.78, volume: 1, male: true,
           echoDelay: Math.max(900, Math.min(3400, 700 + len * 70))
         });
       } catch (e) { /* 무시 */ }
@@ -2895,6 +2966,7 @@
       this.speaking = true;
       this.phase = 'speak';
       this.speakCount++;
+      this.clipEnv = null;
       const seq = ++this.speakSeq;
       let durMs = 2870;
       try {
@@ -2913,11 +2985,63 @@
       try { played = Sound.play('saw_voice', { volume: opts.volume === undefined ? 1 : opts.volume }); } catch (e) { /* 무시 */ }
       if (!played) {
         // 파일을 못 읽으면 같은 대사를 낮은 톤으로 대신 말한다
-        try { Sound.speakEcho(say, { pitch: 0.58, rate: 0.78, volume: 1, echoDelay: 1100 }); } catch (e) { /* 무시 */ }
+        try { Sound.speakEcho(say, { pitch: 0.58, rate: 0.78, volume: 1, male: true, echoDelay: 1100 }); } catch (e) { /* 무시 */ }
       }
       this.tapeBed(durMs);
       this.endSpeakAfter(durMs, seq);
       return played;
+    },
+
+    /* ---------- 🎙️ 관제실 마이크로 만든 직쏘 변조 음성 (WAV base64) ----------
+       상호님이 관제실에서 아무 말이나 녹음하면, 두 레퍼런스 영상의 결(저음·금속·테이프·다크 리버브)을
+       통과한 음성이 TV·폰 스피커로 그대로 나간다. 턱은 실제 음량 엔벨로프를 따라 움직인다. */
+    clip(b64, mime, opts) {
+      opts = opts || {};
+      if (!this.node || !this.node.isConnected) return false;
+      if (this.phase === 'glitch' || this.phase === 'off') return false;
+      const data = String(b64 || '');
+      if (!data) return false;
+      const say = String(opts.text || '직쏘 변조 음성');
+      this.text = say;
+      this.speaking = true;
+      this.phase = 'speak';
+      this.speakCount++;
+      this.clipEnv = null;
+      const seq = ++this.speakSeq;
+      const at = Date.now();
+      if (global.__EO_SAW) {
+        Object.assign(global.__EO_SAW, {
+          phase: 'speak', speaking: true, waiting: false, spoken: true,
+          text: say, spokenText: say, speakCount: this.speakCount,
+          speakAt: at, jawMoving: true,
+          voice: 'clip', voiceFile: false, clipPreset: opts.preset || '',
+          clipMs: Number(opts.dur) || 0
+        });
+      }
+      const bytes = b64ToBytes(data);
+      if (!bytes || !bytes.length) return false;
+      const ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+      Sound.decode(ab).then((buf) => {
+        if (seq !== this.speakSeq) return;            // 그 사이 새 대사가 시작됐다
+        if (!buf) { this.phase = 'live'; this.speaking = false; return; }
+        const durMs = Math.max(300, buf.duration * 1000);
+        try {
+          const SV = global.EO && global.EO.SawVoice;
+          this.clipEnv = (SV && SV.envelope) ? SV.envelope(buf.getChannelData(0), buf.sampleRate) : null;
+        } catch (e) { this.clipEnv = null; }
+        this.clipAt = Date.now();
+        let played = false;
+        try { played = Sound.playBufferData(buf, { volume: opts.volume === undefined ? 1 : opts.volume }); } catch (e) { /* 무시 */ }
+        if (global.__EO_SAW_CLIP) {
+          global.__EO_SAW_CLIP = { ok: !!played, dur: Math.round(durMs), preset: opts.preset || '', at: Date.now() };
+        }
+        this.endSpeakAfter(durMs + 160, seq);
+      }).catch(() => {
+        if (seq !== this.speakSeq) return;
+        this.phase = 'live';
+        this.speaking = false;
+      });
+      return true;
     },
 
     // 말이 끝나면 턱을 닫고 다시 조용히 기다린다 (화면은 그대로)
@@ -2927,6 +3051,8 @@
         if (this.phase !== 'speak') return;
         this.speaking = false;
         this.phase = 'live';
+        this.clipEnv = null;
+        this.clipAt = 0;
         if (global.__EO_SAW) {
           global.__EO_SAW.speaking = false;
           global.__EO_SAW.phase = 'live';
@@ -2995,6 +3121,8 @@
       this.phase = 'glitch';
       this.glitching = true;
       this.speaking = false;
+      this.clipEnv = null;
+      this.clipAt = 0;
       try { speechSynthesis.cancel(); } catch (e) { /* 무시 */ }
       if (this.tapeNode) { try { this.tapeNode.g.disconnect(); } catch (e) { /* 무시 */ } this.tapeNode = null; }
       if (this.raf) { cancelAnimationFrame(this.raf); this.raf = 0; }
@@ -3057,7 +3185,13 @@
       // 턱 — 말할 때는 발화 리듬, 기다릴 때는 숨 쉬듯 아주 미세하게
       let targetJaw;
       if (this.phase === 'speak') {
-        targetJaw = this.speechEnv(t);
+        // 🎙️ 녹음 변조 음성은 실제 음량 엔벨로프를 그대로 따라 턱이 움직인다
+        let le = null;
+        if (this.clipEnv && this.clipAt) {
+          const i = Math.floor(((Date.now() - this.clipAt) / 1000) * 50);
+          if (i >= 0 && i < this.clipEnv.length) le = 0.10 + 0.90 * this.clipEnv[i];
+        }
+        targetJaw = le === null ? this.speechEnv(t) : Math.min(1, le);
       } else {
         const br = Math.sin(t * 0.82 + this.idleSeed) * 0.5 + 0.5;
         targetJaw = 0.010 + 0.016 * br;
@@ -3367,6 +3501,8 @@
       this.glitching = false;
       this.jawOpen = 0;
       this.jawTarget = 0;
+      this.clipEnv = null;
+      this.clipAt = 0;
       this.speakSeq++;
       if (this.tapeNode) { try { this.tapeNode.g.disconnect(); } catch (e) { /* 무시 */ } this.tapeNode = null; }
       if (n) { try { n.remove(); } catch (e) { /* 무시 */ } }
@@ -3973,6 +4109,7 @@
     saw(opts) { return Saw.start(opts); },
     sawSpeak(text, opts) { return Saw.speak(text, opts); },
     sawVoice(opts) { return Saw.voice(opts); },
+    sawClip(b64, mime, opts) { return Saw.clip(b64, mime, opts); },
     sawGlitch(opts) { return Saw.glitchOff(opts); },
     sawStop() { return Saw.stop(); },
     sawOn() { return !!Saw.node && Saw.node.isConnected; },
@@ -4477,13 +4614,16 @@
       return '';
     },
 
-    async start() {
+    async start(opts) {
+      opts = opts || {};
       if (this.active) return false;
       if (!this.supported()) return false;
       if (!this.stream) {
         recordSession();   // 🎙 마이크를 열기 직전에 input 가능한 세션으로 올린다
         try {
-          this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+          this.stream = await navigator.mediaDevices.getUserMedia({
+            audio: opts.audio || { echoCancellation: true, noiseSuppression: true }
+          });
         } catch (e) {
           micError('radio', e);
           if (!sessionBusy()) playbackSession();
@@ -4503,7 +4643,8 @@
       this.active = true;
       this.startedAt = Date.now();
       global.__EO_RADIO_ACTIVE = true;
-      this.timer = setTimeout(() => this.stop(), this.maxMs);
+      const maxMs = Math.max(1000, Math.min(60000, Number(opts.maxMs) || this.maxMs));
+      this.timer = setTimeout(() => this.stop(), maxMs);
       return true;
     },
 

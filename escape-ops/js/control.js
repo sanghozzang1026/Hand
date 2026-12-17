@@ -489,6 +489,18 @@
               '<button class="btn btn-sm" id="btnSawVoice">🤡 직쏘 원음</button>' +
               '<button class="btn btn-sm" id="btnSawPreview">▶ 화면</button>' +
             '</div>' +
+            '<div class="saw-row saw-microw">' +
+              '<button class="btn btn-sm btn-blood" id="btnSawRec">🎙️ 직쏘 변조 녹음</button>' +
+              '<b class="saw-rec" id="sawRecState">대기</b>' +
+              '<button class="btn btn-xs btn-ghost" id="btnSawRecResend">🔁 다시 송출</button>' +
+            '</div>' +
+            '<div class="saw-row saw-presets" id="sawPresets">' +
+              '<button type="button" class="chip active" data-saw-preset="deep">🌑 저음 변조</button>' +
+              '<button type="button" class="chip" data-saw-preset="whisper">🤫 속삭임</button>' +
+              '<button type="button" class="btn btn-xs" id="btnSawRefWhisper">🤫 영상1 원음</button>' +
+              '<button type="button" class="btn btn-xs" id="btnSawRefDeep">🌑 영상2 원음</button>' +
+            '</div>' +
+            '<p class="saw-tip">마이크로 말한 그대로 — 영상1·2의 결(저음·금속·테이프·잔향)로 변조해 송출해요</p>' +
             '<div class="saw-row">' +
               '<button class="btn btn-sm" id="btnSawSend">📺 송출</button>' +
               '<label class="saw-tgt"><span>대상</span>' +
@@ -1072,6 +1084,13 @@
     if ($('#btnSawSend')) $('#btnSawSend').addEventListener('click', () => previewSaw(true));
     if ($('#btnSawSpeak')) $('#btnSawSpeak').addEventListener('click', () => speakSaw());
     if ($('#btnSawVoice')) $('#btnSawVoice').addEventListener('click', () => voiceSaw());
+    if ($('#btnSawRec')) $('#btnSawRec').addEventListener('click', () => sawRecPress());
+    if ($('#btnSawRecResend')) $('#btnSawRecResend').addEventListener('click', () => sawRecResend());
+    if ($('#btnSawRefWhisper')) $('#btnSawRefWhisper').addEventListener('click', () => sendSawRef('saw_ref_whisper'));
+    if ($('#btnSawRefDeep')) $('#btnSawRefDeep').addEventListener('click', () => sendSawRef('saw_ref_deep'));
+    EO.$$('#sawPresets [data-saw-preset]').forEach((b) => {
+      b.addEventListener('click', () => setSawPreset(b.dataset.sawPreset));
+    });
     if ($('#btnSawGlitch')) $('#btnSawGlitch').addEventListener('click', () => glitchSaw());
     if ($('#btnSawStop')) $('#btnSawStop').addEventListener('click', () => stopSaw());
     if ($('#sawText')) $('#sawText').addEventListener('keydown', (e) => {
@@ -1158,6 +1177,7 @@
 
     renderGhostSend();
     renderSawPanel();
+    initSawVoice();          // 🎙️ 직쏘 변조 녹음 엔진 ↔ 관제실 UI
     renderNames();
     renderTvScare();
     renderHealth(false);
@@ -2973,6 +2993,141 @@
     addLog('🤡 직쏘 원음 → "안녕하신가." (' + (GS_TARGET_LABEL[target] || target) + ')', 'warn', 'effect');
     EO.toast('🤡 직쏘 원음 재생', { ms: 1600 });
     global.__EO_SAW_VOICE_SEND = { target: target, at: Date.now() };
+    EO.haptic(10);
+    return true;
+  }
+
+  /* ---------------- 🎙️ 직쏘 변조 녹음 (레퍼런스 영상 1·2 튜닝) ---------------- */
+
+  let sawRecTick = 0;
+
+  // 변조 엔진과 관제실 UI를 연결한다 (페이지 준비 단계에서 한 번만)
+  function initSawVoice() {
+    const SV = EO.SawVoice;
+    if (!SV) return false;
+    SV.onState = (state, info) => renderSawRec(state, info);
+    SV.onClip = (clip) => sendSawClip(clip);
+    SV.onError = (code) => {
+      const msg = code === 'mic' || code === 'unsupported'
+        ? '🎙️ 마이크를 열 수 없어요 · 설정 > Safari > 마이크를 확인해 주세요'
+        : '🎙️ 녹음을 변조하지 못했어요 · 다시 시도해 주세요';
+      EO.toast(msg, { tone: 'warn', ms: 4200 });
+      addLog('🎙️ 직쏘 변조 실패 · ' + code, 'warn');
+    };
+    renderSawRec('idle');
+    setSawPreset(SV.preset, true);
+    return true;
+  }
+
+  function renderSawRec(state, info) {
+    const SV = EO.SawVoice;
+    const el = EO.$('#sawRecState');
+    const btn = EO.$('#btnSawRec');
+    const on = state === 'rec';
+    const busy = state === 'processing';
+    if (el) {
+      let txt = '대기';
+      if (on) txt = '● 녹음 중 ' + ((info && info.sec) || (SV ? (SV.recElapsed() / 1000).toFixed(1) : '0.0')) + 's';
+      else if (busy) txt = '⚙️ 변조 중…';
+      else if (SV && SV.last) txt = '마지막 ' + SV.last.dur.toFixed(1) + 's';
+      el.textContent = txt;
+      el.classList.toggle('on', on);
+      el.classList.toggle('busy', busy);
+    }
+    if (btn) {
+      btn.textContent = on ? '■ 녹음 끝내기' : '🎙️ 직쏘 변조 녹음';
+      btn.classList.toggle('rec', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      btn.disabled = busy;
+    }
+    const rs = EO.$('#btnSawRecResend');
+    if (rs) rs.disabled = !(SV && SV.last) || on || busy;
+    global.__EO_SAW_REC = { state: state, sec: info && info.sec ? info.sec : 0, at: Date.now() };
+  }
+
+  function setSawPreset(key, silent) {
+    const SV = EO.SawVoice;
+    if (!SV) return false;
+    const k = SV.setPreset(key);
+    EO.$$('#sawPresets [data-saw-preset]').forEach((b) => {
+      const on = b.dataset.sawPreset === k;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    if (!silent) {
+      addLog('🎙️ 직쏘 목소리 · ' + SV.presetInfo(k).label, 'dim');
+      EO.toast(SV.presetInfo(k).icon + ' 직쏘 목소리 ' + SV.presetInfo(k).label, { ms: 1800 });
+    }
+    return k;
+  }
+
+  function sawRecPress() {
+    const SV = EO.SawVoice;
+    if (!SV) return false;
+    if (SV.recActive()) { SV.stopRec(); return true; }
+    if (SV.state().state === 'processing') return false;
+    SV.startRec().then((ok) => {
+      if (!ok) return;
+      EO.toast('🎙️ 녹음 중 · 다 말한 뒤 빨간 버튼을 다시 누르세요', { ms: 3200 });
+      clearInterval(sawRecTick);
+      sawRecTick = setInterval(() => {
+        if (!SV.recActive()) { clearInterval(sawRecTick); sawRecTick = 0; return; }
+        renderSawRec('rec', { sec: (SV.recElapsed() / 1000).toFixed(1) });
+      }, 100);
+    });
+    return true;
+  }
+
+  // 마지막 변조 음성을 녹음 없이 다시 송출
+  function sawRecResend() {
+    const SV = EO.SawVoice;
+    if (!SV || !SV.last) { EO.toast('🎙️ 먼저 녹음해 주세요'); return false; }
+    return sendSawClip(SV.last, true);
+  }
+
+  // 변조된 음성(16kHz WAV base64)을 선택한 대상(TV·CAM)으로 보낸다
+  function sendSawClip(clip, resend) {
+    clip = clip || {};
+    if (!clip.b64) return false;
+    const target = sawTargetValue();
+    const label = GS_TARGET_LABEL[target] || target;
+    // 화면이 아직 없으면 빌리 화면부터 띄운다 — 소리와 화면이 같이 가야 한다
+    if (!st.sawLive) { try { previewSaw(true); } catch (e) { /* 무시 */ } }
+    const msg = {
+      k: 'tv_saw_clip', b64: clip.b64, mime: 'audio/wav',
+      dur: Math.round((clip.dur || 0) * 1000), target: target,
+      preset: clip.preset || '', name: st.sawPick || ''
+    };
+    if (st.sawTimer) msg.startTimer = true;
+    bus.pub('s', msg);
+    const sec = (clip.dur || 0).toFixed(1);
+    const pInfo = EO.SawVoice ? EO.SawVoice.presetInfo(clip.preset) : { label: clip.preset || '' };
+    addLog('🎙️ 직쏘 변조 음성 ' + sec + 's · ' + pInfo.label + (resend ? ' (다시)' : '') + ' → ' + label, 'warn', 'effect');
+    EO.toast('🎙️ 직쏘 변조 음성 송출 · ' + sec + '초 → ' + label, { ms: 2600, tone: 'warn' });
+    if (st.preview !== false) {
+      try { EO.Sound.playSamples(clip.samples, clip.sr, { volume: 1 }); } catch (e) { /* 무시 */ }
+    }
+    global.__EO_SAW_CLIP_SEND = {
+      dur: Math.round((clip.dur || 0) * 1000), bytes: clip.bytes || 0,
+      b64: String(clip.b64 || '').length, target: target,
+      preset: clip.preset || '', resend: !!resend, at: Date.now()
+    };
+    EO.haptic(20);
+    return true;
+  }
+
+  // 🎬 레퍼런스 영상에서 뽑은 원음을 그대로 송출
+  function sendSawRef(name) {
+    const target = sawTargetValue();
+    const label = GS_TARGET_LABEL[target] || target;
+    const loop = st.loop === true;
+    const msg = { k: 'fx', kind: 'sound', sound: name, target: target };
+    if (loop) msg.loop = true;
+    bus.pub('s', msg);
+    if (st.preview !== false) previewSound(name, loop ? { loop: true } : undefined);
+    addLog('🎬 ' + EO.Sound.label(name) + ' → ' + label, 'warn', 'effect');
+    EO.toast('🎬 ' + EO.Sound.label(name) + ' · ' + label, { ms: 2200 });
+    global.__EO_SAW_REF_SEND = { sound: name, target: target, at: Date.now() };
     EO.haptic(10);
     return true;
   }

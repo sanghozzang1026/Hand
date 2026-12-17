@@ -318,6 +318,9 @@
     } else if (msg.k === 'tv_saw_voice') {
       if (!tvTargeted(msg)) return;
       sawVoice(msg);
+    } else if (msg.k === 'tv_saw_clip') {
+      if (!tvTargeted(msg)) return;
+      sawClip(msg);
     } else if (msg.k === 'tv_saw_glitch') {
       if (!tvTargeted(msg)) return;
       sawGlitch(msg);
@@ -391,6 +394,24 @@
     const r = EO.Visual.sawVoice({ text: msg.text || '안녕하신가.' });
     global.__EO_TV_SAW_VOICE = { ok: !!r, at: Date.now() };
     if (global.__EO_TV_SAW) { global.__EO_TV_SAW.spoke = true; global.__EO_TV_SAW.lastText = msg.text || '안녕하신가.'; }
+    return r;
+  }
+
+  // 🎙️ 관제실 마이크 변조 음성 — 화면(빌리) 위에서 그대로 재생
+  function sawClip(msg) {
+    if (!EO.Visual.sawOn()) {
+      startSaw({ names: (global.__EO_SAW && global.__EO_SAW.names) || [], name: msg.name || '',
+                 blackout: msg.blackout !== false, startTimer: !!msg.startTimer });
+    }
+    const r = EO.Visual.sawClip(msg.b64 || msg.data, msg.mime || 'audio/wav', {
+      dur: msg.dur, preset: msg.preset, text: msg.text
+    });
+    global.__EO_TV_SAW_CLIP = { ok: !!r, dur: Number(msg.dur) || 0, len: String(msg.b64 || '').length, at: Date.now() };
+    if (global.__EO_TV_SAW) {
+      global.__EO_TV_SAW.spoke = true;
+      global.__EO_TV_SAW.speakAt = Date.now();
+      global.__EO_TV_SAW.lastText = '직쏘 변조 음성';
+    }
     return r;
   }
 
