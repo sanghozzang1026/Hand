@@ -10,7 +10,7 @@
     { id: "shop", name: "쇼핑", e: "🛍️", c: "#e64980" },
     { id: "park", name: "테마파크", e: "🎢", c: "#f76707" },
     { id: "food", name: "맛집", e: "🍽️", c: "#f59f00" },
-    { id: "popup", name: "팝업", e: "✨", c: "#7048e8", badge: "12/26–29" },
+    { id: "popup", name: "팝업", e: "\u2728\uFE0F", c: "#7048e8", badge: "12/26–29" },
     { id: "fashion", name: "패션", e: "👕", c: "#1c7ed6" },
     { id: "play", name: "환대·오락", e: "🎮", c: "#0ca678" },
     { id: "culture", name: "교양·문학", e: "📚", c: "#5f3dc4" }
@@ -49,16 +49,17 @@
       maxZoom: 19, maxNativeZoom: 16, crossOrigin: true });
   baseDark.addTo(map);
 
+  function guStyle(f, light) {
+    return {
+      color: f.properties.color, weight: 1.5, opacity: light ? 0.55 : 0.42,
+      fillColor: f.properties.color, fillOpacity: light ? 0.075 : 0.035, lineJoin: "round"
+    };
+  }
   var guLayer = L.geoJSON(GU, {
-    style: function (f) {
-      return {
-        color: f.properties.color, weight: 1.5, opacity: 0.6,
-        fillColor: f.properties.color, fillOpacity: 0.07, lineJoin: "round"
-      };
-    },
+    style: function (f) { return guStyle(f, document.documentElement.classList.contains("light")); },
     onEachFeature: function (f, layer) {
       layer.on("mouseover", function () { layer.setStyle({ weight: 2.4, opacity: 0.9, fillOpacity: 0.11 }); });
-      layer.on("mouseout", function () { guLayer.resetStyle(layer); });
+      layer.on("mouseout", function () { layer.setStyle(guStyle(f, document.documentElement.classList.contains("light"))); });
       layer.on("click", function () { selectGu(f.properties.name); });
     }
   }).addTo(map);
@@ -478,6 +479,7 @@
       if (light) { map.removeLayer(baseDark); baseLight.addTo(map); }
       else { map.removeLayer(baseLight); baseDark.addTo(map); }
     }
+    if (guLayer) guLayer.setStyle(function (f) { return guStyle(f, light); });
     try { localStorage.setItem("seoulmap-theme", light ? "light" : "dark"); } catch (e) {}
   }
   themeBtn.addEventListener("click", function () {
