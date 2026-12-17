@@ -1,77 +1,73 @@
-/* 서울 250 — Leaflet 기반 인터랙티브 지도 */
+/* SEOUL MAP · 테마별 7종 — Leaflet 인터랙티브 지도 */
 (function () {
   "use strict";
 
   var GU = window.SEOUL_GU;
   var META = window.SEOUL_META;
   var PLACES = window.SEOUL_PLACES;
+
+  var THEMES = [
+    { id: "shop", name: "쇼핑", e: "🛍️", c: "#e64980" },
+    { id: "park", name: "테마파크", e: "🎢", c: "#f76707" },
+    { id: "food", name: "맛집", e: "🍽️", c: "#f59f00" },
+    { id: "popup", name: "팝업", e: "✨", c: "#7048e8", badge: "12/26–29" },
+    { id: "fashion", name: "패션", e: "👕", c: "#1c7ed6" },
+    { id: "play", name: "환대·오락", e: "🎮", c: "#0ca678" },
+    { id: "culture", name: "교양·문학", e: "📚", c: "#5f3dc4" }
+  ];
+  var THEME_BY = {};
+  THEMES.forEach(function (t) { THEME_BY[t.id] = t; });
+
   var metaByGu = {};
   META.forEach(function (m) { metaByGu[m.gu] = m; });
+  var FALLBACK = { region: "근교", color: "#868e96", intro: "서울 밖 근교" };
 
-  var CAT = {
-    "명소": { e: "🏛️" }, "공원": { e: "🌳" }, "자연": { e: "⛰️" },
-    "거리": { e: "🛍️" }, "문화": { e: "🎨" }, "시장": { e: "🧺" },
-    "맛집": { e: "🍢" }, "한강": { e: "🌊" }, "체험": { e: "🎠" }
-  };
-  var REGION_COLOR = { "도심": "#e4572e", "서북": "#7048e8", "동북": "#1c7ed6", "서남": "#2f9e44", "동남": "#d6336c" };
-
-  var isMobile = function () { return window.matchMedia("(max-width: 860px)").matches; };
-
-  /* 모바일에서는 하단 시트가 지도를 가리므로 그만큼 여백을 두고 확대한다 */
-  function fitOptions(extra) {
-    var o = { duration: 0.8 };
-    if (isMobile()) {
-      var sheet = document.getElementById("sidebar");
-      var h = sheet ? sheet.offsetHeight : 160;
-      o.paddingTopLeft = [8, 8];
-      o.paddingBottomRight = [8, h + 8];
-      if (extra && extra.maxZoom) o.maxZoom = extra.maxZoom;
-    } else if (extra && extra.maxZoom) {
-      o.maxZoom = extra.maxZoom;
-    }
-    return o;
+  function metaOf(gu) { return metaByGu[gu] || FALLBACK; }
+  function themeOf(p) { return p.th ? THEME_BY[p.th] : null; }
+  function colorOf(p) { var t = themeOf(p); return t ? t.c : metaOf(p.gu).color; }
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
   }
+  function isMobile() { return window.matchMedia("(max-width: 860px)").matches; }
 
   /* ── 지도 ─────────────────────────────────────────── */
   var map = L.map("map", {
-    zoomControl: true, minZoom: 9, maxZoom: 19, zoomSnap: 0.5,
+    zoomControl: true, minZoom: 9, maxZoom: 19, zoomSnap: 1,
     attributionControl: true, zoomAnimation: true, tap: true
   }).setView([37.5665, 126.978], 11);
   map.zoomControl.setPosition("bottomright");
 
-  var ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> 기여자';
-  var tileLayer = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    attribution: ATTR, maxZoom: 19, crossOrigin: true
-  }).addTo(map);
+  var baseDark = L.tileLayer(
+    "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+    { attribution: 'Tiles &copy; <a href="https://www.esri.com/" target="_blank" rel="noopener">Esri</a> · OpenStreetMap contributors',
+      maxZoom: 19, maxNativeZoom: 16, crossOrigin: true });
+  var baseLight = L.tileLayer(
+    "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+    { attribution: 'Tiles &copy; <a href="https://www.esri.com/" target="_blank" rel="noopener">Esri</a> · OpenStreetMap contributors',
+      maxZoom: 19, maxNativeZoom: 16, crossOrigin: true });
+  baseDark.addTo(map);
 
-  /* ── 구 경계 ───────────────────────────────────────── */
   var guLayer = L.geoJSON(GU, {
     style: function (f) {
       return {
-        color: f.properties.color, weight: 1.4, opacity: 0.55,
-        fillColor: f.properties.color, fillOpacity: 0.05, lineJoin: "round"
+        color: f.properties.color, weight: 1.5, opacity: 0.6,
+        fillColor: f.properties.color, fillOpacity: 0.07, lineJoin: "round"
       };
     },
     onEachFeature: function (f, layer) {
-      var name = f.properties.name;
-      layer.on("mouseover", function () {
-        if (currentGu !== name) layer.setStyle({ weight: 2.6, opacity: 0.95, fillOpacity: 0.12 });
-      });
-      layer.on("mouseout", function () {
-        if (currentGu !== name) guLayer.resetStyle(layer);
-      });
-      layer.on("click", function () { selectGu(name); });
-      f.layer = layer;
+      layer.on("mouseover", function () { layer.setStyle({ weight: 2.4, opacity: 0.9, fillOpacity: 0.11 }); });
+      layer.on("mouseout", function () { guLayer.resetStyle(layer); });
+      layer.on("click", function () { selectGu(f.properties.name); });
     }
   }).addTo(map);
 
-  /* 선택된 구 강조 */
-  var selectedOutline = null;
-
-  /* ── 구 이름 라벨 ──────────────────────────────────── */
+  /* 구 이름 라벨 */
   var labelLayer = L.layerGroup().addTo(map);
   META.forEach(function (m) {
-    var icon = L.divIcon({ className: "gu-label", html: m.gu, iconSize: null, iconAnchor: [0, 0] });
+    if (m.gu === "과천시") return;
+    var icon = L.divIcon({ className: "gu-label", html: '<span>' + m.gu + "</span>", iconSize: null, iconAnchor: [0, 0] });
     L.marker(m.center, { icon: icon, interactive: false, keyboard: false }).addTo(labelLayer);
   });
   function syncLabels() {
@@ -81,83 +77,99 @@
   }
   map.on("zoomend", syncLabels);
 
-  /* ── 핀 ───────────────────────────────────────────── */
-  function popupHtml(p) {
-    var m = metaByGu[p.gu];
-    var c = CAT[p.c] ? CAT[p.c].e : "📍";
+  /* ── 팝업 카드 ─────────────────────────────────────── */
+  function cardHtml(p) {
+    var t = themeOf(p);
+    var m = metaOf(p.gu);
+    var c = t ? t.c : m.color;
     var q = encodeURIComponent(p.n + " " + p.gu);
     var naver = "https://map.naver.com/p/search/" + q;
     var kakao = "https://map.kakao.com/link/search/" + q;
     var google = "https://www.google.com/maps/search/?api=1&query=" + p.y + "," + p.x;
-    return '' +
-      '<div class="card" style="--c:' + m.color + '">' +
-        '<div class="card-top">' +
-          '<div class="card-kicker"><span class="no">' + p.no + '</span>' + p.gu + " · " + p.d + '</div>' +
-          '<h3 class="card-title">' + esc(p.n) + '</h3>' +
-          '<span class="card-cat">' + c + " " + p.c + '</span>' +
-        '</div>' +
-        '<div class="card-body">' +
-          '<p class="card-desc">' + esc(p.t) + '</p>' +
-          '<div class="card-links">' +
-            '<a class="naver" href="' + naver + '" target="_blank" rel="noopener"><b>N</b>네이버</a>' +
-            '<a class="kakao" href="' + kakao + '" target="_blank" rel="noopener"><b>K</b>카카오</a>' +
-            '<a class="google" href="' + google + '" target="_blank" rel="noopener"><b>G</b>구글</a>' +
-          '</div>' +
-        '</div>' +
-      '</div>';
-  }
-  function esc(s) {
-    return String(s).replace(/[&<>"']/g, function (c) {
-      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
-    });
+
+    var html = '<div class="card" style="--c:' + c + '">' +
+      '<div class="card-hero">' +
+        '<div class="hero-emoji">' + (p.e || "📍") + "</div>" +
+        '<div class="hero-text">' +
+          (t ? '<span class="chip-theme">' + t.e + " " + t.name + "</span>"
+             : '<span class="chip-theme" style="background:' + m.color + '">📍 ' + esc(m.region) + "권역</span>") +
+          '<h3 class="card-title">' + esc(p.n) + "</h3>" +
+          '<div class="card-where">' + esc(p.gu) + " · " + esc(p.d) +
+            (p.c && p.c !== (t && t.name) ? ' · ' + esc(p.c) : "") + "</div>" +
+        "</div>" +
+      "</div>" +
+      '<div class="card-body">' +
+        '<p class="card-desc">' + esc(p.t) + "</p>";
+
+    if (p.pr) {
+      html += '<div class="price-row"><span class="pico">🎫</span>' +
+        '<span class="ptext">' + esc(p.pr) + "</span>" +
+        '<i class="ptag' + (p.pk === "official" ? "" : " ref") + '">' + (p.pk === "official" ? "공식" : "참고") + "</i></div>";
+    }
+
+    var tags = [];
+    if (p.win) tags.push('<span class="mtag win">12/26~29 운영</span>');
+    if (p.exp) tags.push('<span class="mtag exp">📅 ' + esc(p.exp) + "</span>");
+    if (p.hrs) tags.push('<span class="mtag">🕒 ' + esc(p.hrs) + "</span>");
+    if (tags.length) html += '<div class="meta-row">' + tags.join("") + "</div>";
+
+    if (p.bk) {
+      html += '<a class="book-btn" href="' + esc(p.bk) + '" target="_blank" rel="noopener">🎫 ' +
+        esc(p.bkl || "예매 · 공식 사이트") + "</a>";
+    }
+    html += '<div class="map-links">' +
+      '<a class="naver" href="' + naver + '" target="_blank" rel="noopener"><b>N</b>네이버</a>' +
+      '<a class="kakao" href="' + kakao + '" target="_blank" rel="noopener"><b>K</b>카카오</a>' +
+      '<a class="google" href="' + google + '" target="_blank" rel="noopener"><b>G</b>구글</a>' +
+      "</div></div></div>";
+    return html;
   }
 
+  /* ── 핀 ───────────────────────────────────────────── */
   var allMarkers = [];
   var markerByKey = {};
   PLACES.forEach(function (p) {
-    var col = metaByGu[p.gu].color;
+    var c = colorOf(p);
     var icon = L.divIcon({
       className: "pin-wrap",
-      html: '<div class="pin" style="--c:' + col + '"><span>' + p.no + "</span></div>",
-      iconSize: [26, 26], iconAnchor: [13, 26], popupAnchor: [0, -24]
+      html: '<div class="pin" style="--c:' + c + '"><span>' + (p.e || "📍") + "</span></div>",
+      iconSize: [33, 33], iconAnchor: [16, 30], popupAnchor: [0, -26]
     });
-    var mk = L.marker([p.y, p.x], { icon: icon, title: p.n + " · " + p.gu, gu: p.gu, key: p.id, riseOnHover: true });
-    mk.bindPopup(popupHtml(p), { maxWidth: 280, minWidth: 250, autoPan: true, autoPanPadding: [26, 26], closeButton: true, className: "place-popup" });
+    var mk = L.marker([p.y, p.x], { icon: icon, title: p.n + " · " + p.gu, key: p.id, th: p.th, riseOnHover: true });
+    mk.bindPopup(cardHtml(p), {
+      maxWidth: 300, minWidth: 288, autoPan: true, autoPanPadding: [22, 22],
+      closeButton: true, className: "place-popup", keepInView: false
+    });
     mk.on("click", function () {
       markSelected(p.id);
-      if (isMobile() && !document.getElementById("sidebar").classList.contains("collapsed")) toggleSheet(true);
+      if (isMobile() && !sidebar.classList.contains("collapsed")) toggleSheet(true);
     });
     allMarkers.push(mk);
     markerByKey[p.id] = mk;
   });
 
-  /* 권역 범례 */
-  var legendEl = document.getElementById("regionLegend");
-  Object.keys(REGION_COLOR).forEach(function (r) {
-    var sp = document.createElement("span");
-    sp.innerHTML = '<i style="background:' + REGION_COLOR[r] + '"></i>' + r;
-    legendEl.appendChild(sp);
-  });
-
   var useCluster = typeof L.markerClusterGroup === "function";
   var group = useCluster
     ? L.markerClusterGroup({
-        maxClusterRadius: 42,
-        disableClusteringAtZoom: 13,
+        maxClusterRadius: 46,
+        disableClusteringAtZoom: 14,
         showCoverageOnHover: false,
         spiderfyOnMaxZoom: false,
         removeOutsideVisibleBounds: true,
         chunkedLoading: true,
         iconCreateFunction: function (cluster) {
           var kids = cluster.getAllChildMarkers();
-          var gus = {};
-          kids.forEach(function (k) { gus[k.options.gu] = 1; });
-          var mixed = Object.keys(gus).length > 1;
-          var col = mixed ? "#2563eb" : metaByGu[kids[0].options.gu].color;
+          var ths = {}, gus = {};
+          kids.forEach(function (k) { if (k.options.th) ths[k.options.th] = 1; });
+          var thKeys = Object.keys(ths);
           var n = cluster.getChildCount();
-          var size = n < 5 ? 32 : n < 15 ? 40 : n < 40 ? 48 : 56;
+          var size = n < 5 ? 34 : n < 15 ? 42 : n < 40 ? 50 : 58;
+          var mixed = thKeys.length > 1;
+          var col = thKeys.length === 1 ? THEME_BY[thKeys[0]].c : "#343a40";
+          if (!thKeys.length) { mixed = true; }
           return L.divIcon({
-            html: '<div class="cluster' + (mixed ? " multi" : "") + '" style="--c:' + col + ';font-size:' + Math.round(size / 3.1) + 'px">' + n + (n >= 10 ? "<small>곳</small>" : "") + "</div>",
+            html: '<div class="cluster' + (mixed ? " multi" : "") + '" style="--c:' + col +
+              ';font-size:' + Math.round(size / 3.1) + 'px">' + n + (n >= 10 ? "<small>곳</small>" : "") + "</div>",
             className: "cluster-wrap", iconSize: [size, size]
           });
         }
@@ -169,40 +181,41 @@
   function markSelected(id) {
     allMarkers.forEach(function (m) {
       var el = m.getElement();
-      if (!el) return;
-      el.classList.toggle("sel", m.options.key === id);
+      if (el) el.classList.toggle("sel", m.options.key === id);
     });
   }
 
   /* ── 상태 ─────────────────────────────────────────── */
+  var currentTheme = null;
   var currentGu = null;
   var query = "";
 
   function norm(s) { return String(s).toLowerCase().replace(/\s+/g, ""); }
 
+  function matches(p, q) {
+    if (currentTheme && p.th !== currentTheme) return false;
+    if (currentGu && p.gu !== currentGu) return false;
+    if (!q) return true;
+    var t = themeOf(p);
+    return (norm(p.n) + "|" + norm(p.d) + "|" + norm(p.gu) + "|" + norm(p.c) +
+      "|" + norm(p.t) + "|" + norm(t ? t.name + t.e : "")).indexOf(q) >= 0;
+  }
   function filteredPlaces() {
     var q = norm(query);
-    return PLACES.filter(function (p) {
-      if (currentGu && p.gu !== currentGu) return false;
-      if (!q) return true;
-      return norm(p.n).indexOf(q) >= 0 || norm(p.d).indexOf(q) >= 0 || norm(p.gu).indexOf(q) >= 0 || norm(p.c).indexOf(q) >= 0;
-    });
+    return PLACES.filter(function (p) { return matches(p, q); });
   }
 
   function applyMarkers(list) {
     var ids = {};
     list.forEach(function (p) { ids[p.id] = 1; });
     var show = allMarkers.filter(function (m) { return ids[m.options.key]; });
-    if (useCluster) {
-      group.clearLayers();
-      group.addLayers(show);
-    } else {
-      group.clearLayers();
-      show.forEach(function (m) { group.addLayer(m); });
-    }
+    group.clearLayers();
+    if (useCluster) group.addLayers(show);
+    else show.forEach(function (m) { group.addLayer(m); });
   }
 
-  /* ── 사이드바 렌더 ─────────────────────────────────── */
+  /* ── DOM ──────────────────────────────────────────── */
+  var tabsEl = document.getElementById("themeTabs");
   var chipsEl = document.getElementById("chips");
   var listEl = document.getElementById("placeList");
   var titleEl = document.getElementById("listTitle");
@@ -210,14 +223,57 @@
   var emptyEl = document.getElementById("emptyState");
   var introEl = document.getElementById("guIntro");
   var subtitleEl = document.getElementById("subtitle");
+  var sideNoteEl = document.getElementById("sideNote");
+  var sidebar = document.getElementById("sidebar");
 
+  /* 테마 탭 */
+  var tabEls = {};
+  var allTab = document.createElement("button");
+  allTab.type = "button";
+  allTab.className = "ttab all";
+  allTab.innerHTML = '<span class="te">🗺️</span><span class="tn">전체</span><span class="tc"></span>';
+  allTab.addEventListener("click", function () { selectTheme(null); });
+  tabsEl.appendChild(allTab);
+  tabEls.__all = allTab;
+
+  THEMES.forEach(function (t) {
+    var b = document.createElement("button");
+    b.type = "button";
+    b.className = "ttab";
+    b.style.setProperty("--c", t.c);
+    b.dataset.theme = t.id;
+    b.innerHTML = '<span class="te">' + t.e + '</span><span class="tn">' + t.name + '</span><span class="tc"></span>' +
+      (t.badge ? '<span class="badge">' + t.badge + "</span>" : "");
+    b.title = t.name + " 테마만 보기";
+    b.addEventListener("click", function () { selectTheme(t.id); });
+    tabsEl.appendChild(b);
+    tabEls[t.id] = b;
+  });
+
+  function renderTabCounts() {
+    Object.keys(tabEls).forEach(function (k) {
+      var el = tabEls[k];
+      var n = PLACES.filter(function (p) {
+        if (k !== "__all" && p.th !== k) return false;
+        if (currentGu && p.gu !== currentGu) return false;
+        if (query) return matches(p, norm(query));
+        return true;
+      }).length;
+      el.querySelector(".tc").textContent = n;
+      el.classList.toggle("on", k === "__all" ? !currentTheme : currentTheme === k);
+    });
+  }
+
+  /* 구 칩 */
+  var guChips = {};
   var allChip = document.createElement("button");
   allChip.type = "button";
-  allChip.className = "chip all on";
-  allChip.style.setProperty("--c", "#111827");
+  allChip.className = "chip all";
+  allChip.style.setProperty("--c", "#6ea8ff");
   allChip.innerHTML = '<span class="dot"></span>서울 전체';
   allChip.addEventListener("click", function () { selectGu(null); });
   chipsEl.appendChild(allChip);
+  guChips.__all = allChip;
 
   META.forEach(function (m) {
     var b = document.createElement("button");
@@ -225,35 +281,44 @@
     b.className = "chip";
     b.dataset.gu = m.gu;
     b.style.setProperty("--c", m.color);
-    b.innerHTML = '<span class="dot"></span>' + m.gu;
+    b.innerHTML = '<span class="dot"></span>' + (m.gu === "과천시" ? "근교·과천" : m.gu);
     b.title = m.gu + " · " + m.intro;
     b.addEventListener("click", function () { selectGu(m.gu); });
     chipsEl.appendChild(b);
+    guChips[m.gu] = b;
   });
 
   function renderChips() {
-    Array.prototype.forEach.call(chipsEl.children, function (el) {
-      var on = currentGu ? el.dataset.gu === currentGu : el.classList.contains("all");
-      el.classList.toggle("on", on);
+    Object.keys(guChips).forEach(function (k) {
+      var el = guChips[k];
+      el.classList.toggle("on", k === "__all" ? !currentGu : currentGu === k);
     });
   }
 
+  /* 목록 */
   function renderList() {
     var list = filteredPlaces();
-    titleEl.textContent = currentGu || (query ? "검색 결과" : "서울 전체");
+    var t = currentTheme ? THEME_BY[currentTheme] : null;
+    titleEl.textContent = (t ? t.e + " " + t.name : currentGu || (query ? "검색 결과" : "서울 전체"));
     countEl.textContent = list.length + "곳";
+
     listEl.innerHTML = "";
     list.forEach(function (p) {
+      var c = colorOf(p);
+      var tt = themeOf(p);
       var li = document.createElement("li");
       var btn = document.createElement("button");
       btn.type = "button";
       btn.className = "place-item";
       btn.dataset.key = p.id;
-      btn.style.setProperty("--c", metaByGu[p.gu].color);
+      btn.style.setProperty("--c", c);
       btn.innerHTML =
-        '<span class="no-badge">' + p.no + '</span>' +
-        '<span class="pi-main"><span class="pi-name">' + esc(p.n) + '</span>' +
-        '<span class="pi-meta">' + p.gu + " " + p.d + " · " + p.c + "</span></span>" +
+        '<span class="no-badge">' + (p.e || "📍") + "</span>" +
+        '<span class="pi-main">' +
+          '<span class="pi-name">' + esc(p.n) + "</span>" +
+          '<span class="pi-meta">' + esc(p.gu) + " " + esc(p.d) + " · " + (tt ? tt.e + " " + tt.name : esc(p.c)) + "</span>" +
+          (p.pr ? '<span class="pi-price">🎫 ' + esc(p.pr) + "</span>" : "") +
+        "</span>" +
         '<span class="pi-go">›</span>';
       btn.addEventListener("click", function () { focusPlace(p.id); });
       li.appendChild(btn);
@@ -264,33 +329,41 @@
     return list;
   }
 
-  function closePopup() { map.closePopup(); }
-
-  function focusPlace(id) {
-    var p = null;
-    for (var i = 0; i < PLACES.length; i++) if (PLACES[i].id === id) { p = PLACES[i]; break; }
-    if (!p) return;
-    var mk = markerByKey[id];
-    if (isMobile()) toggleSheet(true);
-    var targetZoom = Math.max(map.getZoom(), 16);
-    map.flyTo([p.y, p.x], targetZoom, { duration: 0.7 });
-    markSelected(id);
-    if (mk) {
-      /* 클러스터 해제 줌(13) 이상으로 확대하므로, 이동이 끝난 뒤 바로 팝업을 연다 */
-      var opened = false;
-      var open = function () {
-        if (opened) return;
-        opened = true;
-        mk.openPopup();
-      };
-      map.once("moveend", function () { setTimeout(open, 60); });
-      setTimeout(open, 1100);
+  function updateSubtitle() {
+    var list = filteredPlaces();
+    var t = currentTheme ? THEME_BY[currentTheme] : null;
+    var where = currentGu ? currentGu : "서울 전체";
+    subtitleEl.textContent = (t ? t.e + " " + t.name + " · " : "") + where + " " + list.length + "곳";
+    if (currentTheme === "popup") {
+      sideNoteEl.textContent = "2026년 12월 26~29일 사이 실제 운영이 확인된 서울 팝업만 모았어요. 기간·예약 방법은 카드의 공식 안내를 확인하세요.";
+    } else if (currentTheme) {
+      sideNoteEl.textContent = "핀을 누르면 이모지·입장료·예매 링크가 담긴 카드가 열립니다.";
+    } else {
+      sideNoteEl.textContent = "구를 고르면 그 구로 확대되고, 테마를 고르면 테마만 남습니다.";
     }
-    Array.prototype.forEach.call(listEl.children, function (li) {
-      var b = li.querySelector(".place-item");
-      if (b) b.classList.toggle("on", b.dataset.key === id);
-    });
-    if (mk && mk.getElement()) mk.getElement().classList.add("sel");
+  }
+
+  /* 확대 */
+  function fitOptions(extra) {
+    var o = { duration: 0.8 };
+    if (isMobile()) {
+      var peek = sidebar.classList.contains("collapsed")
+        ? 88
+        : Math.min(window.innerHeight * 0.42, 340);
+      o.paddingTopLeft = [12, 12];
+      o.paddingBottomRight = [12, peek + 12];
+    } else {
+      o.paddingTopLeft = [24, 24];
+      o.paddingBottomRight = [24, 24];
+    }
+    if (extra && extra.maxZoom) o.maxZoom = extra.maxZoom;
+    return o;
+  }
+
+  function fitPlaces(list, maxZoom) {
+    if (!list.length) return;
+    var b = L.latLngBounds(list.map(function (p) { return [p.y, p.x]; }));
+    map.flyToBounds(b.pad(0.12), fitOptions({ maxZoom: maxZoom || 15 }));
   }
 
   function boundsOfGu(gu) {
@@ -298,53 +371,80 @@
     return f ? L.geoJSON(f).getBounds() : null;
   }
 
-  function selectGu(gu, opts) {
-    opts = opts || {};
-    currentGu = gu || null;
-    if (gu) { query = ""; document.getElementById("search").value = ""; document.getElementById("searchClear").hidden = true; }
+  function selectTheme(id) {
+    currentTheme = id || null;
+    renderTabCounts();
     renderChips();
     var list = renderList();
+    updateSubtitle();
+    introEl.hidden = true;
+    map.closePopup();
+    markSelected(null);
+    fitPlaces(list, id ? 13 : 11);
+  }
+
+  function selectGu(gu) {
+    currentGu = gu || null;
+    if (gu) {
+      query = "";
+      document.getElementById("search").value = "";
+      document.getElementById("searchClear").hidden = true;
+    }
+    renderChips();
+    renderTabCounts();
+    var list = renderList();
+    updateSubtitle();
 
     if (currentGu) {
-      var b = boundsOfGu(currentGu);
-      if (b && opts.fly !== false) {
-        var fo = fitOptions({ maxZoom: 14.5 });
-        fo.duration = 0.8;
-        map.flyToBounds(b.pad(0.05), fo);
-      }
+      var m = metaOf(currentGu);
       introEl.hidden = false;
-      introEl.innerHTML = "<strong>" + currentGu + "</strong> · " + metaByGu[currentGu].region +
-        "권역 — " + esc(metaByGu[currentGu].intro) + ". <br>이 구의 10곳을 번호 순서대로 담았어요.";
-      subtitleEl.textContent = currentGu + " 10곳을 지도에서 보고 있어요";
+      introEl.innerHTML = "<strong>" + esc(currentGu) + "</strong> · " + esc(m.region) + "권역 — " + esc(m.intro) +
+        "<br>" + list.length + "곳을 지도에 표시했어요.";
+      if (list.length > 1) fitPlaces(list, 14);
+      else if (list.length === 1) map.flyTo([list[0].y, list[0].x], 15, { duration: 0.7 });
     } else {
       introEl.hidden = true;
-      subtitleEl.textContent = "구를 고르면 그 구의 10곳으로 확대됩니다";
-      if (opts.fly !== false) map.flyToBounds(L.geoJSON(GU).getBounds(), fitOptions());
+      if (list.length) fitPlaces(list, currentTheme ? 13 : 11);
     }
-    closePopup();
+    map.closePopup();
     markSelected(null);
     return list;
   }
 
-  /* ── 검색 ─────────────────────────────────────────── */
+  /* 장소 포커스 */
+  function focusPlace(id) {
+    var p = null;
+    for (var i = 0; i < PLACES.length; i++) if (PLACES[i].id === id) { p = PLACES[i]; break; }
+    if (!p) return;
+    var mk = markerByKey[id];
+    if (isMobile()) toggleSheet(true);
+    map.flyTo([p.y, p.x], Math.max(map.getZoom(), 16), { duration: 0.7 });
+    markSelected(id);
+    if (mk) {
+      var opened = false;
+      var open = function () { if (!opened) { opened = true; mk.openPopup(); } };
+      map.once("moveend", function () { setTimeout(open, 60); });
+      setTimeout(open, 1100);
+    }
+    Array.prototype.forEach.call(listEl.children, function (li) {
+      var b = li.querySelector(".place-item");
+      if (b) b.classList.toggle("on", b.dataset.key === id);
+    });
+  }
+
+  /* 검색 */
   var searchEl = document.getElementById("search");
   var clearEl = document.getElementById("searchClear");
-  var t = null;
+  var timer = null;
   searchEl.addEventListener("input", function () {
     query = searchEl.value.trim();
     clearEl.hidden = !query;
-    clearTimeout(t);
-    t = setTimeout(function () {
+    clearTimeout(timer);
+    timer = setTimeout(function () {
+      renderTabCounts();
       var list = renderList();
-      if (query && list.length) {
-        var b = L.latLngBounds(list.map(function (p) { return [p.y, p.x]; }));
-        var so = fitOptions({ maxZoom: 16 });
-        so.duration = 0.7;
-        map.flyToBounds(b.pad(0.12), so);
-        subtitleEl.textContent = '"' + query + '" 검색 결과 ' + list.length + "곳";
-      } else if (!query) {
-        subtitleEl.textContent = currentGu ? currentGu + " 10곳을 지도에서 보고 있어요" : "구를 고르면 그 구의 10곳으로 확대됩니다";
-      }
+      updateSubtitle();
+      if (query && list.length) fitPlaces(list, 15);
     }, 160);
   });
   searchEl.addEventListener("keydown", function (e) {
@@ -356,47 +456,70 @@
     if (e.key === "Escape") { searchEl.value = ""; query = ""; clearEl.hidden = true; renderList(); }
   });
   clearEl.addEventListener("click", function () {
-    searchEl.value = ""; query = ""; clearEl.hidden = true; renderList(); searchEl.focus();
+    searchEl.value = ""; query = ""; clearEl.hidden = true; renderList(); updateSubtitle(); searchEl.focus();
   });
 
-  /* ── 버튼들 ───────────────────────────────────────── */
+  /* 버튼 */
   document.getElementById("btnReset").addEventListener("click", function () {
     searchEl.value = ""; query = ""; clearEl.hidden = true;
+    currentTheme = null;
     selectGu(null);
+    renderTabCounts();
+    map.flyToBounds(L.geoJSON(GU).getBounds(), fitOptions());
   });
 
   var themeBtn = document.getElementById("btnTheme");
-  function setTheme(dark) {
-    document.body.classList.toggle("dark", dark);
-    document.documentElement.classList.toggle("dark", dark);
-    themeBtn.textContent = dark ? "☀️" : "🌙";
-    try { localStorage.setItem("seoul250-theme", dark ? "dark" : "light"); } catch (e) {}
+  function setTheme(light) {
+    document.documentElement.classList.toggle("light", light);
+    themeBtn.textContent = light ? "🌙" : "☀️";
+    var tm = document.querySelector('meta[name="theme-color"]');
+    if (tm) tm.setAttribute("content", light ? "#eaeff7" : "#070b16");
+    if (map) {
+      if (light) { map.removeLayer(baseDark); baseLight.addTo(map); }
+      else { map.removeLayer(baseLight); baseDark.addTo(map); }
+    }
+    try { localStorage.setItem("seoulmap-theme", light ? "light" : "dark"); } catch (e) {}
   }
   themeBtn.addEventListener("click", function () {
-    setTheme(!document.body.classList.contains("dark"));
+    setTheme(!document.documentElement.classList.contains("light"));
   });
-  try { if (localStorage.getItem("seoul250-theme") === "dark") setTheme(true); } catch (e) {}
+  try {
+    var saved = localStorage.getItem("seoulmap-theme");
+    setTheme(saved === "light");
+  } catch (e) { setTheme(false); }
 
-  var sidebar = document.getElementById("sidebar");
+  /* 모바일 시트 */
   function toggleSheet(collapse) {
     var to = typeof collapse === "boolean" ? collapse : !sidebar.classList.contains("collapsed");
     sidebar.classList.toggle("collapsed", to);
-    document.body.classList.toggle("sheet-collapsed", to);
+    setTimeout(function () { map.invalidateSize(); }, 320);
   }
   document.getElementById("sheetHandle").addEventListener("click", function () { toggleSheet(); });
+  window.addEventListener("resize", function () {
+    map.invalidateSize();
+  });
 
-  /* ── 시작 ─────────────────────────────────────────── */
+  /* 시작 */
+  if (isMobile()) sidebar.classList.add("collapsed");
+  renderTabCounts();
   renderChips();
   renderList();
+  updateSubtitle();
   syncLabels();
-  map.fitBounds(L.geoJSON(GU).getBounds(), fitOptions());
+  function fitSeoul() {
+    map.invalidateSize();
+    map.fitBounds(L.geoJSON(GU).getBounds(), fitOptions());
+  }
+  requestAnimationFrame(fitSeoul);
+  setTimeout(fitSeoul, 260);
   map.on("popupclose", function () { markSelected(null); });
 
   /* 검증용 훅 */
   window.__seoul = {
-    map: map, group: group, markers: allMarkers, places: PLACES, meta: META,
-    selectGu: selectGu, focusPlace: focusPlace, filtered: filteredPlaces,
-    openFirst: function (gu) { var l = filteredPlaces(); return l.length ? l[0].id : null; },
-    count: function () { return allMarkers.length; }
+    map: map, markers: allMarkers, places: PLACES, themes: THEMES,
+    selectTheme: selectTheme, selectGu: selectGu, focusPlace: focusPlace,
+    filtered: filteredPlaces, setTheme: setTheme,
+    count: function (th) { return PLACES.filter(function (p) { return th ? p.th === th : true; }).length; },
+    visible: function () { return filteredPlaces().length; }
   };
 })();
