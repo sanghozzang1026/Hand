@@ -348,8 +348,8 @@
   function fitOptions(extra) {
     var o = { duration: 0.8 };
     if (isMobile()) {
-      var peek = sidebar.classList.contains("collapsed")
-        ? 88
+      var peek = isSheetCollapsed()
+        ? peekPx()
         : Math.min(window.innerHeight * 0.42, 340);
       o.paddingTopLeft = [12, 12];
       o.paddingBottomRight = [12, peek + 12];
@@ -490,19 +490,158 @@
     setTheme(saved === "light");
   } catch (e) { setTheme(false); }
 
-  /* 모바일 시트 */
-  function toggleSheet(collapse) {
-    var to = typeof collapse === "boolean" ? collapse : !sidebar.classList.contains("collapsed");
-    sidebar.classList.toggle("collapsed", to);
-    setTimeout(function () { map.invalidateSize(); }, 320);
+  /* ── 모바일 바텀시트 ──────────────────────────────── */
+  var handleEl = document.getElementById("sheetHandle");
+  var headEl = document.querySelector(".side-head");
+  var toggleBtn = document.getElementById("sheetToggle");
+  var toggleArrow = toggleBtn ? toggleBtn.querySelector(".st-arrow") : null;
+  var toggleLabel = toggleBtn ? toggleBtn.querySelector(".st-label") : null;
+  var sheetTimer = null;
+  var suppressClickUntil = 0;
+  var drag = null;
+
+  /* 접힘 상태에서 남겨야 하는 높이 = 핸들 + 헤더 한 줄 (칩이 잘려 보이지 않게) */
+  function peekPx() {
+    if (!handleEl || !headEl) return 88;
+    var cs = getComputedStyle(headEl);
+    var padTop = parseFloat(cs.paddingTop) || 0;
+    var padBottom = parseFloat(cs.paddingBottom) || 0;
+    var rowEl = headEl.querySelector(".side-title");
+    var rowH = Math.max(rowEl ? rowEl.getBoundingClientRect().height : 0,
+                        toggleBtn ? toggleBtn.getBoundingClientRect().height : 0);
+    var handleH = handleEl.getBoundingClientRect().height || 24;
+    return Math.round(handleH + padTop + padBottom + rowH + 6);
   }
-  document.getElementById("sheetHandle").addEventListener("click", function () { toggleSheet(); });
+
+  function isSheetCollapsed() { return sidebar.classList.contains("collapsed"); }
+
+  function syncPeek() {
+    if (!isMobile()) { document.documentElement.style.removeProperty("--peek"); return; }
+    document.documentElement.style.setProperty("--peek", peekPx() + "px");
+  }
+
+  /* 지도 하단 컨트롤(어트리뷰션·줌)이 시트에 가리지 않도록 높이 전달 */
+  function syncMapCover() {
+    if (!isMobile()) { document.documentElement.style.removeProperty("--sheet-cover"); return; }
+    var cover = isSheetCollapsed() ? peekPx() : Math.round(sidebar.offsetHeight);
+    document.documentElement.style.setProperty("--sheet-cover", cover + "px");
+  }
+
+  function syncSheetUi() {
+    var open = !isSheetCollapsed();
+    if (toggleBtn) {
+      toggleBtn.setAttribute("aria-expanded", open ? "true" : "false");
+      toggleBtn.setAttribute("aria-label", open ? "목록 접기" : "목록 열기");
+      if (toggleArrow) toggleArrow.textContent = open ? "▼" : "▲";
+      if (toggleLabel) toggleLabel.textContent = open ? "접기" : "목록 열기";
+    }
+    if (handleEl) {
+      handleEl.setAttribute("aria-expanded", open ? "true" : "false");
+      handleEl.setAttribute("aria-label", open ? "목록 접기" : "목록 열기");
+    }
+    syncMapCover();
+  }
+
+  function setSheet(collapsed) {
+    if (!isMobile()) return;
+    sidebar.classList.toggle("collapsed", !!collapsed);
+    sidebar.style.transform = "";
+    syncPeek();
+    syncSheetUi();
+    clearTimeout(sheetTimer);
+    sheetTimer = setTimeout(function () { map.invalidateSize(); syncSheetUi(); }, 360);
+  }
+
+  function toggleSheet(collapse) {
+    setSheet(typeof collapse === "boolean" ? collapse : !isSheetCollapsed());
+  }
+
+  function collapseOffset() { return Math.max(0, sidebar.offsetHeight - peekPx()); }
+
+  function dragStart(y) {
+    if (!isMobile()) return;
+    drag = { y0: y, base: isSheetCollapsed() ? collapseOffset() : 0, dy: 0, moved: false };
+    sidebar.classList.add("dragging");
+  }
+
+  function dragMove(y, ev) {
+    if (!drag) return;
+    var dy = y - drag.y0;
+    drag.dy = dy;
+    if (Math.abs(dy) > 10) drag.moved = true;
+    var max = collapseOffset();
+    var next = Math.min(Math.max(drag.base + dy, 0), max);
+    sidebar.style.transform = "translateY(" + Math.round(next) + "px)";
+    if (ev && ev.cancelable) ev.preventDefault();
+  }
+
+  function dragAbort() {
+    drag = null;
+    sidebar.classList.remove("dragging");
+    sidebar.style.transform = "";
+  }
+
+  function dragEnd() {
+    if (!drag) return;
+    var dy = drag.dy, moved = drag.moved, base = drag.base;
+    var max = collapseOffset();
+    drag = null;
+    sidebar.classList.remove("dragging");
+    sidebar.style.transform = "";
+    suppressClickUntil = Date.now() + 450;
+    if (!moved) { toggleSheet(); return; }
+    var to;
+    if (dy <= -28) to = false;                     // 위로 쓸어올림 → 열기
+    else if (dy >= 28) to = true;                  // 아래로 쓸어내림 → 접기
+    else to = (base + dy) > max * 0.5;             // 살짝만 움직였으면 제자리
+    setSheet(to);
+  }
+
+  function bindSheetDrag(el) {
+    if (!el) return;
+    el.addEventListener("touchstart", function (e) {
+      if (!isMobile() || e.touches.length !== 1) return;
+      dragStart(e.touches[0].clientY);
+    }, { passive: true });
+    el.addEventListener("touchmove", function (e) {
+      if (!drag || e.touches.length !== 1) return;
+      dragMove(e.touches[0].clientY, e);
+    }, { passive: false });
+    el.addEventListener("touchend", function () { dragEnd(); });
+    el.addEventListener("touchcancel", dragAbort);
+  }
+  bindSheetDrag(handleEl);
+  bindSheetDrag(headEl);
+
+  /* 탭/클릭: 핸들·헤더·토글 버튼 어디를 눌러도 열리고 닫힘 */
+  if (handleEl) handleEl.addEventListener("click", function () {
+    if (Date.now() < suppressClickUntil) return;
+    toggleSheet();
+  });
+  if (toggleBtn) toggleBtn.addEventListener("click", function (e) {
+    e.stopPropagation();
+    if (Date.now() < suppressClickUntil) return;
+    toggleSheet();
+  });
+  if (headEl) headEl.addEventListener("click", function (e) {
+    if (Date.now() < suppressClickUntil) return;
+    if (e.target && e.target.closest && e.target.closest("button")) return;
+    toggleSheet();
+  });
+
   window.addEventListener("resize", function () {
     map.invalidateSize();
+    syncPeek();
+    syncMapCover();
+  });
+  window.addEventListener("orientationchange", function () {
+    setTimeout(function () { map.invalidateSize(); syncPeek(); syncSheetUi(); }, 250);
   });
 
   /* 시작 */
   if (isMobile()) sidebar.classList.add("collapsed");
+  syncPeek();
+  syncSheetUi();
   renderTabCounts();
   renderChips();
   renderList();
@@ -510,6 +649,8 @@
   syncLabels();
   function fitSeoul() {
     map.invalidateSize();
+    syncPeek();
+    syncMapCover();
     map.fitBounds(L.geoJSON(GU).getBounds(), fitOptions());
   }
   requestAnimationFrame(fitSeoul);
@@ -521,6 +662,8 @@
     map: map, markers: allMarkers, places: PLACES, themes: THEMES,
     selectTheme: selectTheme, selectGu: selectGu, focusPlace: focusPlace,
     filtered: filteredPlaces, setTheme: setTheme,
+    setSheet: setSheet, toggleSheet: toggleSheet, isCollapsed: isSheetCollapsed,
+    peek: peekPx,
     count: function (th) { return PLACES.filter(function (p) { return th ? p.th === th : true; }).length; },
     visible: function () { return filteredPlaces().length; }
   };
