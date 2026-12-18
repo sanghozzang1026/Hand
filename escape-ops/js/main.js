@@ -26,7 +26,7 @@
   const landing = document.getElementById('landing');
 
   // 관제실 관리자 비밀번호
-  const CTL_PIN = '131026';
+  const CTL_PIN = '102613';
   const AUTH_KEY = 'eo_ctl_auth_';
 
   function isCtlAuthed(room) {
@@ -566,7 +566,7 @@
         '<button class="btn btn-blood btn-sm" id="faceSetupGo">' + (on ? '새로 등록하기' : '지금 등록하기') + '</button>' +
         (on ? '<button class="btn btn-ghost btn-sm" id="faceSetupReset">등록 해제</button>' : '') +
       '</div>' +
-      '<p class="face-setup-tip">등록하면 이 기기에서는 비밀번호(<b>131026</b>)만으로는 관제실이 열리지 않고, 얼굴 인증까지 통과해야 열립니다.</p>';
+      '<p class="face-setup-tip">등록하면 이 기기에서는 비밀번호(<b>' + CTL_PIN + '</b>)만으로는 관제실이 열리지 않고, 얼굴 인증까지 통과해야 열립니다.</p>';
 
     const msg = box.querySelector('#faceSetupMsg');
     const cam = box.querySelector('#faceSetupCam');
