@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="ko" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>LIFE OS — 통합 개인 운영체제</title>
+  <meta name="description" content="LIFE OS — 일정, 할 일, 목표, 습관, 노트, 라이브러리, 일기, 재정, 시간, 분석, AI 비서, 필기 노트, 계산기까지 한곳에서 관리하는 개인 운영체제.">
+  <meta name="theme-color" content="#F5F6F8">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="LIFE OS">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="styles.css">
+  <script>
+    // apply saved theme early to avoid flash
+    try {
+      var s = JSON.parse(localStorage.getItem('lifeos.state.v1') || '{}');
+      var th = (s.settings && s.settings.theme) || 'light';
+      if (th === 'system') th = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      document.documentElement.dataset.theme = th;
+    } catch (e) {}
+  </script>
+</head>
+<body>
+  <div id="app" class="app"></div>
+  <nav id="bottomNav" class="bottom-nav" aria-label="모바일 내비게이션"></nav>
+  <div id="drawerRoot"></div>
+  <div id="toasts"></div>
+  <noscript>LIFE OS를 사용하려면 JavaScript를 켜 주세요.</noscript>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
