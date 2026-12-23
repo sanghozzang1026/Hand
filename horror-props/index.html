@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>1-9반 방탈출 · 10분 컷 공포 소품 30선</title>
+<meta name="description" content="1-9반 방탈출 축제용 DIY 공포 소품 30선 — 소품별 도면, 재료 체크리스트, 단계별 만드는 법, 설치 위치와 안전 수칙.">
+<meta name="theme-color" content="#111214">
+<meta property="og:title" content="1-9반 방탈출 · 10분 컷 공포 소품 30선">
+<meta property="og:description" content="도면·재료 체크리스트·단계별 제작법이 담긴 DIY 공포 소품 30선 웹 가이드">
+<meta property="og:type" content="website">
+<link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<div class="grain" aria-hidden="true"></div>
+
+<header class="site-header">
+  <div class="wrap">
+    <div class="head-top">
+      <div>
+        <div class="eyebrow">1-9반 방탈출 · 축제 준비 매뉴얼</div>
+        <h1><span class="h1-prefix">1-9반 방탈출 ·</span> 10분 컷 공포 소품 <span class="num">30선</span></h1>
+        <p class="sub">집·교실·문구점 재료로 1~10분 안에 만드는 안전한 공포 소품 30개. 카드를 눌러 도면·재료·만드는 법을 확인하고, 만든 것은 완료로 체크해!</p>
+      </div>
+      <div class="stamp" aria-hidden="true"><span>2026</span><b>12.24</b><span>1-9</span></div>
+    </div>
+
+    <div class="progress-row" aria-live="polite">
+      <div class="progress-label" id="progressText">완료 <b>0</b> / 30</div>
+      <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="30" aria-valuenow="0" id="progressBar"><div class="progress-fill" id="progressFill"></div></div>
+    </div>
+
+    <div class="header-actions">
+      <button type="button" class="btn btn-primary" id="openMaterialsBtn" aria-haspopup="dialog">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+        총 재료 체크리스트
+      </button>
+      <button type="button" class="btn" id="copyLinkBtn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>
+        링크 복사
+      </button>
+    </div>
+  </div>
+</header>
+
+<div class="controls">
+  <div class="wrap">
+    <div class="search-wrap">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      <input id="searchInput" type="search" inputmode="search" enterkeyhint="search" placeholder="소품·재료 검색 (예: 풍선, 손전등, 봉투)" aria-label="소품 또는 재료 검색" autocomplete="off">
+      <button type="button" class="search-clear" id="searchClear" aria-label="검색어 지우기">×</button>
+    </div>
+    <div class="tabs" role="tablist" aria-label="소품 필터">
+      <button type="button" class="tab" role="tab" data-filter="all" aria-selected="true">전체 <span class="cnt">(30)</span></button>
+      <button type="button" class="tab tab-top" role="tab" data-filter="top" aria-selected="false"><span class="star" aria-hidden="true">★</span> TOP 5 우선 <span class="cnt">(5)</span></button>
+      <button type="button" class="tab" role="tab" data-filter="cat1" aria-selected="false">귀신·인체 <span class="cnt">(10)</span></button>
+      <button type="button" class="tab" role="tab" data-filter="cat2" aria-selected="false">벽·공간 <span class="cnt">(10)</span></button>
+      <button type="button" class="tab" role="tab" data-filter="cat3" aria-selected="false">촉감·깜짝 <span class="cnt">(10)</span></button>
+      <button type="button" class="tab" role="tab" data-filter="done" aria-selected="false">완료한 소품 <span class="cnt" id="doneCount">(0)</span></button>
+    </div>
+  </div>
+</div>
+
+<main>
+  <div class="wrap">
+    <div class="result-info">
+      <span id="resultCount" aria-live="polite">소품 30개</span>
+      <span id="resultHint">카드를 눌러 자세히 보기</span>
+    </div>
+    <section id="grid" class="grid" aria-label="공포 소품 목록"></section>
+    <div id="emptyState" class="empty" hidden>
+      <b>조건에 맞는 소품이 없어</b>
+      <span>검색어를 바꾸거나 다른 필터를 눌러 봐.</span><br>
+      <button type="button" class="btn btn-ghost" id="resetFiltersBtn">필터·검색 초기화</button>
+    </div>
+  </div>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <span>1-9반 방탈출 · 10분 컷 공포 소품 30선 · 2026.12.24</span>
+    <span>완료 체크와 재료 체크는 이 기기의 브라우저에만 저장돼.</span>
+  </div>
+</footer>
+
+<!-- Detail sheet -->
+<div class="modal" id="detailModal" hidden>
+  <div class="modal-backdrop" data-close="detail"></div>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="detailTitle">
+    <button type="button" class="sheet-close" data-close="detail" aria-label="닫기">×</button>
+    <div class="sheet-scroll" id="detailScroll">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div id="detailContent"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Total materials sheet -->
+<div class="modal" id="materialsModal" hidden>
+  <div class="modal-backdrop" data-close="materials"></div>
+  <div class="sheet sheet-wide" role="dialog" aria-modal="true" aria-labelledby="materialsTitle">
+    <button type="button" class="sheet-close" data-close="materials" aria-label="닫기">×</button>
+    <div class="sheet-scroll">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="mats-head">
+        <div class="eyebrow">장보기 · 재료 모아보기</div>
+        <h2 id="materialsTitle">총 재료 체크리스트</h2>
+        <p>30개 소품의 재료를 겹치는 것까지 하나로 합쳤어. 만든 대로 체크하면 남은 재료만 볼 수 있어.</p>
+      </div>
+      <div class="mats-toolbar">
+        <div class="mats-summary" id="matsSummary">남은 재료 <b>0</b> / 총 0개</div>
+        <label class="switch">
+          <input type="checkbox" id="onlyRemaining">
+          <span class="track" aria-hidden="true"></span>
+          <span>남은 재료만 보기</span>
+        </label>
+      </div>
+      <div id="materialsContent"></div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="./data.js"></script>
+<script src="./diagrams.js"></script>
+<script src="./app.js"></script>
+</body>
+</html>
