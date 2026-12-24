@@ -259,7 +259,6 @@
           '<button class="btn btn-ghost btn-sm" id="btnQr">QR · 링크</button>' +
           '<button class="btn btn-ghost btn-sm" id="btnTv">📺 TV 연결</button>' +
           '<button class="btn btn-ghost btn-sm btn-spk" id="btnSpeaker">🎧 스피커</button>' +
-          '<button class="btn btn-ghost btn-sm face-lock-btn" id="btnFaceLock" title="얼굴 잠금 설정 · 등록/재등록" aria-label="얼굴 잠금 설정">🔐 얼굴잠금</button>' +
         '</div>' +
         '<div class="devices" id="devices"></div>' +
         '<button class="btn btn-blood btn-sm panic-btn" id="btnPanic">🛑 PANIC</button>' +
@@ -700,15 +699,6 @@
     '</div>';
   }
 
-  function renderFaceLockBtn() {
-    const b = EO.$('#btnFaceLock');
-    if (!b) return;
-    const on = !!(EO.Face && EO.Face.enabled && EO.Face.enabled(st.room));
-    b.classList.toggle('on', on);
-    b.textContent = on ? '🔐 얼굴잠금 ON' : '🔐 얼굴잠금';
-    b.title = on ? '얼굴 잠금 등록됨 · 눌러서 다시 등록/해제' : '얼굴 잠금 설정 (등록)';
-  }
-
   function camTile(n) {
     return '' +
     '<div class="cam" id="cam' + n + '" data-cam="' + n + '">' +
@@ -915,15 +905,6 @@
 
     // 🎧 스피커 연결 확인
     EO.$('#btnSpeaker').addEventListener('click', () => EO.Sound.testSpeaker('관제실 스피커 확인'));
-
-    // 🔐 얼굴 잠금 설정 (등록·재등록·해제)
-    const faceBtn = EO.$('#btnFaceLock');
-    if (faceBtn) {
-      faceBtn.addEventListener('click', () => {
-        if (EO.Face && EO.Face.openSetup) EO.Face.openSetup(st.room);
-      });
-      renderFaceLockBtn();
-    }
 
     // 🛑 비상 정지 (PANIC)
     EO.$('#btnPanic').addEventListener('click', panic);
