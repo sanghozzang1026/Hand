@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0b0d">
+  <meta name="description" content="1-9반 공포 방탈출 퀴즈 — 틀리면 귀신이 나온다. 4개의 문제를 모두 풀고 탈출하라.">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="format-detection" content="telephone=no">
+  <title>1-9반 방탈출 퀴즈 · ESCAPE QUIZ</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230b0b0d'/%3E%3Ctext x='32' y='46' font-size='40' font-family='Arial Black,Arial,sans-serif' font-weight='900' text-anchor='middle' fill='%23d62828'%3E9%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+  <!-- 배경: 그레인 + 비네트 -->
+  <div class="bg-layer" aria-hidden="true">
+    <div class="bg-glow"></div>
+    <div class="bg-grain"></div>
+    <div class="bg-scan"></div>
+    <div class="bg-vignette"></div>
+  </div>
+
+  <!-- ============ 시작 화면 ============ -->
+  <section id="screen-start" class="screen screen-start is-active" aria-label="시작 화면">
+    <div class="start-wm" aria-hidden="true">1-9</div>
+    <div class="start-inner">
+      <p class="start-kicker"><span class="k-line"></span>1-9 CLASS · ESCAPE QUIZ<span class="k-line"></span></p>
+      <h1 class="start-title">탈출 <em>퀴즈</em></h1>
+      <p class="start-tag">틀리면, <strong>귀신이 나온다.</strong></p>
+
+      <ul class="start-rules">
+        <li><span class="r-ico">✓</span><span>정답을 맞히면 <b>다음 문제</b>로 넘어간다</span></li>
+        <li><span class="r-ico r-red">✕</span><span>틀리면 그 자리에서 <b>점프스케어</b>가 터진다</span></li>
+        <li><span class="r-ico r-gold">💡</span><span>힌트는 문제당 <b>딱 1개</b> · 위쪽 💡 버튼</span></li>
+      </ul>
+
+      <button id="btn-start" class="start-btn" type="button">
+        <span>퀴즈 시작</span>
+        <span class="start-btn-arrow" aria-hidden="true">▶</span>
+      </button>
+
+      <p class="start-foot">문제 4개 · 모두 풀면 탈출 성공 · 소리는 문제 화면 오른쪽 위에서 끌 수 있어요</p>
+    </div>
+  </section>
+
+  <!-- ============ 퀴즈 화면 ============ -->
+  <section id="screen-quiz" class="screen screen-quiz" aria-label="퀴즈">
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="progress-text" aria-label="문제 진행 상황">
+          <span class="q-tag">Q</span><span id="q-now">1</span><span class="sep">/</span><span id="q-total">4</span>
+        </div>
+        <div class="timer" aria-label="걸린 시간">
+          <span class="timer-label">TIME</span>
+          <span id="timer">00:00</span>
+        </div>
+      </div>
+      <div class="topbar-right">
+        <button id="btn-sound" class="icon-btn" type="button" aria-label="소리 끄기" aria-pressed="true" title="소리 켜기/끄기">🔊</button>
+        <button id="btn-hint" class="hint-btn" type="button" aria-label="힌트 보기">
+          <span class="hint-ico" aria-hidden="true">💡</span><span id="hint-label">힌트</span>
+        </button>
+        <button id="btn-reset" class="icon-btn" type="button" aria-label="처음으로 돌아가기" title="처음으로">↺</button>
+      </div>
+      <div id="segments" class="segments" aria-hidden="true"></div>
+    </header>
+
+    <main class="stage" id="stage">
+      <div class="q-card" id="q-card">
+        <button id="q-image-btn" class="q-image-btn" type="button" aria-label="문제 이미지 크게 보기" title="탭해서 크게 보기">
+          <img id="q-image" class="q-image" src="" alt="문제 이미지" draggable="false" decoding="async">
+          <span class="q-zoom-hint" aria-hidden="true">⤢ 크게 보기</span>
+        </button>
+      </div>
+
+      <form id="answer-form" class="answer-panel" autocomplete="off" novalidate>
+        <div class="answer-head">
+          <p id="q-prompt" class="q-prompt"></p>
+          <span id="wrong-badge" class="wrong-badge" hidden>오답 0회</span>
+        </div>
+        <div class="answer-fields">
+          <input id="answer-input" class="answer-input" type="text" name="answer" maxlength="12"
+                 placeholder="정답 입력" enterkeyhint="done" autocomplete="off" autocorrect="off"
+                 autocapitalize="characters" spellcheck="false" aria-label="정답 입력">
+          <button id="btn-submit" class="submit-btn" type="submit">정답 확인</button>
+        </div>
+        <p id="feedback" class="feedback" role="status" aria-live="polite"></p>
+      </form>
+    </main>
+  </section>
+
+  <!-- ============ 탈출 성공 화면 ============ -->
+  <section id="screen-clear" class="screen screen-clear" aria-label="탈출 성공">
+    <div class="clear-wm" aria-hidden="true">CLEAR</div>
+    <div class="clear-inner">
+      <p class="clear-kicker"><span class="k-line"></span>1-9 CLASS · ESCAPE COMPLETE<span class="k-line"></span></p>
+      <div class="clear-badge" aria-hidden="true">✓</div>
+      <h1 class="clear-title">탈출 성공</h1>
+      <p class="clear-sub">모든 문제를 풀었다. 문이 열렸다.</p>
+
+      <div class="stats">
+        <div class="stat">
+          <span class="stat-label">총 걸린 시간</span>
+          <span class="stat-value" id="stat-time">00:00</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">오답 횟수</span>
+          <span class="stat-value" id="stat-wrong">0회</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">사용한 힌트</span>
+          <span class="stat-value" id="stat-hints">0 / 4</span>
+        </div>
+      </div>
+
+      <p class="clear-rank" id="clear-rank"></p>
+
+      <button id="btn-restart" class="submit-btn clear-btn" type="button">처음부터 다시 하기</button>
+      <p class="clear-foot">다음 조가 풀 때는 이 버튼을 눌러 새로 시작하세요.</p>
+    </div>
+  </section>
+
+  <!-- ============ 점프스케어 (틀렸을 때) ============ -->
+  <div id="jumpscare" class="jumpscare" aria-hidden="true">
+    <div class="js-zoom">
+      <div class="js-shake">
+        <img id="js-img" class="js-img" src="" alt="" draggable="false">
+      </div>
+    </div>
+    <div class="js-tint"></div>
+    <div class="js-grain"></div>
+    <div class="js-scan"></div>
+    <div class="js-flash"></div>
+  </div>
+
+  <!-- ============ 정답 오버레이 ============ -->
+  <div id="success" class="success" aria-hidden="true">
+    <div class="success-glow"></div>
+    <div class="success-inner">
+      <div class="ok-mark" aria-hidden="true">✓</div>
+      <p class="ok-label" id="ok-label">Q1 CLEAR</p>
+      <p class="ok-title">정답!</p>
+      <p class="ok-sub" id="ok-sub">다음 문제로 이동합니다...</p>
+    </div>
+  </div>
+
+  <!-- ============ 힌트 모달 ============ -->
+  <div id="hint-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="hint-title" hidden>
+    <div class="modal-backdrop" data-close="hint"></div>
+    <div class="modal-card hint-card">
+      <div class="modal-head">
+        <div>
+          <p class="modal-kicker" id="hint-kicker">HINT · Q1</p>
+          <h2 class="modal-title" id="hint-title">💡 힌트</h2>
+        </div>
+        <button class="modal-x" type="button" data-close="hint" aria-label="힌트 닫기">✕</button>
+      </div>
+      <div class="hint-img-wrap">
+        <img id="hint-img" class="hint-img" src="" alt="힌트 이미지" draggable="false" decoding="async">
+      </div>
+      <p id="hint-caption" class="hint-caption"></p>
+      <p class="hint-note">힌트는 문제당 딱 1개예요. 같은 힌트는 언제든 다시 열어 볼 수 있어요.</p>
+      <button class="btn-outline" type="button" data-close="hint">닫고 계속 풀기</button>
+    </div>
+  </div>
+
+  <!-- ============ 문제 이미지 확대 모달 ============ -->
+  <div id="zoom-modal" class="modal modal-zoom" role="dialog" aria-modal="true" aria-label="문제 이미지 크게 보기" hidden>
+    <div id="zoom-scroll" class="zoom-scroll">
+      <img id="zoom-img" class="zoom-img" src="" alt="" draggable="false">
+    </div>
+    <div class="zoom-tools">
+      <button id="zoom-out" class="zoom-btn" type="button" aria-label="축소">−</button>
+      <button id="zoom-in" class="zoom-btn" type="button" aria-label="확대">＋</button>
+      <button id="zoom-close" class="zoom-btn zoom-close" type="button" aria-label="크게 보기 닫기">✕</button>
+    </div>
+    <p class="zoom-hint">드래그해서 이동 · ＋ − 로 확대 · ✕ 닫기</p>
+  </div>
+
+  <!-- ============ 처음으로 확인 모달 ============ -->
+  <div id="reset-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="reset-title" hidden>
+    <div class="modal-backdrop" data-close="reset"></div>
+    <div class="modal-card confirm-card">
+      <p class="modal-kicker">RESET</p>
+      <h2 class="modal-title" id="reset-title">처음으로 돌아갈까요?</h2>
+      <p class="confirm-desc">지금까지의 시간 · 오답 · 힌트 기록이 모두 사라집니다.<br>다음 조가 새로 시작할 때 눌러 주세요.</p>
+      <div class="confirm-actions">
+        <button id="btn-reset-cancel" class="btn-ghost" type="button">계속 풀기</button>
+        <button id="btn-reset-ok" class="btn-danger" type="button">처음으로</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="quizzes.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
