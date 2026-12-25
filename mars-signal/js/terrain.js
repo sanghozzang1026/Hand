@@ -333,8 +333,8 @@ export function createTerrain(scene, opts = {}) {
   // ---------------- sun light + hemisphere ----------------
   const sun = new THREE.DirectionalLight(0xffd2a2, 3.3);
   sun.position.copy(sunDir).multiplyScalar(130);
-  sun.castShadow = true;
-  const sm = 1024;
+  sun.castShadow = quality !== 'low';
+  const sm = quality === 'low' ? 512 : quality === 'mid' ? 1024 : 2048;
   sun.shadow.mapSize.set(sm, sm);
   sun.shadow.camera.near = 10; sun.shadow.camera.far = 320;
   const sc = 74;
@@ -432,7 +432,7 @@ export function createTerrain(scene, opts = {}) {
   }
 
   // ---------------- drifting dust particles ----------------
-  const DUST_N = quality === 'low' ? 500 : 1100;
+  const DUST_N = quality === 'ultra' ? 1600 : quality === 'low' ? 500 : quality === 'mid' ? 800 : 1100;
   const dustGeo = new THREE.BufferGeometry();
   const dustPos = new Float32Array(DUST_N * 3);
   const dustSeed = new Float32Array(DUST_N);

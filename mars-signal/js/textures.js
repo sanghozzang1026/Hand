@@ -653,6 +653,9 @@ export function makeEnvTexture() {
   return t;
 }
 
+// ---------- share low-level helpers with the v3 suit/head texture modules ----------
+export { normalFromHeight, mulberry32, fbmP, clamp01, smooth, mix };
+
 // ---------- Moon texture (Phobos / Deimos) ----------
 export function makeMoonTexture(size = 256, seed = 5, base = [150, 130, 112]) {
   const c = canvas(size, size), ctx = c.getContext('2d');

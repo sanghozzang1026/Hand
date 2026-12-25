@@ -2,7 +2,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { CREW, OBJECTIVES } from './data.js';
 import {
-  makeRegolithTextures, makeGravelTextures, makeRockTextures, makeFaceAlphaMask,
+  makeRegolithTextures, makeGravelTextures, makeRockTextures,
   makeEnvTexture, makeGlowTexture, makeFootprintTexture, makeTireTrackTexture
 } from './textures.js';
 import { createTerrain, heightAt } from './terrain.js';
@@ -34,6 +34,21 @@ const settings = loadSettings();
 const isTouch = (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || (navigator.maxTouchPoints || 0) > 0;
 if (isTouch) document.body.classList.add('touch');
 const quality = settings.quality || 'high';
+// graphics quality presets: LOW / MEDIUM / HIGH / ULTRA (pixel ratio · shadows · dust density)
+const QUALITY_PR = { low: 1.0, mid: 1.5, high: isTouch ? 1.75 : 2.0, ultra: 2.0 };
+function applyQualityPreset(q) {
+  if (!renderer || !terrain) return;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, QUALITY_PR[q] ?? 2));
+  const { w, h } = logicalSize();
+  renderer.setSize(w, h, false);
+  renderer.shadowMap.enabled = q !== 'low';
+  const sm = q === 'low' ? 512 : q === 'mid' ? 1024 : 2048;
+  const sh = terrain.sun.shadow;
+  if (sh.mapSize.x !== sm) { sh.mapSize.set(sm, sm); if (sh.map) { sh.map.dispose(); sh.map = null; } }
+  terrain.sun.castShadow = q !== 'low';
+  scene.traverse((o) => { if (o.material) { const ms = Array.isArray(o.material) ? o.material : [o.material]; for (const m of ms) m.needsUpdate = true; } });
+  renderer.shadowMap.needsUpdate = true;
+}
 
 const state = {
   mode: 'loading',        // loading | menu | play
@@ -65,7 +80,7 @@ const state = {
 
 let renderer, scene, camera, ui, terrain, M, audio, crewViewer;
 let playerRig, playerModels = {}, playerModel = null;
-let faceTextures = [], alphaMask;
+const SUITS = ['eva', 'hab', 'apollo'];
 let baseObj, landerObj, rocketObj, roverObj, solarObj, commsObj, beaconObj, droneObj, orbitalObj;
 let samples = [], teammates = [], menuAngle = -0.42;
 let envRT = null;
@@ -86,14 +101,13 @@ async function boot() {
   await nextFrame();
 
   // ---- textures ----
-  const texSize = quality === 'high' ? 768 : 512;
+  const texSize = (quality === 'high' || quality === 'ultra') ? 768 : 512;
   ui.setLoading(12, `GENERATING MARTIAN REGOLITH + GRAVEL + BASALT STRATA PBR (${texSize}²)…`);
   await nextFrame();
   const regolith = makeRegolithTextures(texSize, 2089);
   const gravelTex = makeGravelTextures(512, 4411);
   const rockTex = makeRockTextures(512, 9021);
   const groundTextures = { sand: regolith, gravel: gravelTex, rock: rockTex };
-  alphaMask = makeFaceAlphaMask(256);
   await nextFrame();
 
   // ---- renderer ----
@@ -106,7 +120,7 @@ async function boot() {
     $('load-text').textContent = 'WebGL를 초기화하지 못했습니다: ' + (e.message || e);
     return;
   }
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, quality === 'low' ? 1.25 : (isTouch ? 1.75 : 2)));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, QUALITY_PR[quality] ?? 2));
   renderer.setSize(window.innerWidth, window.innerHeight, false);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -174,20 +188,9 @@ async function boot() {
   // ---- rover dust plume ----
   roverDust = makeDustPlume();
 
-  // ---- crew textures ----
-  ui.setLoading(72, 'LOADING CREW FACES (IMG_0031–0034)…');
+  // ---- crew head/suit textures are generated procedurally by suit_tex.js / head3d.js (no face photos) ----
+  ui.setLoading(72, 'GENERATING SUIT PBR TEXTURES & PROCEDURAL 3D CREW HEADS…');
   await nextFrame();
-  const loader = new THREE.TextureLoader();
-  faceTextures = await Promise.all(CREW.map(async (c) => {
-    try {
-      const t = await loader.loadAsync(c.face);
-      t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
-      return t;
-    } catch (e) {
-      console.warn('face load failed', c.face, e);
-      return null;
-    }
-  }));
 
   // ---- player rig ----
   ui.setLoading(82, 'FITTING EVA ARMORED SUIT (REF 01) & HAB UNDERSUIT (REF 02)…');
@@ -211,10 +214,17 @@ async function boot() {
   // ---- input ----
   setupInput();
   window.addEventListener('resize', onResize);
+  window.addEventListener('orientationchange', () => { setTimeout(onOrientationCheck, 120); setTimeout(onResize, 260); });
+  if (screen.orientation && screen.orientation.addEventListener) screen.orientation.addEventListener('change', onOrientationCheck);
   // WebGL context-loss resilience: re-upload textures / shadows if the GPU resets the context
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); }, false);
   canvas.addEventListener('webglcontextrestored', () => {
     try {
+      const pm = new THREE.PMREMGenerator(renderer);
+      const et = makeEnvTexture();
+      const newRT = pm.fromEquirectangular(et);
+      et.dispose(); pm.dispose();
+      envRT = newRT;
       scene.traverse((o) => {
         if (!o.material) return;
         const ms = Array.isArray(o.material) ? o.material : [o.material];
@@ -223,17 +233,12 @@ async function boot() {
             const v = m[k];
             if (v && v.isTexture) v.needsUpdate = true;
           }
+          if (m.uniforms) for (const k in m.uniforms) { const v = m.uniforms[k] && m.uniforms[k].value; if (v && v.isTexture) v.needsUpdate = true; }
+          if (m.isMeshStandardMaterial && m.envMap) m.envMap = newRT.texture;
           m.needsUpdate = true;
         }
       });
       renderer.shadowMap.needsUpdate = true;
-      const pm = new THREE.PMREMGenerator(renderer);
-      const et = makeEnvTexture();
-      envRT = pm.fromEquirectangular(et);
-      for (const k of ['goldFoil', 'goldBlanket', 'chrome', 'glass', 'glassDark', 'visorGlass', 'gunMetal', 'darkMetal', 'steelDark', 'solar', 'screenCyan', 'screenAmber']) {
-        if (M[k] && M[k].isMeshStandardMaterial) { M[k].envMap = envRT.texture; M[k].needsUpdate = true; }
-      }
-      et.dispose(); pm.dispose();
       ui.toast('GPU 컨텍스트가 복구되었습니다 — 텍스처를 다시 불러옵니다.', 'warn');
     } catch (err) { console.warn('context restore handler', err); }
   }, false);
@@ -253,17 +258,25 @@ async function boot() {
 // ============================================================
 function makeAstronautFor(crewIdx, suit) {
   const crew = CREW[crewIdx];
-  const CM = createCrewMaterials(M, crew.accent, alphaMask);
-  return buildAstronaut(M, CM, faceTextures[crewIdx], suit);
+  const CM = createCrewMaterials(M, crew.accent, null);
+  return buildAstronaut(M, CM, crew, suit);
 }
 
 function applyCrewModels(crewIdx, suit, force) {
-  if (!force && playerModels.eva && playerModels.hab && playerModels._crew === crewIdx) { setPlayerSuit(suit); return; }
-  if (playerModels.eva) playerRig.remove(playerModels.eva.group);
-  if (playerModels.hab) playerRig.remove(playerModels.hab.group);
-  playerModels = { eva: makeAstronautFor(crewIdx, 'eva'), hab: makeAstronautFor(crewIdx, 'hab'), _crew: crewIdx };
-  playerRig.add(playerModels.eva.group);
-  playerRig.add(playerModels.hab.group);
+  if (!force && playerModels.eva && playerModels.apollo && playerModels._crew === crewIdx) { setPlayerSuit(suit); return; }
+  for (const k of SUITS) if (playerModels[k]) {
+    playerRig.remove(playerModels[k].group);
+    playerModels[k].group.traverse(o => { if (o.isMesh && o.geometry) o.geometry.dispose(); });
+  }
+  if (playerModels._cms) for (const cm of playerModels._cms) for (const key in cm) { const m = cm[key]; if (m && m.isMaterial) m.dispose(); }
+  const cms = SUITS.map(() => null);
+  playerModels = { _crew: crewIdx, _cms: cms };
+  SUITS.forEach((k, i) => {
+    const crew = CREW[crewIdx];
+    const CM = createCrewMaterials(M, crew.accent, null); cms[i] = CM;
+    playerModels[k] = buildAstronaut(M, CM, crew, k);
+    playerRig.add(playerModels[k].group);
+  });
   setPlayerSuit(suit);
   // hide the teammate that shares this crew identity
   teammates.forEach(t => { if (t.model) t.model.group.visible = (t.crewId !== crewIdx + 1); t.label.visible = (t.crewId !== crewIdx + 1); });
@@ -272,7 +285,7 @@ function applyCrewModels(crewIdx, suit, force) {
 function ensureCrewViewer() {
   if (!crewViewer) {
     try {
-      crewViewer = new CrewViewer($('crew-canvas'), M, alphaMask);
+      crewViewer = new CrewViewer($('crew-canvas'), M, $('crew-face-preview'));
       crewViewer.resize();
     } catch (e) {
       console.warn('CrewViewer init failed', e);
@@ -288,9 +301,9 @@ function disposeCrewViewer() {
 }
 
 function setPlayerSuit(suit) {
+  if (!SUITS.includes(suit)) suit = 'eva';
   state.suit = suit;
-  playerModels.eva.group.visible = (suit === 'eva');
-  playerModels.hab.group.visible = (suit === 'hab');
+  for (const k of SUITS) if (playerModels[k]) playerModels[k].group.visible = (suit === k);
   playerModel = playerModels[suit];
 }
 
@@ -390,6 +403,36 @@ const joy = { active: false, id: null, x: 0, y: 0, cx: 0, cy: 0 };
 const look = { active: false, id: null, lx: 0, ly: 0 };
 let pointerLocked = false;
 
+// ============================================================
+// Software landscape (iOS Safari blocks fullscreen + orientation.lock):
+// html.force-landscape rotates #app 90° and swaps its box to 100dvh × 100dvw.
+// Screen deltas → game-space deltas: logical dx = +screen dy, logical dy = −screen dx.
+// ============================================================
+let forceLandscape = false;
+function isForceLandscape() { return document.documentElement.classList.contains('force-landscape'); }
+function logicalSize() {
+  return isForceLandscape() ? { w: window.innerHeight, h: window.innerWidth } : { w: window.innerWidth, h: window.innerHeight };
+}
+function ptrDelta(sdx, sdy) { return isForceLandscape() ? [sdy, -sdx] : [sdx, sdy]; }
+function setForceLandscape(on) {
+  on = !!on;
+  if (forceLandscape === on) return;
+  forceLandscape = on;
+  document.documentElement.classList.toggle('force-landscape', on);
+  if (ui && ui.setLandscapeLabel) ui.setLandscapeLabel(on);
+  requestAnimationFrame(onResize);
+  setTimeout(onResize, 80); setTimeout(onResize, 260);
+}
+// if the device is physically turned to landscape while software-rotated, release the CSS rotation
+function onOrientationCheck() {
+  if (isForceLandscape() && window.innerWidth > window.innerHeight * 1.02) {
+    forceLandscape = false;
+    document.documentElement.classList.remove('force-landscape');
+    if (ui && ui.setLandscapeLabel) ui.setLandscapeLabel(false);
+    onResize();
+  }
+}
+
 function setupInput() {
   window.addEventListener('keydown', (e) => {
     if (e.repeat) { if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault(); return; }
@@ -419,7 +462,7 @@ function setupInput() {
       return;
     }
     if (!look.active || e.pointerId !== look.id) return;
-    const dx = e.clientX - look.lx, dy = e.clientY - look.ly;
+    const [dx, dy] = ptrDelta(e.clientX - look.lx, e.clientY - look.ly);
     look.lx = e.clientX; look.ly = e.clientY;
     applyLook(dx * 1.15, dy * 1.15);
   });
@@ -436,7 +479,8 @@ function setupInput() {
   const updateJoy = (e) => {
     const r = base.getBoundingClientRect();
     const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-    let dx = (e.clientX - cx) / (r.width / 2), dy = (e.clientY - cy) / (r.height / 2);
+    const [ldx, ldy] = ptrDelta(e.clientX - cx, e.clientY - cy);
+    let dx = ldx / (r.width / 2), dy = ldy / (r.height / 2);
     const len = Math.hypot(dx, dy); if (len > 1) { dx /= len; dy /= len; }
     joy.x = dx; joy.y = dy;
     knob.style.transform = `translate(${dx * 38}px, ${dy * 38}px)`;
@@ -459,8 +503,8 @@ function setupInput() {
   const cv = $('crew-canvas');
   let vDrag = false, vlx = 0, vDownX = 0, vMoved = 0;
   cv.addEventListener('pointerdown', (e) => { vDrag = true; vlx = e.clientX; vDownX = e.clientX; vMoved = 0; try { cv.setPointerCapture(e.pointerId); } catch (err) { /* noop */ } });
-  cv.addEventListener('pointermove', (e) => { if (!vDrag) return; const dx = e.clientX - vlx; vlx = e.clientX; vMoved += Math.abs(dx); if (crewViewer) crewViewer.userRot += dx * 0.012; });
-  cv.addEventListener('pointerup', () => { if (vDrag && vMoved < 5 && crewViewer) crewViewer.toggleZoom(); vDrag = false; });
+  cv.addEventListener('pointermove', (e) => { if (!vDrag) return; const [dx0] = ptrDelta(e.clientX - vlx, 0); vlx = e.clientX; vMoved += Math.abs(dx0); if (crewViewer) crewViewer.userRot += dx0 * 0.012; });
+  cv.addEventListener('pointerup', () => { if (vDrag && vMoved < 5 && crewViewer) { crewViewer.toggleZoom(); ui.setViewerZoom(crewViewer.zoomTarget > 0.5); } vDrag = false; });
   cv.addEventListener('pointercancel', () => { vDrag = false; });
 }
 
@@ -486,11 +530,13 @@ function onEscape() {
 
 function onResize() {
   if (!renderer) return;
-  camera.aspect = window.innerWidth / window.innerHeight;
+  const { w, h } = logicalSize();
+  camera.aspect = w / h;
   camera.updateProjectionMatrix();
-  renderer.setSize(window.innerWidth, window.innerHeight, false);
+  renderer.setSize(w, h, false);
   if (crewViewer) crewViewer.resize();
-  const compass = $('compass-strip'); if (compass) compass.parentElement.clientWidth; // ui invalidates on its own
+  const compass = $('compass-strip'); if (compass) compass.parentElement.clientWidth;
+  if (ui && ui._invalidateCompass) ui._invalidateCompass();
 }
 
 // ============================================================
@@ -592,7 +638,7 @@ function continueGame() {
   const sv = loadSave();
   if (sv) {
     state.crewIndex = clamp(sv.crewIndex | 0, 0, 3);
-    state.suit = sv.suit === 'hab' ? 'hab' : 'eva';
+    state.suit = SUITS.includes(sv.suit) ? sv.suit : 'eva';
     state.objectives = Object.assign({ samples: 0, beacon: 0, lander: 0 }, sv.objectives || {});
     state.chapterDone = !!sv.chapterDone;
     ui.setSuit(state.suit); ui.selectCrew(state.crewIndex, true);
@@ -637,29 +683,46 @@ function resetSave() {
   ui.setObjectives(state.objectives);
 }
 
-function applySettings(s) {
+function applySettings(s, key) {
   if (s.fov && camera) { camera.fov = s.fov; camera.updateProjectionMatrix(); }
   if (audio && s.vol != null) audio.setVolume(s.vol / 100);
+  if (key === 'quality' && s.quality) {
+    applyQualityPreset(s.quality);
+    ui.toast(`GRAPHICS QUALITY → ${String(s.quality).toUpperCase()} (pixelRatio · shadow · dust)` , 'sys');
+  }
 }
 
 async function toggleFullscreen() {
+  // 0) already in software landscape → tap again to go back to portrait
+  if (isForceLandscape()) {
+    setForceLandscape(false);
+    ui.toast('세로 모드로 돌아왔어요', 'sys');
+    return;
+  }
   const el = document.documentElement;
+  let fsOK = false;
   try {
     if (!document.fullscreenElement) {
       if (el.requestFullscreen) await el.requestFullscreen({ navigationUI: 'hide' });
       else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
-    } else if (document.exitFullscreen) { await document.exitFullscreen(); }
-  } catch (e) { /* iOS Safari blocks element fullscreen */ }
+      fsOK = !!(document.fullscreenElement || document.webkitFullscreenElement);
+    } else fsOK = true;
+  } catch (e) { fsOK = false; /* iOS Safari blocks element fullscreen */ }
   let locked = false;
   try {
     if (screen.orientation && screen.orientation.lock) { await screen.orientation.lock('landscape'); locked = true; }
   } catch (e) { locked = false; }
-  if (!locked) {
-    const landscape = window.innerWidth > window.innerHeight;
-    ui.toast(landscape ? '가로 전체화면! 기기를 가로로 돌리면 화면이 길게 꽉 차요!' : '기기를 가로로 돌리면 화면이 길게 꽉 차요! (화면 회전 잠금이 켜져 있으면 끄고 돌려 주세요)', 'sys');
-  } else {
-    ui.toast('LANDSCAPE LOCK · 전체화면 모드', 'sys');
+  // give a real orientation lock a moment to apply
+  if (locked) await new Promise(r => setTimeout(r, 260));
+  const nativeLand = () => window.innerWidth > window.innerHeight || (screen.orientation && screen.orientation.type && screen.orientation.type.indexOf('landscape') === 0);
+  // 1) device / browser is actually landscape now → native landscape fills the screen
+  if (nativeLand()) {
+    ui.toast(fsOK || locked ? 'LANDSCAPE FULL · 가로 전체화면' : '가로 모드 — 화면이 꽉 차 있어요', 'sys');
+    return;
   }
+  // 2) iOS Safari (or any browser that refuses the lock / reports portrait) → CSS software landscape
+  setForceLandscape(true);
+  ui.toast('가로 모드 ON — 폰을 세로로 쥔 채로 넓게 플레이! ⤢ 를 다시 누르면 세로로 돌아와요', 'sys');
 }
 
 // ============================================================
@@ -1167,7 +1230,7 @@ function tick(now) {
   if (landerObj.porchGlow) landerObj.porchGlow.material.opacity = 0.45 + 0.18 * Math.sin(state.time * 2.2);
   if (dustPuffs) dustPuffs.update(dt);
   // floating sample rings
-  samples.forEach((s, i) => { if (!s.collected) { s.ring.rotation.z += dt * 1.3; s.ring.position.y = 1.4 + Math.sin(state.time * 2 + i) * 0.08; s.beam.material.opacity = 0.45 + 0.2 * Math.sin(state.time * 3 + i); if (s.ring2) { s.ring2.rotation.z -= dt * 2.1; s.ring2.position.y = 1.4 - Math.sin(state.time * 2 + i) * 0.08; } } });
+  samples.forEach((s, i) => { if (!s.collected) { s.ring.rotation.z += dt * 0.6; s.ring.position.y = 1.12 + Math.sin(state.time * 1.6 + i) * 0.05; s.beam.material.opacity = 0.2 + 0.1 * Math.sin(state.time * 2.2 + i); if (s.ring2) { s.ring2.rotation.z -= dt * 0.9; s.ring2.position.y = 1.12 - Math.sin(state.time * 1.6 + i) * 0.05; } } });
   // drone circling overhead
   {
     const a = state.time * 0.16;
@@ -1211,19 +1274,20 @@ function tick(now) {
 // ============================================================
 // UI handlers
 // ============================================================
+const SUIT_NAMES = { eva: 'EVA ARMORED SUIT', hab: 'HAB UNDERSUIT', apollo: 'APOLLO CLASSIC SUIT' };
 const handlers = {
   onNewGame: () => startNewGame(),
   onContinue: () => continueGame(),
   onSelectCrew: (idx) => {
     state.crewIndex = idx;
     applyCrewModels(idx, state.suit);
-    if (crewViewer) crewViewer.setModel(CREW[idx], state.suit, faceTextures[idx]);
+    if (crewViewer) crewViewer.setModel(CREW[idx], state.suit);
     if (state.inGame) saveProgress();
   },
   onSelectSuit: (suit) => {
     state.suit = suit;
     applyCrewModels(state.crewIndex, suit);
-    if (crewViewer) crewViewer.setModel(CREW[state.crewIndex], suit, faceTextures[state.crewIndex]);
+    if (crewViewer) crewViewer.setModel(CREW[state.crewIndex], suit);
     if (state.inGame) saveProgress();
   },
   onDeploy: (idx, suit) => {
@@ -1235,7 +1299,7 @@ const handlers = {
       startNewGame();
     } else {
       ui.closePanel('panel-crew');
-      ui.toast(`DEPLOYED AS ${CREW[idx].name} · ${CREW[idx].role} · ${suit === 'eva' ? 'EVA ARMORED SUIT' : 'HAB UNDERSUIT'}`, 'sys');
+      ui.toast(`DEPLOYED AS ${CREW[idx].name} · ${CREW[idx].role} · ${SUIT_NAMES[suit] || suit}`, 'sys');
       saveProgress();
     }
   },
@@ -1243,9 +1307,10 @@ const handlers = {
     if (ui.selectedCrew == null) ui.selectedCrew = state.crewIndex;
     ui.selectCrew(ui.selectedCrew, true);
     const v = ensureCrewViewer();
-    if (v) { v.resize(); v.setModel(CREW[ui.selectedCrew], ui.selectedSuit, faceTextures[ui.selectedCrew]); }
+    if (v) { v.resize(); ui.setViewerZoom(v.zoomTarget > 0.5); v.setModel(CREW[ui.selectedCrew], ui.selectedSuit); }
   },
   onSoundToggle: () => toggleAudio(),
+  onViewerZoom: () => { if (crewViewer) { crewViewer.toggleZoom(); ui.setViewerZoom(crewViewer.zoomTarget > 0.5); } },
   onStormToggle: () => { if (state.mode === 'play') toggleStorm(); else ui.toast('게임을 시작한 뒤 먼지 폭풍을 켤 수 있습니다.', 'warn'); },
   onViewToggle: () => { if (state.mode === 'play') toggleView(); },
   onPause: () => pauseGame(),
@@ -1255,7 +1320,7 @@ const handlers = {
   onTouchRun: (on) => { state.touchRun = !!on; },
   onInteract: () => { if (state.mode === 'play') interact(); },
   onBannerContinue: () => { state.paused = false; ui.showTouch(isTouch && state.mode === 'play'); applyViewVisibility(); },
-  onSettingsChange: (s) => applySettings(s),
+  onSettingsChange: (s, key) => applySettings(s, key),
   onQualityReload: () => { },
   onResetSave: () => resetSave(),
   onFullscreen: () => toggleFullscreen(),
@@ -1298,7 +1363,12 @@ window.__mars = {
   updatePlay: (dt) => updatePlay(dt),
   _setStormVal: (v) => { terrain.state.storm = v; terrain.state.stormTarget = v; },
   photo: (px, py, pz, tx, ty, tz) => { photoCam = (px == null) ? null : { pos: new THREE.Vector3(px, py, pz), target: new THREE.Vector3(tx, ty, tz) }; },
-  viewerZoom: (z) => { if (crewViewer) crewViewer.setZoom(z); },
+  viewerZoom: (z) => { if (crewViewer) { crewViewer.setZoom(z); ui.setViewerZoom(crewViewer.zoomTarget > 0.5); } },
+  toggleLandscape: () => toggleFullscreen(),
+  isForceLandscape: () => isForceLandscape(),
+  selectCrew: (i) => { ui.selectCrew(i); handlers.onSelectCrew(i); },
+  selectSuit: (s) => { ui.setSuit(s); handlers.onSelectSuit(s); },
+  get playerRig() { return playerRig; },
   _stepFrames: (n, dt) => { for (let i = 0; i < n; i++) { updatePlay(dt); updateHud(1); } },
   toast: (m) => ui.toast(m),
   get samples() { return samples; }, get beacon() { return beaconObj; }, get rover() { return roverObj; },

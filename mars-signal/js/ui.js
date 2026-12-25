@@ -128,9 +128,9 @@ export function initUI(handlers) {
   $('btn-pause').onclick = () => h.onPause();
   $('t-jump').onclick = () => h.onTouchJump();
   $('t-drive').onclick = () => h.onInteract();
-  $('t-cam').onclick = () => h.onViewToggle();
-  $('t-storm').onclick = () => h.onStormToggle();
-  $('t-rotate').onclick = () => h.onFullscreen && h.onFullscreen();
+  if ($('t-cam')) $('t-cam').onclick = () => h.onViewToggle();
+  if ($('t-storm')) $('t-storm').onclick = () => h.onStormToggle();
+  if ($('t-rotate')) $('t-rotate').onclick = () => h.onFullscreen && h.onFullscreen();
   if ($('btn-full')) $('btn-full').onclick = () => h.onFullscreen && h.onFullscreen();
   if ($('btn-fullscreen2')) $('btn-fullscreen2').onclick = () => h.onFullscreen && h.onFullscreen();
   // RUN button: hold to sprint (pointer capture so it releases reliably)
@@ -147,9 +147,10 @@ export function initUI(handlers) {
   $('banner-continue').onclick = () => { $('banner').classList.add('hidden'); h.onBannerContinue && h.onBannerContinue(); };
   $('banner-spec').onclick = () => { $('banner').classList.add('hidden'); api.openPanel('panel-spec'); };
 
-  api.setAudioLabel = (on) => { $('btn-audio').textContent = on ? 'SOUND ON' : 'SOUND OFF'; $('btn-audio').classList.toggle('active', !on); };
+  api.setAudioLabel = (on) => { const b = $('btn-audio'); b.textContent = on ? '🔊' : '🔇'; b.title = on ? 'Sound ON' : 'Sound OFF'; b.classList.toggle('active', !on); };
   api.setStormLabel = (on) => { $('btn-storm').classList.toggle('active', on); $('hud-storm').classList.toggle('hidden', !on); };
-  api.setViewLabel = (mode) => { $('btn-view').textContent = mode === 'first' ? 'VIEW 1ST' : 'VIEW 3RD'; };
+  api.setViewLabel = (mode) => { const b = $('btn-view'); b.title = mode === 'first' ? 'View: 1st person' : 'View: 3rd person'; b.classList.toggle('active', mode === 'first'); };
+  api.setLandscapeLabel = (on) => { const b = $('btn-full'); if (b) { b.classList.toggle('active', !!on); b.title = on ? 'Landscape mode ON — tap for portrait' : 'Landscape / Fullscreen'; } };
 
   api.toast = (msg, type = '') => {
     const stack = $('toast-stack');
@@ -200,9 +201,8 @@ export function initUI(handlers) {
     const c = CREW[idx];
     const list = $('crew-list');
     if (list.dataset.built) list.querySelectorAll('.ccard').forEach((b, i) => b.classList.toggle('active', i === idx));
-    $('crew-portrait').src = c.face;
-    $('crew-portrait').alt = c.name;
-    $('crew-quote').textContent = `> ${c.ref} · FACE MAPPED INTO HELMET ${api.selectedSuit === 'eva' ? 'VISOR' : '(HAB VISOR OPAQUE)'}`;
+    const SUIT_LABEL = { eva: 'EVA ARMORED · 3D HEAD BLINK', hab: 'HAB UNDERSUIT · BLACK VISOR', apollo: 'APOLLO CLASSIC · GOLD VISOR' };
+    $('crew-quote').textContent = `> ${c.ref} · PROC-GEN 3D HEAD · ${SUIT_LABEL[api.selectedSuit] || ''}`;
     $('crew-name').textContent = c.name;
     $('crew-role').textContent = `${c.tag} · ${c.role} / ${c.roleKo}`;
     $('crew-role').style.color = c.accent;
@@ -215,10 +215,14 @@ export function initUI(handlers) {
     api.selectedSuit = suit;
     $('suit-eva').classList.toggle('active', suit === 'eva');
     $('suit-hab').classList.toggle('active', suit === 'hab');
+    const ap = $('suit-apollo'); if (ap) ap.classList.toggle('active', suit === 'apollo');
     if (api.selectedCrew != null) api.selectCrew(api.selectedCrew, true);
   };
   $('suit-eva').onclick = () => { api.setSuit('eva'); h.onSelectSuit('eva'); };
   $('suit-hab').onclick = () => { api.setSuit('hab'); h.onSelectSuit('hab'); };
+  if ($('suit-apollo')) $('suit-apollo').onclick = () => { api.setSuit('apollo'); h.onSelectSuit('apollo'); };
+  if ($('btn-viewer-zoom')) $('btn-viewer-zoom').onclick = () => { h.onViewerZoom && h.onViewerZoom(); };
+  api.setViewerZoom = (face) => { const b = $('btn-viewer-zoom'); if (b) { b.classList.toggle('active', !!face); b.textContent = face ? '◉ FULL BODY' : '◉ FACE ZOOM'; } };
   $('btn-deploy').onclick = () => h.onDeploy(api.selectedCrew, api.selectedSuit);
 
   // ---------- MARS MAP ----------
@@ -305,7 +309,7 @@ export function initUI(handlers) {
     h.onSettingsChange && h.onSettingsChange(s, key);
     if (reload && h.onQualityReload) api.toast('그래픽 품질은 새로고침 후 적용됩니다.', 'warn');
   };
-  $('set-quality').onchange = (e) => updSetting('quality', e.target.value, true);
+  $('set-quality').onchange = (e) => updSetting('quality', e.target.value, false);
   $('set-sens').oninput = (e) => { $('set-sens-val').textContent = (+e.target.value).toFixed(1) + '×'; updSetting('sens', +e.target.value); };
   $('set-fov').oninput = (e) => { $('set-fov-val').textContent = e.target.value + '°'; updSetting('fov', +e.target.value); };
   $('set-vol').oninput = (e) => { $('set-vol-val').textContent = e.target.value + '%'; updSetting('vol', +e.target.value); };
@@ -327,16 +331,16 @@ export function initUI(handlers) {
     $('compass-strip').innerHTML = html;
   })();
 
-  // vitals rows
+  // vitals rows — minimal HUD shows only O₂ / TEMP / PWR (the rest live in the ≡ menu)
   const VITALS = [
-    { key: 'o2', label: 'O2', c: '#6fe0ff', fmt: v => v.toFixed(0) + '%', bar: v => v },
-    { key: 'temp', label: 'TEMP', c: '#ffb066', fmt: v => (v > 0 ? '+' : '') + v.toFixed(0) + '°C', bar: v => Math.max(0, Math.min(100, (v + 100) / 1.25)) },
+    { key: 'o2', label: 'O₂', c: '#38d6e8', fmt: v => v.toFixed(0) + '%', bar: v => v, hud: true },
+    { key: 'temp', label: 'TEMP', c: '#f08238', fmt: v => (v > 0 ? '+' : '') + v.toFixed(0) + '°', bar: v => Math.max(0, Math.min(100, (v + 100) / 1.25)), hud: true },
     { key: 'hydration', label: 'HDR', c: '#5fd0ff', fmt: v => v.toFixed(0) + '%', bar: v => v },
     { key: 'food', label: 'FOOD', c: '#9de07a', fmt: v => v.toFixed(0) + '%', bar: v => v },
     { key: 'health', label: 'HP', c: '#ff7d7d', fmt: v => v.toFixed(0) + '%', bar: v => v },
-    { key: 'energy', label: 'PWR', c: '#ffe066', fmt: v => v.toFixed(0) + '%', bar: v => v }
+    { key: 'energy', label: 'PWR', c: '#ffd166', fmt: v => v.toFixed(0) + '%', bar: v => v, hud: true }
   ];
-  $('vitals').innerHTML = VITALS.map(v => `<div class="vrow" data-k="${v.key}" style="--c:${v.c}"><span class="label">${v.label}</span><div class="vbar"><div class="vfill"></div></div><b>—</b></div>`).join('');
+  $('vitals').innerHTML = VITALS.filter(v => v.hud).map(v => `<div class="vrow" data-k="${v.key}" style="--c:${v.c}"><span class="label">${v.label}</span><div class="vbar"><div class="vfill"></div></div><b>—</b></div>`).join('');
   const vitalEls = {};
   $('vitals').querySelectorAll('.vrow').forEach(r => { vitalEls[r.dataset.k] = { row: r, fill: r.querySelector('.vfill'), val: r.querySelector('b') }; });
 
@@ -349,7 +353,7 @@ export function initUI(handlers) {
   const squadEls = {};
   $('squad').querySelectorAll('.sq').forEach(s => { squadEls[s.dataset.crew] = { row: s, fill: s.querySelector('.sq-fill') }; });
 
-  // objectives list
+  // objectives list (in the ≡ menu) + the single one-line objective chip on the HUD
   api.setObjectives = (objState) => {
     $('obj-list').innerHTML = OBJECTIVES.map(o => {
       const cur = objState[o.id] || 0;
@@ -359,10 +363,21 @@ export function initUI(handlers) {
     }).join('');
     const doneN = OBJECTIVES.filter(o => (objState[o.id] || 0) >= o.target).length;
     $('obj-count').textContent = `${doneN}/${OBJECTIVES.length}`;
+    const next = OBJECTIVES.find(o => (objState[o.id] || 0) < o.target);
+    const chip = $('hud-objchip'), txt = $('hud-objtext');
+    if (chip && txt) {
+      if (next) {
+        const cur = Math.min(objState[next.id] || 0, next.target);
+        const short = { samples: '샘플', beacon: '비컨', lander: '착륙선' }[next.id] || next.ko;
+        txt.textContent = `${short} ${cur}/${next.target}`;
+        chip.classList.remove('done');
+      } else { txt.textContent = 'CHAPTER 1 COMPLETE'; chip.classList.add('done'); }
+    }
   };
 
   // heading strip width cache
   let compassW = 0;
+  api._invalidateCompass = () => { compassW = 0; };
   api._updateCompass = (heading) => {
     const strip = $('compass-strip');
     if (!compassW) compassW = strip.parentElement.clientWidth;
@@ -376,9 +391,8 @@ export function initUI(handlers) {
 
   api.updateHUD = (st) => {
     $('hud-sol').textContent = st.solText;
-    $('hud-solar').textContent = st.solarText;
-    $('hud-loc').textContent = st.location;
-    $('hud-chapter').textContent = st.chapterText;
+    if ($('hud-solar')) $('hud-solar').textContent = st.solarText;
+    if ($('hud-loc')) $('hud-loc').textContent = st.location;
     api._updateCompass(st.heading);
     for (const v of VITALS) {
       const e = vitalEls[v.key]; if (!e) continue;

@@ -309,212 +309,441 @@ export function buildAresBase(M) {
 }
 
 // ============================================================
-// Conical Mars Lander (IMG_0042) at (20, 0, 10) — lathe hull, gold MLI skirt,
-// hydraulic legs, riveted decals, hatch, RCS quads, tanks, ladder, dish
+// ARES-1 Lander (IMG_0042) at (20, 0, 10) — v3 mathematical re-alignment
+//  · analytic hull: landerRadius(y) / landerSlopeAngle(y) / placeOnHull(y, θ)
+//    → every window, hatch, RCS quad, handrail, antenna & bracket is tangent to the cone (no floating decals)
+//  · all lettering / panel seams / rivets / hazard marking baked into one 2048×1024 cone-UV texture
+//  · isotropic gold MLI tiling (UV aspect corrected), recessed cabin windows (warm console glow),
+//    central crew hatch + porch, createStrutBetween() landing legs & ladder, 4 bells + RCS + tanks
 // ============================================================
+function makeLanderConeTexture() {
+  const W = 2048, H = 1024, Y0 = 6.10, Y1 = 10.50;
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const ctx = c.getContext('2d');
+  const cy = (y) => H * (1 - (y - Y0) / (Y1 - Y0));
+  const PX_PER_M_X = W / (2 * Math.PI * 2.0);   // mid-cone radius ≈ 2.0 m
+  const PX_PER_M_Y = H / (Y1 - Y0);
+  const SX = PX_PER_M_X / PX_PER_M_Y;            // horizontal compression so text is true aspect in 3D
+  // base hull paint
+  ctx.fillStyle = '#dedbd3'; ctx.fillRect(0, 0, W, H);
+  // per-panel tint variation (12 panels around)
+  const cols = 12;
+  let seed = 1234567;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  for (let i = 0; i < cols; i++) {
+    ctx.fillStyle = i % 2 ? 'rgba(255,255,255,0.07)' : 'rgba(40,44,50,0.045)';
+    ctx.fillRect(i * W / cols, 0, W / cols, H);
+  }
+  // big soft weathering smudges
+  for (let i = 0; i < 120; i++) {
+    const x = rnd() * W, y = rnd() * H, r = 30 + rnd() * 120;
+    const gr = ctx.createRadialGradient(x, y, 0, x, y, r);
+    const warm = rnd() < 0.5;
+    gr.addColorStop(0, warm ? 'rgba(150,116,86,0.10)' : 'rgba(70,74,82,0.08)');
+    gr.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = gr; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  // thermal-tile band at the base of the cone (y 6.10 → 6.44)
+  {
+    const yTop = cy(6.44), rows = 3, th = (cy(6.10) - yTop) / rows;
+    for (let r = 0; r < rows; r++) for (let i = 0; i < 64; i++) {
+      const g = 44 + Math.floor(rnd() * 34);
+      ctx.fillStyle = `rgb(${g},${g + 1},${g + 4})`;
+      ctx.fillRect(i * W / 64 + 1.5, yTop + r * th + 1.5, W / 64 - 3, th - 3);
+    }
+    ctx.strokeStyle = 'rgba(20,22,26,0.9)'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(0, yTop); ctx.lineTo(W, yTop); ctx.stroke();
+  }
+  // hazard band above the tiles (y 6.46 → 6.62)
+  {
+    const yA = cy(6.62), yB = cy(6.46), hh = yB - yA;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(0, yA, W, hh); ctx.clip();
+    ctx.fillStyle = '#d6a02e'; ctx.fillRect(0, yA, W, hh);
+    ctx.fillStyle = '#1c1e22';
+    for (let x = -hh; x < W + hh; x += 56) { ctx.beginPath(); ctx.moveTo(x, yB); ctx.lineTo(x + hh, yB); ctx.lineTo(x + hh + 28, yA); ctx.lineTo(x + 28, yA); ctx.closePath(); ctx.fill(); }
+    ctx.restore();
+  }
+  // red identification band (y 9.50 → 9.68)
+  {
+    const yA = cy(9.68), yB = cy(9.50);
+    ctx.fillStyle = '#b03024'; ctx.fillRect(0, yA, W, yB - yA);
+    ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.fillRect(0, yA, W, 3);
+    ctx.fillStyle = 'rgba(0,0,0,0.22)'; ctx.fillRect(0, yB - 3, W, 3);
+  }
+  // panel seams + rivets
+  const rowY = [6.44, 7.05, 7.70, 8.38, 9.10, 9.50, 9.68, 10.12];
+  ctx.strokeStyle = 'rgba(74,78,84,0.78)'; ctx.lineWidth = 3.2;
+  for (let i = 0; i < cols; i++) {
+    const x = i * W / cols;
+    ctx.beginPath(); ctx.moveTo(x, cy(6.44)); ctx.lineTo(x, cy(10.5)); ctx.stroke();
+    // staggered sub-seams (half height) on odd panels
+    if (i % 2) { const xs = x + W / cols / 2; ctx.beginPath(); ctx.moveTo(xs, cy(rowY[2])); ctx.lineTo(xs, cy(rowY[4])); ctx.stroke(); }
+  }
+  for (const y of rowY) { ctx.beginPath(); ctx.moveTo(0, cy(y)); ctx.lineTo(W, cy(y)); ctx.stroke(); }
+  ctx.fillStyle = 'rgba(66,70,76,0.85)';
+  for (let i = 0; i <= cols; i++) {
+    const x = i * W / cols;
+    for (let y = 6.56; y < 10.4; y += 0.115) { ctx.beginPath(); ctx.arc(x + 9, cy(y), 3.3, 0, 7); ctx.fill(); }
+  }
+  for (const y of rowY) for (let x = 16; x < W; x += 34) { ctx.beginPath(); ctx.arc(x, cy(y) + 10, 3.3, 0, 7); ctx.fill(); }
+  // ---- stencil lettering helpers ----
+  const stencil = (text, u, y, pxHeight, color = '#2b3038', squeeze = SX, weight = 900, spacing = 0) => {
+    ctx.save(); ctx.translate(u * W, cy(y)); ctx.scale(squeeze, 1);
+    ctx.fillStyle = color; ctx.font = `${weight} ${pxHeight}px "Arial Narrow", Arial, sans-serif`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    try { ctx.letterSpacing = spacing + 'px'; } catch (e) { /* noop */ }
+    ctx.fillText(text, 0, 0); ctx.restore();
+  };
+  const triangleWarn = (u, y, s, color = '#b03024') => {
+    ctx.save(); ctx.translate(u * W, cy(y)); ctx.scale(SX, 1);
+    ctx.strokeStyle = color; ctx.lineWidth = s * 0.14; ctx.beginPath();
+    ctx.moveTo(0, -s); ctx.lineTo(s * 0.95, s * 0.7); ctx.lineTo(-s * 0.95, s * 0.7); ctx.closePath(); ctx.stroke();
+    ctx.fillStyle = color; ctx.font = `900 ${Math.round(s * 1.15)}px Arial, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('!', 0, s * 0.22);
+    ctx.restore();
+  };
+  const thH = -2.0, uH = ((thH / (2 * Math.PI)) % 1 + 1) % 1;
+  stencil('ARES-1', uH, 9.06, 175, '#2b3038', SX, 900, 6);
+  stencil('UNITED MARS MISSION · LZ-01', uH, 8.72, 50, 'rgba(50,55,62,0.92)', SX, 700, 8);
+  stencil('CREW ACCESS', uH + 0.088, 7.85, 46, 'rgba(176,48,32,0.95)', SX, 800, 5);
+  stencil('RESCUE', uH - 0.088, 7.85, 40, 'rgba(50,55,62,0.85)', SX, 700, 5);
+  triangleWarn(uH + 0.086, 9.06, 40);
+  triangleWarn(uH - 0.086, 9.06, 40);
+  triangleWarn(uH, 7.35, 36);
+  // secondary markings around the hull (clear arc at the rear, free of windows / legs)
+  stencil('ARES-1', 0.18, 8.62, 122, 'rgba(43,48,56,0.92)', SX, 900, 4);
+  stencil('AETHELRED AEROSPACE', 0.18, 8.14, 42, 'rgba(50,55,62,0.85)', SX, 700, 6);
+  stencil('UNITED MARS MISSION', 0.42, 9.02, 40, 'rgba(50,55,62,0.82)', SX, 700, 6);
+  stencil('LZ-01 · MARS', 0.92, 9.02, 40, 'rgba(50,55,62,0.82)', SX, 700, 6);
+  stencil('NO STEP', uH + 0.16, 6.95, 34, 'rgba(176,48,32,0.85)', SX, 700, 3);
+  stencil('NO STEP', uH - 0.16, 6.95, 34, 'rgba(176,48,32,0.85)', SX, 700, 3);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 16; t.needsUpdate = true;
+  return t;
+}
+function makeLanderWindowTexture() {
+  const c = document.createElement('canvas'); c.width = 128; c.height = 96;
+  const x = c.getContext('2d');
+  const gr = x.createLinearGradient(0, 0, 128, 96);
+  gr.addColorStop(0, '#0d1f30'); gr.addColorStop(0.5, '#06101a'); gr.addColorStop(1, '#0a1826');
+  x.fillStyle = gr; x.fillRect(0, 0, 128, 96);
+  // warm interior instrument glow
+  x.fillStyle = 'rgba(255,178,92,0.9)'; x.fillRect(16, 64, 18, 5); x.fillRect(40, 69, 10, 4); x.fillRect(84, 66, 22, 4);
+  x.fillStyle = 'rgba(120,220,255,0.8)'; x.fillRect(60, 62, 12, 3); x.fillRect(100, 73, 8, 3);
+  x.fillStyle = 'rgba(255,120,70,0.7)'; x.fillRect(28, 76, 6, 3); x.fillRect(72, 78, 6, 3);
+  // glass reflection streaks
+  x.strokeStyle = 'rgba(190,225,255,0.30)'; x.lineWidth = 10; x.beginPath(); x.moveTo(6, 92); x.lineTo(68, 4); x.stroke();
+  x.strokeStyle = 'rgba(190,225,255,0.12)'; x.lineWidth = 4; x.beginPath(); x.moveTo(40, 98); x.lineTo(104, 10); x.stroke();
+  x.strokeStyle = 'rgba(0,0,0,0.55)'; x.lineWidth = 6; x.strokeRect(0, 0, 128, 96);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.needsUpdate = true;
+  return t;
+}
+
 export function buildLander(M) {
   const g = new THREE.Group(); g.name = 'lander';
+  const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 
-  // ---------- 4 articulated landing legs ----------
-  for (let k = 0; k < 4; k++) {
-    const a = Math.PI / 4 + k * Math.PI / 2;
-    const dx = Math.cos(a), dz = Math.sin(a);
-    const hip = V(dx * 2.48, 6.1, dz * 2.48), foot = V(dx * 4.75, 0.28, dz * 4.75);
-    // hip bracket + joint sphere
-    const bracket = M_box(0.5, 0.55, 0.5, M.gunMetal, dx * 2.42, 6.1, dz * 2.42); bracket.rotation.y = -a; g.add(bracket);
-    g.add(M_sphere(0.25, M.gunMetal, hip.x, hip.y, hip.z, 12));
-    // primary strut (white sleeve + dark inner piston)
-    g.add(M_strut(hip, foot, 0.155, M.whiteTight, 12));
-    g.add(M_strut(hip.clone().lerp(foot, 0.0), hip.clone().lerp(foot, 0.34), 0.195, M.gunMetal, 12));
-    g.add(M_strut(hip.clone().lerp(foot, 0.62), foot.clone().setY(0.55), 0.085, M.chrome, 10));
-    // secondary hydraulic damper
-    const dA = V(dx * 2.3, 4.55, dz * 2.3), dB = V(dx * 4.05, 0.75, dz * 4.05);
-    g.add(M_strut(dA, dA.clone().lerp(dB, 0.55), 0.105, M.matteBlack, 10));
-    g.add(M_strut(dA.clone().lerp(dB, 0.55), dB, 0.055, M.chrome, 8));
-    g.add(M_sphere(0.14, M.gunMetal, dA.x, dA.y, dA.z, 10));
-    // A-frame brace
-    g.add(M_strut(V(dx * 2.48, 3.5, dz * 2.48), V(dx * 4.0, 0.62, dz * 4.0), 0.06, M.gunMetal, 8));
-    g.add(M_strut(V(dx * 2.48, 3.5, dz * 2.48), V(dx * 3.35, 1.7, dz * 3.35), 0.05, M.steelDark, 8));
-    // wide circular footpad + hub + amber guide light
-    g.add(M_cyl(0.86, 0.98, 0.12, M.midGrey, dx * 4.75, 0.06, dz * 4.75, 24));
-    g.add(M_cyl(0.46, 0.62, 0.1, M.gunMetal, dx * 4.75, 0.15, dz * 4.75, 20));
-    g.add(M_sphere(0.2, M.gunMetal, dx * 4.75, 0.34, dz * 4.75, 12));
-    g.add(M_box(0.12, 0.09, 0.12, M.ledAmber, dx * 4.3, 0.2, dz * 4.3, false));
-    const fl = M_sprite(M.glowTex, 0xffb347, 0.85, 0.55); fl.position.set(dx * 4.3, 0.25, dz * 4.3); g.add(fl);
+  // ---------------- analytic cone profile ----------------
+  const Y0 = 6.10, Y1 = 10.50;
+  const KEY = [[6.10, 2.62], [6.55, 2.55], [7.20, 2.42], [8.00, 2.23], [8.80, 2.00], [9.60, 1.76], [10.10, 1.59], [10.50, 1.46]];
+  const landerRadius = (y) => {
+    if (y <= KEY[0][0]) return KEY[0][1];
+    for (let i = 0; i < KEY.length - 1; i++) {
+      if (y <= KEY[i + 1][0]) {
+        const t = (y - KEY[i][0]) / (KEY[i + 1][0] - KEY[i][0]);
+        const s = t * t * (3 - 2 * t);
+        return KEY[i][1] + (KEY[i + 1][1] - KEY[i][1]) * s;
+      }
+    }
+    return KEY[KEY.length - 1][1];
+  };
+  const landerSlopeAngle = (y) => { const e = 0.025; return Math.atan2(landerRadius(y + e) - landerRadius(y - e), 2 * e); };
+  const hullNormal = (y, th) => new THREE.Vector3(Math.sin(th), -Math.tan(landerSlopeAngle(y)), Math.cos(th)).normalize();
+  const hullPoint = (y, th, out = 0) => V3(Math.sin(th) * landerRadius(y), y, Math.cos(th) * landerRadius(y)).addScaledVector(hullNormal(y, th), out);
+  const placeOnHull = (y, th, out = 0) => {
+    const grp = new THREE.Group();
+    grp.position.copy(hullPoint(y, th, out));
+    grp.rotation.order = 'YXZ';
+    grp.rotation.y = th; grp.rotation.x = landerSlopeAngle(y);
+    return grp;
+  };
+  const createStrutBetween = (p1, p2, radius, mat, seg = 10) => M_strut(p1, p2, radius, mat, seg);
+
+  // ---------------- 1) white conical crew cabin (lathe, 2048×1024 baked texture) ----------------
+  {
+    const HN = 26, prof = [];
+    for (let i = 0; i <= HN; i++) { const y = Y0 + (Y1 - Y0) * (i / HN); prof.push(new THREE.Vector2(landerRadius(y), y)); }
+    const coneMat = new THREE.MeshStandardMaterial({ map: makeLanderConeTexture(), roughness: 0.52, metalness: 0.12, envMapIntensity: 0.6 });
+    const hull = new THREE.Mesh(new THREE.LatheGeometry(prof, 96), coneMat);
+    hull.castShadow = true; hull.receiveShadow = true; g.add(hull);
+  }
+  // dark service band at the base of the cone (flush with the hull bottom radius)
+  {
+    const rB = landerRadius(6.10) + 0.03;
+    g.add(M_cyl(landerRadius(6.26) + 0.03, rB, 0.16, M.panelDark, 0, 6.18, 0, 72));
   }
 
-  // ---------- engine bay: heat shield, gold MLI skirt, bells, tanks ----------
-  g.add(M_cyl(2.62, 2.5, 0.55, M.matteBlack, 0, 5.62, 0, 40));
-  g.add(M_torus(2.6, 0.08, M.gunMetal, 0, 5.36, 0, 40));
-  // gold MLI skirt (lathe, bulged blanket) + bites of darker blanket
-  const skirt = M_lathe([[2.9, 3.78], [2.98, 4.15], [2.95, 4.6], [2.82, 5.05], [2.62, 5.5], [2.5, 5.92], [2.57, 6.12]], M.goldFoil, 48);
-  g.add(skirt);
-  g.add(M_torus(2.93, 0.075, M.matteBlack, 0, 4.02, 0, 44));
-  g.add(M_torus(2.6, 0.075, M.matteBlack, 0, 5.88, 0, 44));
-  // insulating blanket straps (vertical belts over the gold)
-  for (let k = 0; k < 8; k++) {
-    const a = k * Math.PI / 4 + 0.2;
-    const belt = M_box(0.12, 2.1, 0.05, M.lightGrey, Math.cos(a) * 2.93, 4.75, Math.sin(a) * 2.93);
-    belt.rotation.y = -a + Math.PI / 2; belt.rotation.x = 0; g.add(belt);
+  // ---------------- 2) recessed cabin windows (bevel frame + glass + warm interior) ----------------
+  const winMat = new THREE.MeshStandardMaterial({ map: makeLanderWindowTexture(), emissiveMap: null, emissive: 0xffc27a, emissiveIntensity: 0.42, roughness: 0.12, metalness: 0.5, envMapIntensity: 1.2 });
+  winMat.emissiveMap = winMat.map; winMat.envMap = M.glassDark.envMap || null; winMat.needsUpdate = true;
+  const TH_H = -2.0; // hatch / ladder faces the plaza (-x,-z)
+  const mkWindow = (y, th, w, h) => {
+    const f = placeOnHull(y, th, 0);
+    f.add(M_box(w + 0.16, h + 0.16, 0.11, M.gunMetal, 0, 0, -0.035));                       // outer frame
+    f.add(M_box(w + 0.07, h + 0.07, 0.085, M.lightGrey, 0, 0, -0.018));                      // bevel bezel
+    f.add(M_box(w, h, 0.04, winMat, 0, 0, -0.006, false));                                   // dark reflective glass (recessed)
+    for (const sx of [-1, 1]) for (const sy of [-1, 1]) f.add(M_box(0.028, 0.028, 0.02, M.midGrey, sx * (w / 2 + 0.048), sy * (h / 2 + 0.048), 0.026, false));
+    f.add(M_box(w + 0.2, 0.02, 0.09, M.midGrey, 0, -(h / 2 + 0.085), 0.02));                // sill
+    g.add(f);
+  };
+  mkWindow(8.34, TH_H - 0.47, 0.62, 0.44);
+  mkWindow(8.34, TH_H + 0.47, 0.62, 0.44);
+  mkWindow(8.42, TH_H - 1.28, 0.58, 0.42);
+  mkWindow(8.42, TH_H + 1.28, 0.58, 0.42);
+  mkWindow(8.95, TH_H - 2.16, 0.50, 0.36);
+  mkWindow(8.95, TH_H + 2.16, 0.50, 0.36);
+
+  // ---------------- 3) central crew hatch + porch ----------------
+  {
+    const hy = 7.00;
+    const hg = placeOnHull(hy, TH_H, 0);
+    hg.add(M_box(0.88, 1.20, 0.13, M.gunMetal, 0, 0, -0.032));                               // frame
+    hg.add(M_box(0.74, 1.06, 0.085, M.whiteClean, 0, 0, -0.006));                            // door leaf
+    hg.add(M_box(0.66, 0.06, 0.03, M.hazard, 0, -0.43, 0.036));                              // hazard strip
+    for (const sy of [-0.36, 0.36]) hg.add(M_box(0.06, 0.14, 0.06, M.matteBlack, -0.42, sy, 0.0)); // hinges
+    // porthole
+    hg.add(M_torus(0.145, 0.03, M.matteBlack, 0, 0.24, 0.04, 24)); hg.children.at(-1).rotation.x = 0;
+    const pg = M_cyl(0.13, 0.13, 0.02, winMat, 0, 0.24, 0.036, 24); pg.rotation.x = Math.PI / 2; hg.add(pg);
+    hg.add(M_box(0.02, 0.26, 0.02, M.matteBlack, 0, 0.24, 0.052));
+    hg.add(M_box(0.26, 0.02, 0.02, M.matteBlack, 0, 0.24, 0.052));
+    // locking wheel + handle
+    hg.add(M_torus(0.075, 0.016, M.chrome, 0, -0.2, 0.05, 20)); hg.children.at(-1).rotation.x = 0;
+    hg.add(M_box(0.15, 0.016, 0.016, M.chrome, 0, -0.2, 0.05));
+    hg.add(M_box(0.016, 0.15, 0.016, M.chrome, 0, -0.2, 0.05));
+    hg.add(M_box(0.3, 0.035, 0.035, M.chrome, 0.22, -0.02, 0.05));
+    for (let i = 0; i < 6; i++) for (const sx of [-1, 1]) hg.add(M_box(0.022, 0.022, 0.02, M.lightGrey, sx * 0.405, -0.5 + i * 0.2, 0.036, false));
+    g.add(hg);
   }
-  // fuel tanks (4) hung around the skirt
-  for (let k = 0; k < 4; k++) {
-    const a = Math.PI / 4 + k * Math.PI / 2 + 0.42;
-    const tx = Math.cos(a) * 2.86, tz = Math.sin(a) * 2.86;
-    const tank = M_sphere(0.34, M.whiteTight, tx, 4.85, tz, 14); tank.scale.set(1, 1.9, 1); g.add(tank);
-    g.add(M_torus(0.35, 0.045, M.gunMetal, tx, 4.45, tz, 14));
-    g.add(M_torus(0.35, 0.045, M.gunMetal, tx, 5.25, tz, 14));
-    g.add(M_strut(V(tx, 5.55, tz), V(tx * 0.88, 6.05, tz * 0.88), 0.06, M.gunMetal, 8));
+  // porch platform + support struts
+  const dirH = V3(Math.sin(TH_H), 0, Math.cos(TH_H));
+  const tanH = V3(Math.cos(TH_H), 0, -Math.sin(TH_H));
+  const PORCH_Y = 6.335;
+  const rPorch = landerRadius(PORCH_Y);
+  const porchC = dirH.clone().multiplyScalar(rPorch + 0.14).setY(PORCH_Y);
+  {
+    const porch = M_box(1.02, 0.055, 1.0, M.midGrey, porchC.x, porchC.y, porchC.z); porch.rotation.y = TH_H; g.add(porch);
+    const lip = M_box(1.02, 0.02, 0.05, M.gunMetal, porchC.x, porchC.y + 0.035, porchC.z); lip.rotation.y = TH_H;
+    lip.position.addScaledVector(dirH, 0.48); g.add(lip);
+    for (const s of [-1, 1]) {
+      const pc = porchC.clone().addScaledVector(tanH, s * 0.44).addScaledVector(dirH, 0.4); pc.y = PORCH_Y;
+      g.add(createStrutBetween(pc, hullPoint(5.95, TH_H + s * 0.24, 0.02), 0.04, M.gunMetal, 8));
+    }
+    // porch light
+    g.add(M_sphere(0.07, M.ledAmber, porchC.x + dirH.x * 0.46, PORCH_Y + 0.18, porchC.z + dirH.z * 0.46, 8));
   }
-  // engine bells ×4 with rims + turbopumps + plumbing
+  const porchGlow = M_sprite(M.glowTex, 0xffb347, 1.3, 0.6);
+  porchGlow.position.set(porchC.x + dirH.x * 0.48, PORCH_Y + 0.2, porchC.z + dirH.z * 0.48); g.add(porchGlow);
+
+  // ---------------- 4) ladder (exact strut endpoints from the porch edge to the ground) ----------------
+  {
+    const LW = 0.44;
+    const topC = porchC.clone().addScaledVector(dirH, 0.44).setY(PORCH_Y - 0.02);
+    const botC = topC.clone().addScaledVector(dirH, 0.62); botC.y = 0.05;
+    const topL = topC.clone().addScaledVector(tanH, -LW / 2), topR = topC.clone().addScaledVector(tanH, LW / 2);
+    const botL = botC.clone().addScaledVector(tanH, -LW / 2), botR = botC.clone().addScaledVector(tanH, LW / 2);
+    g.add(createStrutBetween(topL, botL, 0.036, M.whiteClean, 8));
+    g.add(createStrutBetween(topR, botR, 0.036, M.whiteClean, 8));
+    // amber foot sleeves
+    for (const p of [botL, botR]) { const q = p.clone(); q.y += 0.22; g.add(createStrutBetween(p, q, 0.044, M.amberPaint, 8)); }
+    // horizontal rungs (equal spacing)
+    const NR = 18;
+    for (let i = 1; i <= NR; i++) {
+      const t = i / (NR + 1);
+      const c = botC.clone().lerp(topC, t);
+      const a = c.clone().addScaledVector(tanH, -LW / 2), b = c.clone().addScaledVector(tanH, LW / 2);
+      g.add(createStrutBetween(a, b, 0.024, M.amberPaint, 6));
+    }
+    // top handrails rising above the porch
+    const up = V3(0, 0.62, 0);
+    g.add(createStrutBetween(topL, topL.clone().add(up), 0.03, M.lightGrey, 8));
+    g.add(createStrutBetween(topR, topR.clone().add(up), 0.03, M.lightGrey, 8));
+    g.add(createStrutBetween(topL.clone().add(up), topR.clone().add(up), 0.028, M.lightGrey, 8));
+    // stand-off brackets tying the ladder to the porch edge
+    for (const s of [-1, 1]) {
+      const t = 0.94; const railP = botC.clone().lerp(topC, t).addScaledVector(tanH, s * LW / 2);
+      const pEdge = porchC.clone().addScaledVector(tanH, s * 0.42).addScaledVector(dirH, 0.44); pEdge.y = PORCH_Y;
+      g.add(createStrutBetween(railP, pEdge, 0.022, M.gunMetal, 6));
+    }
+    // small ground plate under ladder feet
+    for (const p of [botL, botR]) g.add(M_box(0.12, 0.03, 0.16, M.midGrey, p.x, 0.015, p.z));
+  }
+
+  // ---------------- 5) gold MLI skirt (bulged blanket, isotropic tiling) ----------------
+  {
+    const gset = makeGoldFoilTextures(512, 77);
+    gset.albedo.repeat.set(8, 1.1); gset.normal.repeat.set(8, 1.1); gset.roughness.repeat.set(8, 1.1);
+    const goldMat = M.goldFoil.clone();
+    goldMat.map = gset.albedo; goldMat.normalMap = gset.normal; goldMat.roughnessMap = gset.roughness;
+    goldMat.normalScale = new THREE.Vector2(1.25, 1.25); goldMat.needsUpdate = true;
+    const skirtProf = [[2.66, 3.86], [2.84, 4.02], [2.94, 4.35], [2.97, 4.75], [2.94, 5.15], [2.84, 5.55], [2.72, 5.9], [2.63, 6.12]];
+    const skirt = M_lathe(skirtProf, goldMat, 64, true); g.add(skirt);
+    g.add(M_torus(2.9, 0.07, M.matteBlack, 0, 4.02, 0, 56));
+    g.add(M_torus(2.66, 0.07, M.matteBlack, 0, 5.96, 0, 56));
+    g.add(M_cyl(2.58, 2.60, 0.4, M.matteBlack, 0, 3.84, 0, 48)); // heat-shield underside rim
+  }
+
+  // ---------------- 6) engines: 4 bells + central crash engine (lathe, inner rim & ribs) ----------------
   for (let k = 0; k < 4; k++) {
-    const a = Math.PI / 4 + k * Math.PI / 2;
+    const a = TH_H + Math.PI / 4 + k * Math.PI / 2;
     const ex = Math.cos(a) * 1.32, ez = Math.sin(a) * 1.32;
-    const bell = M_lathe([[0.18, 3.85], [0.24, 3.55], [0.36, 3.2], [0.5, 2.86], [0.54, 2.72]], M.darkMetal, 20); bell.position.set(ex, 0, ez); g.add(bell);
-    const inner = M_lathe([[0.5, 2.74], [0.4, 2.9], [0.3, 3.2], [0.16, 3.5]], new THREE.MeshStandardMaterial({ color: 0x0d0e10, roughness: 0.6, metalness: 0.6, side: THREE.BackSide }), 16); inner.position.set(ex, 0, ez); g.add(inner);
-    g.add(M_torus(0.54, 0.035, M.gunMetal, ex, 2.74, ez, 20));
-    // turbopump + pipe to bell
-    g.add(M_cyl(0.13, 0.13, 0.42, M.lightGrey, ex * 0.72, 3.7, ez * 0.72, 10));
+    const bell = M_lathe([[0.16, 3.86], [0.22, 3.56], [0.34, 3.2], [0.48, 2.86], [0.55, 2.68]], M.darkMetal, 22); bell.position.set(ex, 0, ez); g.add(bell);
+    const inner = M_lathe([[0.52, 2.70], [0.42, 2.88], [0.3, 3.2], [0.15, 3.52]], new THREE.MeshStandardMaterial({ color: 0x0d0e10, roughness: 0.6, metalness: 0.6, side: THREE.BackSide }), 18); inner.position.set(ex, 0, ez); g.add(inner);
+    g.add(M_torus(0.55, 0.032, M.gunMetal, ex, 2.7, ez, 22));
+    g.add(M_torus(0.35, 0.02, M.gunMetal, ex, 3.18, ez, 20));
+    for (let r = 0; r < 6; r++) { const ra = (r / 6) * Math.PI * 2; g.add(M_box(0.02, 0.28, 0.035, M.gunMetal, ex + Math.cos(ra) * 0.44, 2.95, ez + Math.sin(ra) * 0.44)); }
+    g.add(M_cyl(0.12, 0.12, 0.4, M.lightGrey, ex * 0.72, 3.72, ez * 0.72, 10));
     g.add(M_tube([[ex * 0.72, 3.9, ez * 0.72], [ex * 0.82, 4.4, ez * 0.82], [ex * 1.05, 4.7, ez * 1.05], [ex, 5.3, ez]], 0.045, M.chrome, 14, 6));
   }
-  // central mu (crash) engine
-  const muEngine = M_lathe([[0.3, 5.4], [0.42, 4.6], [0.5, 3.6], [0.52, 3.3]], M.matteBlack, 20); g.add(muEngine);
+  { const mu = M_lathe([[0.26, 5.4], [0.38, 4.7], [0.48, 3.8], [0.52, 3.4]], M.matteBlack, 22); g.add(mu); }
 
-  // ---------- main cone hull (lathe) ----------
-  const hull = M_lathe([[2.56, 6.08], [2.52, 6.6], [2.36, 7.45], [2.12, 8.35], [1.84, 9.2], [1.56, 10.0], [1.44, 10.4]], M.whiteHull, 56);
-  hull.rotation.y = 0.25; g.add(hull);
-  // red stripe ring (lathe band hugging cone at y≈9.62)
-  const stripe = M_lathe([[1.655, 9.56], [1.69, 9.60], [1.62, 9.74], [1.585, 9.70]], M.red, 56); g.add(stripe);
-  // dark service band at base of the cone
-  g.add(M_cyl(2.575, 2.6, 0.22, M.panelDark, 0, 6.18, 0, 48));
-
-  // armoured access panels (arc plates) + rivet lines
-  const panels = [[-0.9, -0.15, 8.5, 1.1], [0.15, 0.95, 8.2, 1.2], [1.7, 2.5, 7.2, 0.9], [3.3, 4.1, 8.8, 0.9], [4.5, 5.4, 7.7, 1.0]];
-  for (const [a0, a1, y, h] of panels) {
-    const rr = 2.56 + (1.44 - 2.56) * ((y - 6.08) / (10.4 - 6.08)) + 0.035;
-    const p = M_arcPanel(rr, h, a0, a1, M.whiteClean, y);
-    const glowEdge = M_arcPanel(rr + 0.008, 0.025, a0, a1, M.midGrey, y + h / 2);
-    g.add(p); g.add(glowEdge);
-  }
-  // hull stencil decals facing the sunlit plaza-side (+X,+Z, toward camera & ladder)
-  const decTex = makeHullDecalTexture('ARES-1', 'AETHELRED AEROSPACE · LZ-01', { w: 1024, h: 256 });
-  const dec = textPlane(decTex, 1.8, 0.45);
-  { const da = 0.82, dr = 2.10; dec.position.set(Math.sin(da) * (dr + 0.07), 8.62, Math.cos(da) * (dr + 0.07)); dec.rotation.y = da; dec.rotation.x = 0; dec.rotation.z = -0.30; g.add(dec); }
-  // crisp secondary stencil plate (crew access) near the hatch
-  const warnTex = makeHullDecalTexture('CREW', 'ACCESS · LZ-01', { w: 512, h: 256, accent: 'rgba(176,48,32,0.95)' });
-  for (const [a, y, w, h, rz] of [[-0.32, 7.25, 0.62, 0.31, 0.30], [1.62, 7.55, 0.56, 0.28, 0.24]]) {
-    const rr = 2.5 + (1.52 - 2.56) * ((y - 6.08) / 4.32) * 0.5 + 0.05;
-    const d = textPlane(warnTex, w, h); d.position.set(Math.sin(a) * rr, y, Math.cos(a) * rr); d.rotation.y = a; d.rotation.z = rz; g.add(d);
-  }
-  // porthole windows with frames + warm interior glow
-  for (const [ang, y, w, h] of [[0.05, 8.58, 0.44, 0.34], [-0.5, 7.85, 0.5, 0.38], [1.8, 8.3, 0.46, 0.36]]) {
-    const rad = 2.56 + (1.44 - 2.56) * ((y - 6.08) / (10.4 - 6.08)) + 0.05;
-    const fr = M_box(w + 0.16, h + 0.16, 0.1, M.matteBlack, Math.sin(ang) * rad, y, Math.cos(ang) * rad); fr.rotation.y = ang; fr.rotation.x = 0.33; g.add(fr);
-    const win = M_box(w, h, 0.06, M.warm, Math.sin(ang) * (rad + 0.045), y, Math.cos(ang) * (rad + 0.045), false); win.rotation.y = ang; win.rotation.x = 0.33; g.add(win);
-    // mullion cross
-    const mv = M_box(0.05, h + 0.02, 0.08, M.matteBlack, Math.sin(ang) * (rad + 0.075), y, Math.cos(ang) * (rad + 0.075)); mv.rotation.y = ang; g.add(mv);
-  }
-
-  // ---------- crew hatch (next to the ladder on the sunlit side) ----------
-  {
-    const ha = 0.94;                  // faces +X/+Z (ladder side)
-    const hy = 6.42, hr = 2.5 + (1.44 - 2.56) * ((hy - 6.08) / 4.32) + 0.02;
-    const hgroup = new THREE.Group(); hgroup.position.set(Math.sin(ha) * hr, hy, Math.cos(ha) * hr); hgroup.rotation.y = ha; hgroup.rotation.x = 0.36;
-    hgroup.add(M_box(1.2, 1.5, 0.14, M.gunMetal, 0, 0, 0));
-    hgroup.add(M_box(0.98, 1.28, 0.1, M.whiteClean, 0, 0, 0.06));
-    hgroup.add(M_torus(0.3, 0.05, M.matteBlack, 0.0, 0.36, 0.14, 24));      // porthole frame
-    const hw = new THREE.Mesh(new THREE.CircleGeometry(0.28, 24), new THREE.MeshStandardMaterial({ color: 0x1c1208, emissive: 0xffb45a, emissiveIntensity: 0.65, roughness: 0.25 }));
-    hw.position.set(0, 0.36, 0.145); hgroup.add(hw);
-    hgroup.add(M_box(0.028, 0.56, 0.028, M.matteBlack, 0, 0.36, 0.156));
-    hgroup.add(M_box(0.56, 0.028, 0.028, M.matteBlack, 0, 0.36, 0.156));
-    hgroup.add(M_box(0.5, 0.08, 0.08, M.chrome, 0, -0.32, 0.14));            // grab handle
-    hgroup.add(M_box(0.08, 0.3, 0.06, M.chrome, -0.23, -0.2, 0.14));
-    hgroup.add(M_box(0.08, 0.3, 0.06, M.chrome, 0.23, -0.2, 0.14));
-    hgroup.add(M_box(0.86, 0.12, 0.05, M.hazard, 0, -0.58, 0.1));
-    g.add(hgroup);
+  // ---------------- 7) 4 landing legs — strut-exact (hip → foot, braces, hydraulic) ----------------
+  const legAngles = [TH_H + Math.PI / 4, TH_H + 3 * Math.PI / 4, TH_H + 5 * Math.PI / 4, TH_H + 7 * Math.PI / 4];
+  const FOOT_R = 4.95;
+  for (const a of legAngles) {
+    const dir = V3(Math.sin(a), 0, Math.cos(a));
+    const P_hip = hullPoint(6.32, a, 0.16);
+    const P_foot = dir.clone().multiplyScalar(FOOT_R).setY(0.30);
+    const lerpP = (t) => P_hip.clone().lerp(P_foot, t);
+    // mounting fairing hugging the cone
+    const fair = placeOnHull(6.62, a, 0.035);
+    fair.add(M_box(0.46, 0.62, 0.18, M.whiteTight, 0, 0, 0.0));
+    fair.add(M_box(0.30, 0.2, 0.22, M.gunMetal, 0, -0.22, 0.03));
+    g.add(fair);
+    g.add(M_sphere(0.21, M.gunMetal, P_hip.x, P_hip.y, P_hip.z, 12));
+    // main strut + upper sleeve + chrome piston
+    g.add(createStrutBetween(P_hip, P_foot, 0.13, M.whiteTight, 12));
+    g.add(createStrutBetween(lerpP(0.02), lerpP(0.30), 0.165, M.gunMetal, 12));
+    g.add(createStrutBetween(lerpP(0.56), lerpP(0.86), 0.075, M.chrome, 10));
+    // A-frame secondary struts from the cone to the main leg
+    const P_c1 = hullPoint(8.45, a, 0.05), Q1 = lerpP(0.44);
+    g.add(createStrutBetween(P_c1, Q1, 0.05, M.gunMetal, 8));
+    g.add(M_sphere(0.09, M.gunMetal, Q1.x, Q1.y, Q1.z, 10));
+    const P_c2 = hullPoint(7.28, a, 0.05), Q2 = lerpP(0.66);
+    g.add(createStrutBetween(P_c2, Q2, 0.045, M.gunMetal, 8));
+    g.add(M_sphere(0.085, M.gunMetal, Q2.x, Q2.y, Q2.z, 10));
+    // hydraulic damper (dark cylinder + chrome rod)
+    const P_c3 = hullPoint(7.02, a, 0.10), Qh = lerpP(0.57);
+    g.add(createStrutBetween(P_c3, P_c3.clone().lerp(Qh, 0.55), 0.085, M.matteBlack, 10));
+    g.add(createStrutBetween(P_c3.clone().lerp(Qh, 0.55), Qh, 0.05, M.chrome, 8));
+    // mounting pads on the cone at each strut root
+    for (const [py, pt] of [[8.45, P_c1], [7.28, P_c2], [7.02, P_c3]]) {
+      const pad = placeOnHull(py, a, 0.02); pad.add(M_box(0.24, 0.3, 0.09, M.gunMetal, 0, 0, 0)); g.add(pad);
+    }
+    // foot pad sitting exactly on the ground (y = 0)
+    const fx = dir.x * FOOT_R, fz = dir.z * FOOT_R;
+    g.add(M_cyl(0.82, 0.96, 0.13, M.midGrey, fx, 0.065, fz, 26));
+    g.add(M_cyl(0.42, 0.56, 0.10, M.gunMetal, fx, 0.16, fz, 20));
+    g.add(M_sphere(0.19, M.gunMetal, fx, 0.27, fz, 12));
+    g.add(M_box(0.12, 0.09, 0.12, M.ledAmber, fx - dir.x * 0.5, 0.2, fz - dir.z * 0.5, false));
+    const fl = M_sprite(M.glowTex, 0xffb347, 0.8, 0.5); fl.position.set(fx - dir.x * 0.52, 0.25, fz - dir.z * 0.52); g.add(fl);
   }
 
-  // ---------- ribbed black upper collar + RCS + capsule ----------
-  g.add(M_cyl(1.42, 1.5, 1.65, M.panelDark, 0, 11.22, 0, 48));
-  for (let i = 0; i < 28; i++) {
-    const a = (i / 28) * Math.PI * 2;
-    const rib = M_box(0.075, 1.6, 0.06, M.matteBlack, Math.sin(a) * 1.47, 11.22, Math.cos(a) * 1.47);
+  // ---------------- 8) propellant tanks (4 capsules with bracket struts, between the legs — clear of the hatch arc) ----------------
+  for (let k = 0; k < 4; k++) {
+    const a = legAngles[k] + Math.PI / 2;
+    const dir = V3(Math.sin(a), 0, Math.cos(a));
+    const R_T = 2.93 + 0.32;
+    const tx = dir.x * R_T, tz = dir.z * R_T, ty = 4.85;
+    const tank = new THREE.Mesh(new THREE.CapsuleGeometry(0.295, 0.42, 6, 16), M.whiteTight);
+    tank.position.set(tx, ty, tz); tank.castShadow = true; tank.receiveShadow = true; g.add(tank);
+    g.add(M_torus(0.30, 0.035, M.gunMetal, tx, 4.62, tz, 14)); g.add(M_torus(0.30, 0.035, M.gunMetal, tx, 5.08, tz, 14));
+    // bracket struts to the skirt surface
+    const pA = hullPoint(5.35, a, 0.02), pB = hullPoint(4.35, a, 0.02);
+    g.add(createStrutBetween(pA, V3(tx, 5.1, tz), 0.04, M.gunMetal, 8));
+    g.add(createStrutBetween(pB, V3(tx, 4.6, tz), 0.04, M.gunMetal, 8));
+    g.add(createStrutBetween(pA, pB, 0.035, M.matteBlack, 6));
+  }
+
+  // ---------------- 9) upper dark service collar (ribbed) + RCS quads + capsule nose ----------------
+  const COL_Y0 = 10.50, COL_Y1 = 12.0, COL_R = 1.43;
+  g.add(M_cyl(1.40, 1.46, COL_Y1 - COL_Y0, M.panelDark, 0, (COL_Y0 + COL_Y1) / 2, 0, 56));
+  for (let i = 0; i < 32; i++) {
+    const a = (i / 32) * Math.PI * 2;
+    const rib = M_box(0.06, COL_Y1 - COL_Y0 - 0.06, 0.05, M.matteBlack, Math.sin(a) * (COL_R - 0.02), (COL_Y0 + COL_Y1) / 2, Math.cos(a) * (COL_R - 0.02));
     rib.rotation.y = a; g.add(rib);
   }
-  g.add(M_torus(1.5, 0.085, M.gunMetal, 0, 12.04, 0, 44));
-  g.add(M_torus(1.46, 0.085, M.gunMetal, 0, 10.42, 0, 44));
-  // RCS quad clusters (4 around the collar)
+  g.add(M_torus(COL_R + 0.01, 0.075, M.gunMetal, 0, COL_Y0 + 0.02, 0, 52));
+  g.add(M_torus(COL_R - 0.01, 0.075, M.gunMetal, 0, COL_Y1 - 0.02, 0, 52));
+  // RCS quads on the collar
   for (let k = 0; k < 4; k++) {
-    const a = k * Math.PI / 2 + 0.55;
-    const cx = Math.sin(a) * 1.52, cz = Math.cos(a) * 1.52;
-    const blk = M_box(0.34, 0.34, 0.34, M.gunMetal, cx, 11.6, cz); blk.rotation.y = a; g.add(blk);
-    for (const [ox, oy, dir] of [[0, 0.2, 1], [0, -0.2, -1], [0.2, 0, 0]]) {
-      const nz = M_cyl(0.035, 0.09, 0.22, M.darkMetal, 0, 0, 0, 8);
-      const holder = new THREE.Group(); holder.position.set(cx, 11.6, cz); holder.rotation.y = a; holder.rotation.x = oy ? (oy > 0 ? -Math.PI / 2 : Math.PI / 2) : 0; holder.rotation.z = (!oy && ox) ? Math.PI / 2 : 0;
-      nz.position.set(0, 0.27, 0); holder.add(nz); g.add(holder);
-    }
+    const a = TH_H + k * Math.PI / 2 + 0.78;
+    const rcs = new THREE.Group();
+    rcs.position.set(Math.sin(a) * (COL_R - 0.04), 11.25, Math.cos(a) * (COL_R - 0.04));
+    rcs.rotation.y = a;
+    rcs.add(M_box(0.30, 0.34, 0.26, M.gunMetal, 0, 0, 0.12));
+    const nz = (x, y, z, rx, rz) => { const n = M_cyl(0.082, 0.03, 0.2, M.darkMetal, x, y, z, 10); n.rotation.set(rx, 0, rz); rcs.add(n); };
+    nz(0, 0, 0.3, Math.PI / 2, 0);         // outward (+Z)
+    nz(0, 0.2, 0.07, 0, 0);                // up (+Y)
+    nz(0, -0.2, 0.07, Math.PI, 0);         // down
+    nz(0.2, 0, 0.07, 0, -Math.PI / 2);     // side
+    g.add(rcs);
   }
-  // upper capsule (lathe ogive) + dome windows
-  g.add(M_lathe([[1.18, 12.02], [1.13, 12.35], [0.96, 12.85], [0.7, 13.45], [0.42, 13.95], [0.3, 14.15]], M.whiteClean, 36));
-  g.add(M_sphere(0.31, M.gunMetal, 0, 14.16, 0, 14));
-  g.add(M_cyl(0.02, 0.03, 1.3, M.chrome, 0.28, 14.7, 0.1, 6));
-  for (const ang of [0.5, 2.6, 4.7]) {
-    const fr = M_box(0.44, 0.42, 0.09, M.matteBlack, Math.sin(ang) * 1.06, 12.72, Math.cos(ang) * 1.06); fr.rotation.y = ang; fr.rotation.x = -0.4; g.add(fr);
-    const gw = M_box(0.34, 0.32, 0.06, M.glassDark, Math.sin(ang) * 1.09, 12.73, Math.cos(ang) * 1.09, false); gw.rotation.y = ang; gw.rotation.x = -0.4; g.add(gw);
+  // upper capsule / nose cone + docking adapter ring
+  g.add(M_lathe([[1.22, 11.98], [1.19, 12.3], [1.08, 12.7], [0.88, 13.2], [0.62, 13.72], [0.38, 14.1], [0.30, 14.28]], M.whiteClean, 44));
+  g.add(M_cyl(0.30, 0.34, 0.12, M.gunMetal, 0, 14.32, 0, 20));
+  g.add(M_torus(0.30, 0.03, M.chrome, 0, 14.38, 0, 20));
+  g.add(M_cyl(0.018, 0.028, 1.25, M.chrome, 0.2, 14.95, 0.06, 6));
+  g.add(M_sphere(0.045, M.ledRed, 0.2, 15.6, 0.06, 8));
+  for (const ang of [TH_H + 0.5, TH_H + 2.6, TH_H + 4.7]) {
+    const fr = placeOnHull(12.6, ang, -0.01); // approximate tangent on the capsule
+    const fr2 = M_box(0.42, 0.4, 0.1, M.matteBlack, 0, 0, 0);
+    const cx = Math.sin(ang) * 1.11, cz = Math.cos(ang) * 1.11;
+    fr.position.set(cx, 12.66, cz); fr.rotation.x = -0.5; fr.add(fr2);
+    const gw = M_box(0.32, 0.3, 0.06, M.glassDark, 0, 0, 0.045, false); fr.add(gw);
+    g.add(fr);
   }
 
-  // ---------- ladder (front-right, from the ground to the hatch) ----------
+  // ---------------- 10) comms dish (on a leg), floodlight, handrails, antenna, ground ring ----------------
   {
-    const A = V(3.9, 0.12, 1.7), B = V(1.86, 6.45, 0.78);
-    const dir = new THREE.Vector3().subVectors(B, A); const nd = dir.clone().normalize();
-    const side = new THREE.Vector3().crossVectors(nd, V(0.2, 0, 1)).normalize().multiplyScalar(0.30);
-    g.add(M_strut(A.clone().add(side), B.clone().add(side), 0.045, M.whiteClean, 8));
-    g.add(M_strut(A.clone().sub(side), B.clone().sub(side), 0.045, M.whiteClean, 8));
-    g.add(M_strut(A.clone().add(side).setY(0.3), A.clone().add(side), 0.05, M.amberPaint, 6));
-    g.add(M_strut(A.clone().sub(side).setY(0.3), A.clone().sub(side), 0.05, M.amberPaint, 6));
-    const n = 17;
-    for (let i = 0; i <= n; i++) {
-      const p = A.clone().addScaledVector(dir, i / n);
-      g.add(M_strut(p.clone().sub(side), p.clone().add(side), 0.032, M.amberPaint, 6));
-    }
-    // standoff brackets to hull
-    for (const t of [0.35, 0.7, 0.98]) {
-      const p = A.clone().addScaledVector(dir, t);
-      g.add(M_strut(p.clone().add(side), V(p.x * 0.6, p.y, p.z * 0.6), 0.035, M.gunMetal, 6));
-      g.add(M_strut(p.clone().sub(side), V(p.x * 0.6, p.y, p.z * 0.6), 0.035, M.gunMetal, 6));
-    }
-    // small top landing platform
-    const plat = M_box(1.0, 0.08, 0.7, M.midGrey, 1.8, 6.42, 0.6); plat.rotation.y = -0.4; g.add(plat);
+    const dishA = legAngles[3] + 0.16;
+    const baseP = hullPoint(6.9, dishA, 0.05);
+    const outP = baseP.clone().addScaledVector(V3(Math.sin(dishA), 0, Math.cos(dishA)), 0.72).add(V3(0, 0.25, 0));
+    g.add(createStrutBetween(baseP, outP, 0.05, M.gunMetal, 8));
+    const dish = new THREE.Mesh(new THREE.SphereGeometry(0.52, 22, 12, 0, Math.PI * 2, 0, 1.02), new THREE.MeshStandardMaterial({ color: 0xdedbd4, roughness: 0.5, metalness: 0.4, side: THREE.DoubleSide }));
+    dish.position.copy(outP); dish.lookAt(outP.clone().add(V3(-0.35, 0.62, 0.35))); dish.castShadow = true; g.add(dish);
+    g.add(createStrutBetween(outP, outP.clone().add(V3(-0.2, 0.42, 0.2)), 0.022, M.gunMetal, 5));
+    g.add(M_sphere(0.06, M.gunMetal, outP.x - 0.22, outP.y + 0.46, outP.z + 0.22, 8));
   }
-
-  // ---------- comms dish on a leg + floodlight + porch light ----------
-  g.add(M_strut(V(-2.7, 4.7, 0.3), V(-3.65, 5.25, 0.5), 0.055, M.gunMetal, 8));
-  const dish = new THREE.Mesh(new THREE.SphereGeometry(0.56, 20, 10, 0, Math.PI * 2, 0, 1.02), new THREE.MeshStandardMaterial({ color: 0xdedbd4, roughness: 0.5, metalness: 0.4, side: THREE.DoubleSide }));
-  dish.position.set(-3.8, 5.55, 0.56); dish.rotation.x = -0.7; dish.rotation.z = 0.5; dish.castShadow = true; g.add(dish);
-  g.add(M_strut(V(-3.8, 5.55, 0.56), V(-4.15, 5.9, 0.95), 0.025, M.gunMetal, 5));
-  g.add(M_sphere(0.07, M.gunMetal, -4.17, 5.93, 0.98, 8));
+  // handrails near the hatch (flush, tangent)
+  for (const [ry, ra] of [[7.72, TH_H - 0.3], [7.72, TH_H + 0.3], [8.95, TH_H + 0.34]]) {
+    const hr = placeOnHull(ry, ra, 0.0);
+    hr.add(M_tube([[-0.2, 0, 0.03], [-0.2, 0, 0.11], [0.2, 0, 0.11], [0.2, 0, 0.03]], 0.018, M.chrome, 14, 6));
+    g.add(hr);
+  }
   // floodlight cluster under the hull
-  const flood = M_box(0.36, 0.22, 0.3, M.gunMetal, 1.1, 5.72, 2.15); g.add(flood);
-  g.add(M_box(0.28, 0.16, 0.06, M.ledWhite, 1.1, 5.7, 2.32, false));
-  const floodHalo = M_sprite(M.glowTex, 0xfff0d0, 2.0, 0.5); floodHalo.position.set(1.1, 5.7, 2.42); g.add(floodHalo);
-  // amber porch light by the hatch
-  g.add(M_sphere(0.09, M.ledAmber, 0.42, 7.32, 2.08, 8));
-  const porchGlow = M_sprite(M.glowTex, 0xffb347, 1.3, 0.6); porchGlow.position.set(0.42, 7.32, 2.14); g.add(porchGlow);
-
-  // ground ring marker (amber dashes)
-  const ringMat = new THREE.MeshBasicMaterial({ color: 0xffb347, transparent: true, opacity: 0.42, side: THREE.DoubleSide });
-  const ring = new THREE.Mesh(new THREE.RingGeometry(6.15, 6.32, 72), ringMat);
-  ring.rotation.x = -Math.PI / 2; ring.position.y = 0.12; g.add(ring);
-  for (let k = 0; k < 12; k++) {
-    const a = k * Math.PI / 6;
-    const dash = M_box(0.14, 0.03, 0.72, M.amber, Math.cos(a) * 6.95, 0.14, Math.sin(a) * 6.95, false); dash.rotation.y = -a; g.add(dash);
+  const floodA = TH_H + 0.15;
+  {
+    const fp = hullPoint(6.42, floodA, 0.12);
+    const fl = new THREE.Group(); fl.position.copy(fp); fl.rotation.y = floodA;
+    fl.add(M_box(0.32, 0.22, 0.26, M.gunMetal, 0, 0, 0.1));
+    fl.add(M_box(0.26, 0.16, 0.05, M.ledWhite, 0, 0, 0.24, false));
+    g.add(fl);
+    const halo = M_sprite(M.glowTex, 0xfff0d0, 2.0, 0.5); halo.position.copy(fp).addScaledVector(dirH, 0.3); g.add(halo);
+    var floodHalo = halo;
+  }
+  // ground ring marker (amber dashes) around the landing pad
+  {
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0xffb347, transparent: true, opacity: 0.42, side: THREE.DoubleSide });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(6.15, 6.32, 72), ringMat); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.12; g.add(ring);
+    for (let k = 0; k < 12; k++) {
+      const a = k * Math.PI / 6;
+      const dash = M_box(0.14, 0.03, 0.72, M.amber, Math.cos(a) * 6.95, 0.14, Math.sin(a) * 6.95, false); dash.rotation.y = -a; g.add(dash);
+    }
   }
   // warm work light at the base
-  const pl = new THREE.PointLight(0xffd9a8, 22, 20, 1.9); pl.position.set(0, 3.2, 2.7); g.add(pl);
+  const pl = new THREE.PointLight(0xffd9a8, 22, 20, 1.9); pl.position.set(dirH.x * 3.2, 3.2, dirH.z * 3.2); g.add(pl);
 
-  mergeStatic(g);
+  mergeStatic(g, { keep: [porchGlow, floodHalo] });
   g.position.set(20, 0, 10);
-  return { group: g, porchGlow, floodHalo };
+  return { group: g, porchGlow, floodHalo, landerRadius, landerSlopeAngle };
 }
 
 // ============================================================
@@ -969,10 +1198,12 @@ export function buildSample(M, index) {
   g.add(M_cyl(0.235, 0.235, 0.08, M.ledCyan, 0, 0.6, 0, 18, true));
   g.add(M_cyl(0.235, 0.235, 0.08, M.ledCyan, 0, 0.28, 0, 18, true));
   g.add(M_cyl(0.1, 0.16, 0.08, M.gunMetal, 0, 0.73, 0, 14));
-  g.add(M_sphere(0.13, M.cyan, 0, 0.82, 0, 12));
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.028, 6, 32), M.ledCyan); ring.rotation.x = Math.PI / 2; ring.position.y = 1.4; g.add(ring);
-  const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.02, 6, 28), M.ledCyan); ring2.rotation.x = Math.PI / 2; ring2.position.y = 1.4; g.add(ring2);
-  const beam = M_sprite(M.glowTex, 0x66dcff, 1.6, 0.5); beam.position.y = 1.15; g.add(beam);
+  g.add(M_sphere(0.11, M.cyan, 0, 0.82, 0, 12));
+  // restrained scientific beacon glow (was: large bright blue toy rings)
+  const ringMat = new THREE.MeshBasicMaterial({ color: 0x63d6e8, transparent: true, opacity: 0.5, depthWrite: false });
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.33, 0.011, 6, 36), ringMat); ring.rotation.x = Math.PI / 2; ring.position.y = 1.12; g.add(ring);
+  const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.007, 6, 30), ringMat); ring2.rotation.x = Math.PI / 2; ring2.position.y = 1.12; g.add(ring2);
+  const beam = M_sprite(M.glowTex, 0x66dcff, 0.85, 0.28); beam.position.y = 0.95; g.add(beam);
   mergeStatic(g, { keep: [ring, ring2] });
   return { group: g, ring, ring2, beam };
 }

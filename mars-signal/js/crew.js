@@ -1,279 +1,445 @@
-// v2 astronaut crew models — 16-joint articulated EVA armoured suit (Ref IMG_0030) &
-// HAB undersuit (Ref IMG_0029) with portrait faces (IMG_0031–0034) inside the helmet bubble,
-// natural low-gravity locomotion (idle / walk / sprint / crouch / jump / air / landing),
-// footstep events for dust + sound sync, and a 3D crew viewer.
+// v3 astronaut crew models — three fully rebuilt PBR suits:
+//   · EVA ARMORED   (IMG_0030) — weathered white ceramic armour over ribbed charcoal pressure fabric
+//   · HAB UNDERSUIT (IMG_0029) — glossy white stretch fabric, black yoke/harness, lacing cords, control box
+//   · APOLLO CLASSIC(IMG_0027) — bulky Beta-cloth accordion folds, 6 valve ports, patches, gold mirror visor
+// Canvas-generated albedo + normal + roughness maps, lathe-tapered forms, 16-joint rig, procedural gait,
+// and a code-sculpted 3D head with blinking eyes inside the EVA bubble helmet.
 import * as THREE from '../vendor/three.module.min.js';
 import { mergeJoint } from './merge.js';
+import { buildHead3D } from './head3d.js';
+import { armorTextures, ribbedTextures, stretchTextures, betaTextures, patchTexture, irisTexture } from './suit_tex.js';
+import { ellipsoid, box, cyl, capsule, torus, lathe, accordionProfile, sweepTube, strut } from './shape.js';
+import { makeEnvTexture } from './textures.js';
 
-// ---------------- geometry helpers ----------------
-function bx(w, h, d, mat, x = 0, y = 0, z = 0) {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-  m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; return m;
-}
-function cy(rt, rb, h, mat, x = 0, y = 0, z = 0, seg = 14) {
-  const m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), mat);
-  m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; return m;
-}
-function cap(r, len, mat, x = 0, y = 0, z = 0, seg = 10) {
-  const m = new THREE.Mesh(new THREE.CapsuleGeometry(r, len, 4, seg), mat);
-  m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; return m;
-}
-function sp(r, mat, x = 0, y = 0, z = 0, sx = 1, sy = 1, sz = 1, seg = 14) {
-  const m = new THREE.Mesh(new THREE.SphereGeometry(r, seg, Math.max(8, seg * 0.65 | 0)), mat);
-  m.position.set(x, y, z); m.scale.set(sx, sy, sz); m.castShadow = true; return m;
-}
-function ring(R, t, mat, x = 0, y = 0, z = 0, rx = Math.PI / 2, seg = 16) {
-  const m = new THREE.Mesh(new THREE.TorusGeometry(R, t, 6, seg), mat);
-  m.position.set(x, y, z); m.rotation.x = rx; m.castShadow = false; return m;
-}
-function tube(pts, r, mat, tub = 16, rad = 6) {
-  const c = new THREE.CatmullRomCurve3(pts.map(p => new THREE.Vector3(p[0], p[1], p[2])));
-  const m = new THREE.Mesh(new THREE.TubeGeometry(c, tub, r, rad, false), mat);
-  m.castShadow = true; return m;
+const HALF_PI = Math.PI / 2;
+
+// ---------------- cloth profile helper (wavy lathe profile → real cloth folds) ----------------
+function clothProfile(keys, folds, amp, seed = 1, N = 30) {
+  const out = [], n = keys.length;
+  for (let i = 0; i <= N; i++) {
+    const t = i / N, f = t * (n - 1), k = Math.min(n - 2, Math.floor(f)), fr = f - k;
+    const r = keys[k][0] + (keys[k + 1][0] - keys[k][0]) * fr, y = keys[k][1] + (keys[k + 1][1] - keys[k][1]) * fr;
+    const w = Math.sin(t * Math.PI * 2 * folds + seed) * 0.62 + Math.sin(t * Math.PI * 2 * folds * 2.1 + seed * 2.3) * 0.38;
+    out.push([r * (1 + amp * w), y]);
+  }
+  return out;
 }
 
-export function createCrewMaterials(M, accent, alphaMask) {
+export function createCrewMaterials(M, accent, _alphaMask) {
+  const armor = armorTextures(), rib = ribbedTextures(), str = stretchTextures(), beta = betaTextures();
+  const env = (M.chrome && M.chrome.envMap) || null;
+  const std = (o, useEnv = false) => { const m = new THREE.MeshStandardMaterial(o); if (useEnv && env) m.envMap = env; return m; };
+  const fresnel = new THREE.ShaderMaterial({
+    uniforms: { uColor: { value: new THREE.Color(0x9fd8ff) }, uPow: { value: 2.6 }, uStr: { value: 0.55 } },
+    vertexShader: 'varying vec3 vN; varying vec3 vV; void main(){ vec4 mv = modelViewMatrix * vec4(position,1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
+    fragmentShader: 'uniform vec3 uColor; uniform float uPow; uniform float uStr; varying vec3 vN; varying vec3 vV; void main(){ float f = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), uPow); gl_FragColor = vec4(uColor * (f * uStr), f * uStr); }',
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.FrontSide
+  });
   return {
-    white: M.armorWhite,
-    shell: M.whiteTight,
-    fabric: new THREE.MeshStandardMaterial({ color: 0xe6e2da, roughness: 0.82, metalness: 0.02 }),
-    fabricDark: new THREE.MeshStandardMaterial({ color: 0x25272c, roughness: 0.86, metalness: 0.04 }),
-    joint: new THREE.MeshStandardMaterial({ color: 0x17191d, roughness: 0.86, metalness: 0.10 }),
-    rubber: new THREE.MeshStandardMaterial({ color: 0x101114, roughness: 0.92, metalness: 0.04 }),
-    metal: M.gunMetal,
-    lightMetal: M.lightGrey,
-    dark: M.matteBlack,
-    glass: M.visorGlass,
-    visor: M.glassDark,
-    gold: M.goldBlanket,
+    // v2 shared base materials
+    white: M.armorWhite, shell: M.whiteTight, metal: M.gunMetal, metalLight: M.lightGrey, dark: M.matteBlack,
+    gunMetal: M.gunMetal, steelDark: M.steelDark,
+    // v3 PBR suit materials
+    armor: std({ map: armor.map, normalMap: armor.normalMap, roughnessMap: armor.roughnessMap, roughness: 1.0, metalness: 0.12, normalScale: new THREE.Vector2(0.9, 0.9), envMapIntensity: 0.55, emissive: 0xffffff, emissiveMap: armor.map, emissiveIntensity: 0.10 }),
+    rib: std({ map: rib.map, normalMap: rib.normalMap, roughnessMap: rib.roughnessMap, roughness: 1.0, metalness: 0.06, normalScale: new THREE.Vector2(1.15, 1.15), envMapIntensity: 0.35, emissive: 0xffffff, emissiveMap: rib.map, emissiveIntensity: 0.3 }),
+    stretch: std({ map: str.map, normalMap: str.normalMap, roughnessMap: str.roughnessMap, roughness: 1.0, metalness: 0.03, normalScale: new THREE.Vector2(0.9, 0.9), envMapIntensity: 0.85, emissive: 0xffffff, emissiveMap: str.map, emissiveIntensity: 0.08 }),
+    beta: std({ map: beta.map, normalMap: beta.normalMap, roughnessMap: beta.roughnessMap, roughness: 1.0, metalness: 0.0, normalScale: new THREE.Vector2(1.25, 1.25), envMapIntensity: 0.25, emissive: 0xffffff, emissiveMap: beta.map, emissiveIntensity: 0.10 }),
+    blackFabric: std({ map: rib.map, color: 0x44474f, roughness: 0.7, metalness: 0.05, normalMap: rib.normalMap, normalScale: new THREE.Vector2(0.5, 0.5), envMapIntensity: 0.45 }),
+    blackStrap: new THREE.MeshStandardMaterial({ color: 0x15171b, roughness: 0.66, metalness: 0.08 }),
+    blackGloss: std({ color: 0x0a0c10, roughness: 0.08, metalness: 0.4, envMapIntensity: 0.85 }, true),
+    glove: new THREE.MeshStandardMaterial({ color: 0x1a1c21, roughness: 0.74, metalness: 0.05 }),
+    gloveGrey: new THREE.MeshStandardMaterial({ color: 0x7c8188, roughness: 0.8, metalness: 0.04 }),
+    gloveBlue: new THREE.MeshStandardMaterial({ color: 0x8ccfe6, roughness: 0.55, metalness: 0.05 }),
+    lace: new THREE.MeshStandardMaterial({ color: 0x101216, roughness: 0.72, metalness: 0.05 }),
+    whitePlas: std({ color: 0xf0f0ec, roughness: 0.36, metalness: 0.18, envMapIntensity: 0.7 }),
+    soleGrey: new THREE.MeshStandardMaterial({ color: 0x4b4f56, roughness: 0.86, metalness: 0.05 }),
+    redValve: std({ color: 0xb22a1e, roughness: 0.34, metalness: 0.8, envMapIntensity: 1.0 }, true),
+    blueValve: std({ color: 0x1c4f9e, roughness: 0.34, metalness: 0.8, envMapIntensity: 1.0 }, true),
+    gold: std({ color: 0xffc257, roughness: 0.08, metalness: 0.96, envMapIntensity: 2.0 }, true),
+    glass: std({ color: 0xbfe2ff, roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.13, side: THREE.DoubleSide, depthWrite: false, envMapIntensity: 1.3 }, true),
+    fresnel,
+    // crew accent
     accent: new THREE.MeshStandardMaterial({ color: 0x050505, emissive: new THREE.Color(accent), emissiveIntensity: 2.0, roughness: 0.4 }),
     accentPaint: new THREE.MeshStandardMaterial({ color: new THREE.Color(accent), roughness: 0.5, metalness: 0.2 }),
     hudBlue: new THREE.MeshBasicMaterial({ color: 0x74dcff, transparent: true, opacity: 0.9 }),
     hudAmber: new THREE.MeshBasicMaterial({ color: 0xffb45a, transparent: true, opacity: 0.9 }),
     lamp: new THREE.MeshStandardMaterial({ color: 0x0a0a0a, emissive: 0xfff2d8, emissiveIntensity: 2.6 }),
-    faceMat: new THREE.MeshStandardMaterial({
-      map: null, alphaMap: alphaMask, transparent: true, alphaTest: 0.03, roughness: 0.8, metalness: 0.0,
-      side: THREE.DoubleSide, emissive: 0xffffff, emissiveIntensity: 0.16
-    }),
-    alphaMask
+    patch: (tex) => new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.62, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: -2 }),
+    iris: irisTexture
   };
 }
 
-const HALF_PI = Math.PI / 2;
+// ---------------- small helpers for lacing cords, fingers, patches ----------------
+function lacePanel(grp, CM, side, xOut, yTop, yBot, n, zs = 0.026) {
+  const dy = (yTop - yBot) / n;
+  for (let i = 0; i < n; i++) {
+    const s = i % 2 === 0 ? 1 : -1;
+    const a = [side * xOut, yTop - i * dy, -s * zs], b = [side * xOut, yTop - (i + 1) * dy, s * zs];
+    grp.add(strut(a, b, 0.0038, 0.0038, CM.lace, 6));
+    grp.add(ellipsoid(0.0056, CM.lace, a[0], a[1], a[2] + s * 0.001, 1, 1, 1, 6, 5));
+  }
+  grp.add(strut([side * (xOut + 0.0012), yTop, 0], [side * (xOut + 0.0012), yBot, 0], 0.0026, 0.0026, CM.lace, 5));
+}
+function gloveHand(wrist, CM, mat, tipMat, scale = 1, splay = 0.014) {
+  wrist.add(ellipsoid(0.046 * scale, mat, 0, -0.048 * scale, 0.006, 0.95, 1.15, 0.85, 12, 10));
+  wrist.add(box(0.072 * scale, 0.052 * scale, 0.052 * scale, mat, 0, -0.086 * scale, 0.02 * scale));
+  for (let i = 0; i < 4; i++) {
+    const fx = (-1.5 + i) * splay * scale;
+    const f = capsule(0.0115 * scale, 0.03 * scale, mat, fx, -0.128 * scale, 0.026 * scale, 8);
+    f.rotation.x = -0.22; wrist.add(f);
+    if (tipMat) wrist.add(capsule(0.0105 * scale, 0.014 * scale, tipMat, fx, -0.158 * scale, 0.034 * scale, 8));
+  }
+  const th = capsule(0.0125 * scale, 0.024 * scale, mat, -0.042 * scale, -0.086 * scale, 0.036 * scale, 8);
+  th.rotation.z = 0.8; wrist.add(th);
+  if (tipMat) wrist.add(capsule(0.011 * scale, 0.01 * scale, tipMat, -0.058 * scale, -0.104 * scale, 0.042 * scale, 8));
+}
+function patchPlane(CM, kind, text, w, h) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), CM.patch(patchTexture(kind, text)));
+  m.castShadow = false; m.receiveShadow = false; return m;
+}
+function faceCircle(R, mat) { const m = new THREE.Mesh(new THREE.CircleGeometry(R, 20), mat); m.castShadow = false; return m; }
 
 // ============================================================
-// buildAstronaut — articulated rig (pelvis, spine, chest, neck/head,
-// 2×(shoulder, elbow, wrist), 2×(hip, knee, ankle)) + procedural animation
+// SUIT DECORATORS — attach geometry to the shared 16-joint skeleton
 // ============================================================
-export function buildAstronaut(M, CM, faceTex, suit = 'eva') {
-  const root = new THREE.Group();
-  const isEva = suit === 'eva';
-  const plate = isEva ? CM.white : CM.fabric;
-  const limbMat = isEva ? CM.white : CM.fabric;
-
-  // ---------------- pelvis (root of the body motion) ----------------
-  const body = new THREE.Group(); body.position.y = 0.985; root.add(body);
-
-  // pelvis block
-  const pelvis = new THREE.Group(); body.add(pelvis);
-  pelvis.add(sp(0.178, isEva ? CM.white : CM.fabric, 0, -0.02, 0, 1.06, 0.78, 0.86));
-  pelvis.add(bx(0.34, 0.085, 0.24, CM.dark, 0, 0.06, 0));
-  pelvis.add(bx(0.085, 0.075, 0.05, CM.metal, 0, 0.06, 0.128));
-  if (isEva) {
-    // utility pouches on the belt
-    pelvis.add(bx(0.10, 0.12, 0.08, CM.white, -0.2, 0.02, 0.04));
-    pelvis.add(bx(0.09, 0.10, 0.08, CM.white, 0.2, 0.03, 0.02));
-    pelvis.add(bx(0.07, 0.05, 0.03, CM.accent, 0.2, 0.06, 0.065));
-  } else {
-    // harness straps
-    pelvis.add(bx(0.05, 0.26, 0.025, CM.fabricDark, -0.11, -0.06, 0.125));
-    pelvis.add(bx(0.05, 0.26, 0.025, CM.fabricDark, 0.11, -0.06, 0.125));
+function decorateEva(CM, R) {
+  const A = CM.armor, RB = CM.rib, D = CM.dark, GM = CM.metal, L = CM.metalLight;
+  // ---- pelvis ----
+  R.pelvis.add(lathe([[0.118, -0.09], [0.150, -0.03], [0.156, 0.03], [0.142, 0.075]], A, 26, 1.05, 0.82));
+  R.pelvis.add(box(0.078, 0.105, 0.05, A, 0, -0.048, 0.098)).children.at(-1).rotation.x = -0.14;
+  for (const s of [-1, 1]) {
+    R.pelvis.add(box(0.055, 0.105, 0.125, A, s * 0.146, -0.02, 0)).children.at(-1).rotation.z = s * 0.12;
+    R.pelvis.add(box(0.045, 0.07, 0.055, D, s * 0.105, 0.01, 0.10));
   }
-
-  // ---------------- spine → chest ----------------
-  const spine = new THREE.Group(); spine.position.y = 0.09; body.add(spine);
-  // waist bellows
-  for (let i = 0; i < 4; i++) spine.add(ring(0.158 - i * 0.004, 0.038, CM.joint, 0, 0.0 + i * 0.048, 0, Math.PI / 2, 18));
-  const chest = new THREE.Group(); chest.position.y = 0.185; spine.add(chest);
-  // rounded torso shell (capsule + scale for an organic barrel chest)
-  const torso = cap(0.178, 0.20, plate, 0, 0.12, 0.005, 14); torso.scale.set(1.10, 1.0, 0.80); chest.add(torso);
-  if (isEva) {
-    // sternum armour plate + DCS control box (buttons + OLED)
-    const ap = cap(0.155, 0.10, CM.white, 0, 0.15, 0.085, 12); ap.scale.set(1.12, 0.86, 0.55); chest.add(ap);
-    chest.add(bx(0.18, 0.125, 0.07, CM.metal, 0.045, 0.19, 0.155));
-    chest.add(bx(0.105, 0.05, 0.02, CM.hudBlue, 0.045, 0.21, 0.195));
-    for (let i = 0; i < 3; i++) chest.add(bx(0.022, 0.022, 0.02, i === 0 ? CM.accent : CM.hudAmber, -0.02 + i * 0.035, 0.155, 0.195));
-    chest.add(bx(0.075, 0.04, 0.02, CM.hudAmber, -0.065, 0.115, 0.17));
-    // side rib bellows
-    for (const sx of [-1, 1]) for (let i = 0; i < 3; i++) chest.add(bx(0.045, 0.03, 0.2, CM.joint, sx * 0.212, 0.05 + i * 0.065, 0));
-    // crew patch on the right chest
-    chest.add(bx(0.05, 0.03, 0.012, CM.accentPaint, -0.09, 0.28, 0.14));
-    // collar ring
-    chest.add(ring(0.155, 0.05, CM.metal, 0, 0.34, 0.01, Math.PI / 2, 20));
-    chest.add(ring(0.145, 0.028, CM.dark, 0, 0.375, 0.01, Math.PI / 2, 18));
-
-    // ---- PLSS backpack (rounded, with tanks, vents, antenna, hose) ----
-    const plss = new THREE.Group(); plss.position.set(0, 0.17, -0.2); chest.add(plss);
-    const pack = cap(0.155, 0.24, CM.white, 0, 0.03, -0.05, 12); pack.scale.set(1.22, 1.0, 0.72); plss.add(pack);
-    plss.add(bx(0.28, 0.12, 0.06, CM.metal, 0, 0.17, -0.105));
-    plss.add(bx(0.3, 0.035, 0.03, CM.dark, 0, -0.06, -0.155));
-    for (const sx of [-1, 1]) {
-      const t = cy(0.058, 0.058, 0.26, CM.lightMetal, sx * 0.17, 0.05, -0.09, 10); t.rotation.x = 0.06; plss.add(t);
-      plss.add(sp(0.058, CM.lightMetal, sx * 0.17, 0.19, -0.095, 1, 0.6, 1, 10));
-      plss.add(sp(0.058, CM.lightMetal, sx * 0.17, -0.09, -0.085, 1, 0.6, 1, 10));
-    }
-    plss.add(bx(0.1, 0.05, 0.02, CM.accent, 0.1, 0.13, -0.14));
-    plss.add(bx(0.05, 0.02, 0.02, CM.hudBlue, -0.1, 0.13, -0.14));
-    plss.add(cy(0.014, 0.018, 0.52, CM.metal, 0.12, 0.44, -0.1, 6));
-    plss.add(sp(0.025, CM.accent, 0.12, 0.71, -0.1, 1, 1, 1, 6));
-    // O2 hoses from the pack around to the chest
-    chest.add(tube([[0.18, 0.16, -0.16], [0.235, 0.2, -0.04], [0.21, 0.16, 0.1], [0.13, 0.12, 0.15]], 0.02, CM.joint, 14, 6));
-    chest.add(tube([[-0.18, 0.16, -0.16], [-0.235, 0.2, -0.04], [-0.21, 0.16, 0.1], [-0.13, 0.12, 0.15]], 0.02, CM.joint, 14, 6));
-  } else {
-    // ---- Hab undersuit: white/black laced suit + chest control box + breathing tube (Ref IMG_0029) ----
-    chest.add(bx(0.30, 0.34, 0.04, CM.fabricDark, 0, 0.15, 0.135));            // dark harness panel
-    chest.add(bx(0.24, 0.17, 0.06, CM.lightMetal, 0, 0.19, 0.17));             // chest control box
-    chest.add(bx(0.16, 0.075, 0.02, CM.hudBlue, 0.01, 0.2, 0.205));
-    for (let i = 0; i < 4; i++) chest.add(bx(0.03, 0.018, 0.02, CM.hudAmber, -0.075 + i * 0.045, 0.15, 0.205));
-    for (const sx of [-1, 1]) {
-      chest.add(bx(0.075, 0.2, 0.32, CM.fabricDark, sx * 0.125, 0.30, 0));      // shoulder straps
-      for (let i = 0; i < 8; i++) chest.add(bx(0.03, 0.016, 0.045, CM.fabricDark, sx * 0.19, 0.06 + i * 0.045, 0.075));
-      for (let i = 0; i < 6; i++) chest.add(bx(0.04, 0.016, 0.03, CM.fabricDark, sx * 0.195, 0.08 + i * 0.05, -0.06));
-    }
-    chest.add(tube([[0.10, 0.25, 0.2], [0.21, 0.34, 0.14], [0.2, 0.46, 0.05], [0.11, 0.46, 0.06]], 0.028, CM.joint, 18, 8));
-    // slim back unit
-    const bu = cap(0.12, 0.2, CM.fabric, 0, 0.14, -0.155, 10); bu.scale.set(1.05, 1, 0.6); chest.add(bu);
-    chest.add(bx(0.22, 0.045, 0.06, CM.fabricDark, 0, 0.24, -0.17));
-    chest.add(ring(0.13, 0.04, CM.metal, 0, 0.345, 0.01, Math.PI / 2, 18));
+  R.pelvis.add(cyl(0.16, 0.16, 0.05, D, 0, 0.045, 0, 26, true)).children.at(-1).scale.set(1.05, 1, 0.82);
+  R.pelvis.add(box(0.05, 0.045, 0.02, L, 0, 0.045, 0.132));
+  // ---- spine (ribbed waist + abdominal segments) ----
+  R.spine.add(lathe(accordionProfile(0.148, -0.075, 0.105, 5, 0.015), RB, 26, 1.02, 0.80));
+  R.spine.add(box(0.125, 0.036, 0.028, A, 0, 0.055, 0.118));
+  R.spine.add(box(0.105, 0.032, 0.026, A, 0, 0.008, 0.113));
+  // ---- chest ----
+  R.chest.add(lathe([[0.152, -0.035], [0.172, 0.01], [0.194, 0.09], [0.202, 0.16], [0.190, 0.235], [0.155, 0.305], [0.118, 0.345]], A, 30, 1.08, 0.80));
+  for (const s of [-1, 1]) {
+    const pec = box(0.088, 0.092, 0.03, A, s * 0.058, 0.205, 0.146); pec.rotation.set(0.12, -s * 0.14, 0); R.chest.add(pec);
+    const ribP = box(0.034, 0.15, 0.10, A, s * 0.186, 0.12, 0.0); ribP.rotation.y = s * 0.1; R.chest.add(ribP);
+    const yoke = box(0.085, 0.034, 0.125, A, s * 0.128, 0.305, 0); yoke.rotation.z = -s * 0.2; R.chest.add(yoke);
+    const strap = box(0.04, 0.17, 0.022, D, s * 0.132, 0.215, 0.122); strap.rotation.set(-0.1, 0, -s * 0.1); R.chest.add(strap);
   }
-
-  // ---------------- neck & helmet ----------------
-  const neck = new THREE.Group(); neck.position.y = 0.375; chest.add(neck);
-  neck.add(cy(0.075, 0.085, 0.07, CM.joint, 0, 0.03, 0, 12));
-  const head = new THREE.Group(); head.position.y = 0.07; neck.add(head);
-  const HC = 0.125; // helmet centre y
-  if (isEva) {
-    // inner dark head so the bubble is never see-through
-    head.add(sp(0.11, CM.joint, 0, HC, -0.04, 1.0, 1.1, 0.95, 12));
-    // portrait face inside the bubble
-    const faceMat = CM.faceMat.clone();
-    faceMat.map = faceTex || null; faceMat.emissiveMap = faceTex || null; faceMat.emissiveIntensity = 0.16; faceMat.needsUpdate = true;
-    const face = new THREE.Mesh(new THREE.CircleGeometry(0.175, 26), faceMat);
-    face.position.set(0, HC - 0.005, 0.062); face.scale.set(0.95, 1.08, 1); head.add(face);
-    // bubble visor
-    head.add(sp(0.215, CM.glass, 0, HC, 0.012, 1, 1.02, 1.02, 24));
-    // white back shell + top cap
-    const shell = new THREE.Mesh(new THREE.SphereGeometry(0.228, 26, 16, Math.PI * 1.0, Math.PI * 1.0, 0.34, Math.PI * 0.72), CM.white);
-    shell.position.y = HC; shell.castShadow = true; head.add(shell);
-    const shellTop = new THREE.Mesh(new THREE.SphereGeometry(0.226, 24, 8, 0, Math.PI * 2, 0, 0.34), CM.white);
-    shellTop.position.y = HC; shellTop.castShadow = true; head.add(shellTop);
-    // side comm pods + accent rings
-    for (const sx of [-1, 1]) {
-      const pod = cy(0.05, 0.05, 0.07, CM.metal, sx * 0.215, HC, 0.0, 12); pod.rotation.z = Math.PI / 2; head.add(pod);
-      const pr = ring(0.042, 0.013, CM.accent, sx * 0.252, HC, 0, Math.PI / 2, 14); pr.rotation.y = 0; head.add(pr);
-    }
-    // chin guard + brow lamp
-    head.add(bx(0.16, 0.05, 0.1, CM.white, 0, HC - 0.185, 0.105));
-    head.add(bx(0.07, 0.035, 0.06, CM.metal, -0.1, HC + 0.11, 0.185));
-    head.add(bx(0.05, 0.025, 0.02, CM.lamp, -0.1, HC + 0.11, 0.218));
-    // inner HUD projection arcs
-    const hudRing = new THREE.Mesh(new THREE.TorusGeometry(0.152, 0.004, 5, 36), CM.hudBlue);
-    hudRing.position.set(0, HC + 0.012, 0.155); hudRing.rotation.x = -0.08; head.add(hudRing);
-    head.add(bx(0.06, 0.006, 0.004, CM.hudBlue, -0.07, HC + 0.06, 0.196));
-    head.add(bx(0.045, 0.006, 0.004, CM.hudAmber, 0.078, HC + 0.05, 0.194));
-    head.add(bx(0.085, 0.005, 0.004, CM.hudBlue, 0.05, HC - 0.045, 0.205));
-    head.add(bx(0.04, 0.005, 0.004, CM.hudAmber, -0.078, HC - 0.035, 0.203));
-  } else {
-    // Hab helmet: white shell with opaque dark visor + chin vent
-    head.add(sp(0.215, CM.white, 0, HC, 0, 1, 1.03, 1.03, 22));
-    const visor = new THREE.Mesh(new THREE.SphereGeometry(0.222, 22, 14, Math.PI / 2 - 0.82, 1.64, 0.82, 0.74), CM.visor);
-    visor.position.y = HC; head.add(visor);
-    head.add(bx(0.14, 0.075, 0.09, CM.white, 0, HC - 0.185, 0.12));
-    head.add(ring(0.19, 0.03, CM.metal, 0, HC - 0.15, 0, Math.PI / 2, 20));
-    for (const sx of [-1, 1]) head.add(sp(0.042, CM.metal, sx * 0.205, HC, 0.02, 1, 1, 1, 10));
-    head.add(bx(0.06, 0.03, 0.05, CM.metal, 0.09, HC + 0.1, 0.17));
-    head.add(bx(0.045, 0.02, 0.02, CM.lamp, 0.09, HC + 0.1, 0.2));
+  R.chest.add(box(0.038, 0.15, 0.036, GM, 0, 0.17, 0.158));
+  R.chest.add(box(0.016, 0.045, 0.012, CM.accent, 0, 0.185, 0.178));
+  R.chest.add(box(0.10, 0.062, 0.042, GM, 0.068, 0.245, 0.158));
+  R.chest.add(box(0.055, 0.03, 0.01, CM.hudBlue, 0.068, 0.25, 0.182));
+  R.chest.add(box(0.016, 0.016, 0.01, CM.accent, 0.03, 0.228, 0.181));
+  // collar + neck bearing ring
+  R.chest.add(cyl(0.125, 0.134, 0.055, GM, 0, 0.352, 0, 26));
+  R.chest.add(torus(0.128, 0.018, D, 0, 0.384, 0, HALF_PI, 26));
+  for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI * 2; R.chest.add(box(0.014, 0.016, 0.014, L, Math.sin(a) * 0.128, 0.36, Math.cos(a) * 0.128)); }
+  // PLSS backpack
+  R.chest.add(capsule(0.15, 0.19, A, 0, 0.17, -0.205, 16)).children.at(-1).scale.set(1.14, 1.0, 0.72);
+  R.chest.add(box(0.26, 0.10, 0.085, GM, 0, 0.325, -0.195));
+  for (const s of [-1, 1]) {
+    const tk = capsule(0.05, 0.2, L, s * 0.165, 0.15, -0.15, 12); tk.rotation.z = 0; R.chest.add(tk);
+    R.chest.add(torus(0.052, 0.012, GM, s * 0.165, 0.055, -0.15, HALF_PI, 14));
+    R.chest.add(torus(0.052, 0.012, GM, s * 0.165, 0.245, -0.15, HALF_PI, 14));
+    R.chest.add(sweepTube([[s * 0.17, 0.15, -0.16], [s * 0.228, 0.2, -0.02], [s * 0.205, 0.155, 0.105], [s * 0.128, 0.125, 0.152]], 0.019, D, 16, 7));
   }
+  R.chest.add(cyl(0.01, 0.014, 0.22, GM, 0.165, 0.42, -0.24, 8));
+  R.chest.add(ellipsoid(0.018, CM.accent, 0.165, 0.54, -0.24, 1, 1, 1, 8, 6));
+  R.chest.add(box(0.12, 0.035, 0.03, D, -0.05, 0.25, -0.272));
+  // ---- arms ----
+  for (const [side, arm] of [[1, R.armL], [-1, R.armR]]) {
+    const sh = arm.shoulder;
+    const pd = lathe([[0.116, -0.035], [0.108, 0.02], [0.086, 0.075], [0.05, 0.115]], A, 22); pd.position.set(side * 0.028, 0.012, 0); pd.rotation.z = -side * 0.22; sh.add(pd);
+    sh.add(torus(0.11, 0.011, CM.accentPaint, side * 0.03, 0.002, 0, HALF_PI, 20)).children.at(-1).rotation.z = -side * 0.22;
+    sh.add(ellipsoid(0.068, RB, 0, 0, 0, 1, 1, 1, 12, 10));
+    sh.add(capsule(0.058, 0.125, A, 0, -0.135, 0, 12));
+    sh.add(box(0.03, 0.13, 0.082, A, side * 0.058, -0.13, 0));
+    sh.add(box(0.034, 0.02, 0.086, CM.accentPaint, side * 0.058, -0.075, 0));
+    // elbow
+    const el = arm.elbow;
+    el.add(lathe(accordionProfile(0.056, -0.055, 0.055, 4, 0.013), RB, 20));
+    el.add(lathe([[0.05, -0.215], [0.062, -0.17], [0.07, -0.09], [0.062, -0.03]], A, 20));
+    el.add(box(0.03, 0.15, 0.062, A, side * 0.045, -0.11, 0));
+    el.add(box(0.02, 0.042, 0.052, CM.accent, side * 0.058, -0.12, 0));
+    el.add(torus(0.05, 0.012, GM, 0, -0.225, 0, HALF_PI, 16));
+    gloveHand(arm.wrist, CM, CM.glove, null, 1.0, 0.0135);
+    arm.wrist.add(box(0.05, 0.02, 0.012, CM.accent, 0, -0.05, 0.062));
+  }
+  // ---- legs ----
+  for (const [side, leg] of [[1, R.legL], [-1, R.legR]]) {
+    const hip = leg.hip;
+    hip.add(ellipsoid(0.082, RB, 0, 0, 0, 1, 1, 1, 12, 10));
+    hip.add(lathe([[0.068, -0.375], [0.074, -0.33], [0.088, -0.22], [0.094, -0.10], [0.082, -0.02]], A, 22, 0.96, 0.98));
+    const tp = box(0.104, 0.20, 0.028, A, 0, -0.19, 0.068); tp.rotation.x = 0.03; hip.add(tp);
+    hip.add(box(0.03, 0.09, 0.07, D, side * 0.09, -0.14, 0)); hip.add(box(0.034, 0.018, 0.074, CM.accentPaint, side * 0.09, -0.095, 0));
+    hip.add(cyl(0.089, 0.089, 0.022, D, 0, -0.265, 0, 20, true)).children.at(-1).scale.set(0.98, 1, 1);
+    // knee
+    const kn = leg.knee;
+    kn.add(lathe(accordionProfile(0.066, -0.05, 0.05, 4, 0.013), RB, 20));
+    kn.add(ellipsoid(0.068, A, 0, 0.0, 0.042, 0.95, 1.15, 0.72, 14, 12));
+    kn.add(box(0.088, 0.05, 0.03, GM, 0, 0.0, 0.09));
+    // shin + boot
+    kn.add(lathe([[0.052, -0.34], [0.066, -0.22], [0.074, -0.10], [0.068, -0.02]], A, 22));
+    kn.add(box(0.072, 0.24, 0.032, A, 0, -0.2, 0.05));
+    const an = leg.ankle;
+    an.add(lathe(accordionProfile(0.052, -0.03, 0.03, 3, 0.010), RB, 16));
+    an.add(box(0.115, 0.10, 0.19, A, 0, -0.085, 0.045));
+    an.add(ellipsoid(0.062, A, 0, -0.095, 0.155, 0.95, 0.72, 1.05, 14, 10));
+    an.add(box(0.10, 0.075, 0.07, A, 0, -0.095, -0.04));
+    an.add(box(0.128, 0.042, 0.285, D, 0, -0.152, 0.05));
+    an.add(box(0.118, 0.022, 0.06, CM.accentPaint, 0, -0.052, 0.10));
+    an.add(box(0.02, 0.03, 0.012, L, side * 0.06, -0.055, 0.10));
+  }
+}
 
-  // ---------------- arms ----------------
-  const mkArm = (side) => {
-    // side: -1 = left (+X is left when facing +Z; we use side sign for X offset, symmetric)
-    const shoulder = new THREE.Group(); shoulder.position.set(side * 0.235, 0.275, 0); chest.add(shoulder);
-    if (isEva) {
-      // rounded pauldron
-      const pd = sp(0.108, CM.white, side * 0.03, 0.02, 0, 1.12, 0.95, 0.98, 14); shoulder.add(pd);
-      shoulder.add(bx(0.14, 0.03, 0.16, CM.accentPaint, side * 0.075, 0.085, 0.0));
-      shoulder.add(ring(0.088, 0.026, CM.joint, side * 0.01, -0.05, 0, Math.PI / 2, 14));
+function decorateHab(CM, R) {
+  const S = CM.stretch, BK = CM.blackFabric, BS = CM.blackStrap, WP = CM.whitePlas, GL = CM.blackGloss;
+  // ---- pelvis ----
+  R.pelvis.add(lathe([[0.105, -0.09], [0.140, -0.03], [0.146, 0.03], [0.134, 0.075]], S, 26, 1.05, 0.82));
+  R.pelvis.add(cyl(0.150, 0.150, 0.058, BS, 0, 0.048, 0, 26, true)).children.at(-1).scale.set(1.05, 1, 0.82);
+  for (const s of [-1, 1]) {
+    R.pelvis.add(box(0.05, 0.07, 0.03, BK, s * 0.085, 0.048, 0.112));
+    const hs = box(0.032, 0.13, 0.02, BS, s * 0.05, -0.03, 0.098); hs.rotation.z = s * 0.35; R.pelvis.add(hs);
+    R.pelvis.add(box(0.048, 0.05, 0.022, CM.metal, s * 0.075, 0.048, 0.128));
+  }
+  R.pelvis.add(box(0.06, 0.04, 0.024, CM.metal, 0, 0.048, 0.132));
+  // ---- spine ----
+  R.spine.add(lathe([[0.126, -0.075], [0.140, 0.0], [0.148, 0.105]], S, 26, 1.02, 0.80));
+  R.spine.add(box(0.012, 0.17, 0.012, CM.metal, 0, 0.015, 0.113));
+  // ---- chest ----
+  R.chest.add(lathe([[0.130, -0.035], [0.148, 0.01], [0.168, 0.09], [0.175, 0.17], [0.165, 0.245], [0.138, 0.305], [0.10, 0.345]], S, 30, 1.06, 0.80));
+  R.chest.add(lathe([[0.176, 0.195], [0.172, 0.255], [0.146, 0.31], [0.112, 0.352], [0.105, 0.362]], BK, 28, 1.07, 0.81));
+  // black chest rig + white digital control box
+  R.chest.add(box(0.245, 0.20, 0.045, BK, 0, 0.20, 0.125));
+  R.chest.add(box(0.05, 0.032, 0.27, BK, 0.108, 0.302, -0.01));
+  R.chest.add(box(0.05, 0.032, 0.27, BK, -0.108, 0.302, -0.01));
+  R.chest.add(box(0.034, 0.20, 0.032, BS, 0.142, 0.19, 0.10));
+  R.chest.add(box(0.034, 0.20, 0.032, BS, -0.142, 0.19, 0.10));
+  R.chest.add(box(0.158, 0.126, 0.036, WP, 0, 0.185, 0.157));
+  R.chest.add(box(0.072, 0.05, 0.008, CM.hudBlue, -0.036, 0.198, 0.178));
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) R.chest.add(box(0.015, 0.011, 0.008, CM.hudBlue, 0.012 + c * 0.017, 0.212 - r * 0.022, 0.178));
+  R.chest.add(box(0.014, 0.011, 0.008, CM.accent, 0.075, 0.212, 0.178));
+  R.chest.add(box(0.045, 0.014, 0.008, CM.hudAmber, 0.03, 0.14, 0.178));
+  // air canister (horizontal capsule on top of chest)
+  const can = capsule(0.028, 0.07, WP, 0.005, 0.282, 0.158, 14); can.rotation.z = HALF_PI; R.chest.add(can);
+  R.chest.add(torus(0.029, 0.006, CM.metal, -0.02, 0.282, 0.158, 0, 14)).children.at(-1).rotation.set(0, HALF_PI, 0);
+  R.chest.add(torus(0.029, 0.006, CM.metal, 0.03, 0.282, 0.158, 0, 14)).children.at(-1).rotation.set(0, HALF_PI, 0);
+  // corrugated breathing hose: neck → chest canister
+  R.chest.add(sweepTube([[0.082, 0.338, 0.088], [0.132, 0.33, 0.12], [0.126, 0.296, 0.158], [0.072, 0.286, 0.168], [0.02, 0.284, 0.166]], 0.019, CM.rib, 22, 8));
+  // collar
+  R.chest.add(torus(0.118, 0.022, BS, 0, 0.354, 0.004, HALF_PI, 24));
+  // chest side lacing + back unit
+  lacePanel(R.chest, CM, 1, 0.186, 0.25, 0.03, 6, 0.03);
+  lacePanel(R.chest, CM, -1, 0.186, 0.25, 0.03, 6, 0.03);
+  R.chest.add(capsule(0.105, 0.16, S, 0, 0.16, -0.165, 12)).children.at(-1).scale.set(1.05, 1, 0.62);
+  R.chest.add(box(0.2, 0.03, 0.02, BS, 0, 0.27, -0.205));
+  R.chest.add(box(0.2, 0.03, 0.02, BS, 0, 0.06, -0.175));
+  // ---- arms ----
+  for (const [side, arm] of [[1, R.armL], [-1, R.armR]]) {
+    const sh = arm.shoulder;
+    sh.add(ellipsoid(0.094, BK, side * 0.022, 0.016, 0, 1.08, 0.95, 0.98, 14, 12));
+    sh.add(capsule(0.058, 0.125, S, 0, -0.135, 0, 12));
+    lacePanel(sh, CM, side, 0.061, -0.055, -0.255, 5, 0.026);
+    const el = arm.elbow;
+    el.add(lathe(accordionProfile(0.055, -0.045, 0.045, 3, 0.007), S, 18));
+    el.add(capsule(0.055, 0.125, S, 0, -0.115, 0, 12));
+    lacePanel(el, CM, side, 0.058, -0.02, -0.215, 4, 0.024);
+    el.add(torus(0.05, 0.017, BS, 0, -0.225, 0, HALF_PI, 16));
+    gloveHand(arm.wrist, CM, CM.glove, null, 0.95, 0.013);
+    arm.wrist.add(box(0.06, 0.024, 0.014, GL, 0, -0.028, 0.05));
+  }
+  // ---- legs ----
+  for (const [side, leg] of [[1, R.legL], [-1, R.legR]]) {
+    const hip = leg.hip;
+    hip.add(ellipsoid(0.08, S, 0, 0, 0, 1, 1, 1, 12, 10));
+    hip.add(capsule(0.08, 0.25, S, 0, -0.19, 0, 14));
+    lacePanel(hip, CM, side, 0.086, -0.06, -0.385, 7, 0.03);
+    hip.add(box(0.036, 0.16, 0.022, BS, side * 0.03, -0.055, 0.075)).children.at(-1).rotation.z = side * 0.25;
+    const kn = leg.knee;
+    kn.add(lathe(accordionProfile(0.072, -0.04, 0.04, 3, 0.007), S, 18));
+    kn.add(capsule(0.068, 0.155, S, 0, -0.17, 0, 14));
+    lacePanel(kn, CM, side, 0.07, -0.03, -0.265, 5, 0.027);
+    kn.add(torus(0.066, 0.015, BS, 0, -0.272, 0, HALF_PI, 18));
+    const an = leg.ankle;
+    // sleek black boot
+    an.add(lathe([[0.058, -0.36], [0.066, -0.28], [0.068, -0.18], [0.062, -0.06], [0.058, 0.0]], GL, 20));
+    an.add(box(0.10, 0.09, 0.20, GL, 0, -0.09, 0.05));
+    an.add(ellipsoid(0.055, GL, 0, -0.1, 0.15, 0.95, 0.72, 1.1, 14, 10));
+    an.add(box(0.108, 0.03, 0.25, CM.soleGrey, 0, -0.148, 0.05));
+    an.add(box(0.03, 0.03, 0.012, CM.accent, 0, -0.04, 0.095));
+  }
+}
+
+function decorateApollo(CM, R, crewText) {
+  const B = CM.beta, WP = CM.whitePlas, GM = CM.metal;
+  // ---- pelvis (bulky cloth) ----
+  R.pelvis.add(lathe(clothProfile([[0.12, -0.09], [0.152, -0.03], [0.16, 0.035], [0.146, 0.08]], 4, 0.05, 1.2), B, 28, 1.05, 0.84));
+  R.pelvis.add(cyl(0.152, 0.152, 0.045, B, 0, 0.05, 0, 24, true)).children.at(-1).scale.set(1.05, 1, 0.84);
+  R.pelvis.add(box(0.07, 0.05, 0.03, WP, 0, 0.05, 0.128));
+  // ---- spine ----
+  R.spine.add(lathe(clothProfile([[0.142, -0.075], [0.158, 0.0], [0.17, 0.105]], 4, 0.055, 2.1), B, 28, 1.03, 0.82));
+  R.spine.add(box(0.014, 0.16, 0.012, WP, 0, 0.015, 0.132));
+  // ---- chest ----
+  R.chest.add(lathe(clothProfile([[0.166, -0.035], [0.196, 0.02], [0.218, 0.10], [0.224, 0.17], [0.208, 0.25], [0.168, 0.31], [0.126, 0.348]], 6, 0.035, 3.3), B, 32, 1.05, 0.86));
+  // chest connector block + 6 quick-disconnect valve ports (4 blue / 2 red)
+  R.chest.add(box(0.168, 0.215, 0.036, WP, 0, 0.17, 0.166));
+  const portRows = [[0.243, 'blue'], [0.183, 'blue'], [0.123, 'red']];
+  for (const [py, kind] of portRows) for (const sx of [-1, 1]) {
+    const mat = kind === 'red' ? CM.redValve : CM.blueValve;
+    const p = cyl(0.023, 0.023, 0.05, mat, sx * 0.043, py, 0.196, 16); p.rotation.x = HALF_PI; R.chest.add(p);
+    R.chest.add(torus(0.024, 0.006, GM, sx * 0.043, py, 0.221, 0, 14));
+    R.chest.add(faceCircle(0.013, CM.dark).translateX(sx * 0.043).translateY(py).translateZ(0.223));
+  }
+  R.chest.add(box(0.07, 0.028, 0.03, GM, 0, 0.078, 0.186));
+  R.chest.add(box(0.05, 0.02, 0.02, CM.dark, 0, 0.04, 0.15));
+  // patches: mission (right chest), name tag (upper centre), flag (left shoulder in arm loop)
+  const mis = patchPlane(CM, 'mission', 'ARES-1', 0.058, 0.058); mis.position.set(-0.075, 0.262, 0.176); mis.rotation.y = -0.22; R.chest.add(mis);
+  const tag = patchPlane(CM, 'name', crewText, 0.07, 0.023); tag.position.set(0.004, 0.292, 0.166); R.chest.add(tag);
+  // collar ring
+  R.chest.add(torus(0.126, 0.03, GM, 0, 0.352, 0, HALF_PI, 24));
+  // PLSS (big soft backpack in beta cloth + hard frame)
+  R.chest.add(capsule(0.16, 0.2, B, 0, 0.17, -0.21, 16)).children.at(-1).scale.set(1.14, 1.0, 0.74);
+  R.chest.add(box(0.24, 0.09, 0.08, WP, 0, 0.33, -0.2));
+  R.chest.add(box(0.26, 0.03, 0.02, GM, 0, 0.06, -0.27));
+  R.chest.add(cyl(0.01, 0.014, 0.2, GM, 0.165, 0.4, -0.25, 8));
+  R.chest.add(ellipsoid(0.017, CM.accentPaint, 0.165, 0.51, -0.25, 1, 1, 1, 8, 6));
+  // ---- arms ----
+  for (const [side, arm] of [[1, R.armL], [-1, R.armR]]) {
+    const sh = arm.shoulder;
+    sh.add(ellipsoid(0.098, B, side * 0.026, 0.016, 0, 1.1, 0.96, 1.0, 14, 12));
+    sh.add(lathe(clothProfile([[0.058, -0.27], [0.072, -0.22], [0.076, -0.13], [0.068, -0.05]], 4, 0.06, 4.2 + side), B, 24));
+    if (side === 1) { // US flag patch on the left shoulder
+      const fl = patchPlane(CM, 'flag', '', 0.075, 0.055); fl.position.set(0.082, 0.07, 0.072); fl.rotation.set(-0.15, 0.82, 0.06); sh.add(fl);
     } else {
-      shoulder.add(sp(0.095, CM.fabric, side * 0.01, 0.01, 0, 1.08, 0.95, 1.0, 12));
-      shoulder.add(bx(0.09, 0.06, 0.2, CM.fabricDark, side * 0.02, 0.06, 0));
+      const mp = patchPlane(CM, 'mission', 'ARES-1', 0.05, 0.05); mp.position.set(-0.082, 0.07, 0.072); mp.rotation.set(-0.15, -0.82, -0.06); sh.add(mp);
     }
-    // upper arm (length 0.27 to elbow)
-    const upperLen = 0.25;
-    const ua = cap(0.068, upperLen - 0.055, limbMat, 0, -upperLen * 0.5 - 0.01, 0, 10); shoulder.add(ua);
-    if (isEva) shoulder.add(bx(0.035, 0.16, 0.09, CM.white, side * 0.066, -0.13, 0));
-    else for (let i = 0; i < 4; i++) shoulder.add(bx(0.022, 0.014, 0.035, CM.fabricDark, side * 0.068, -0.07 - i * 0.045, 0.015));
-    // elbow joint (bellows)
-    const elbow = new THREE.Group(); elbow.position.y = -upperLen - 0.02; shoulder.add(elbow);
-    elbow.add(sp(0.062, CM.joint, 0, 0, 0, 1, 1, 1, 12));
-    elbow.add(ring(0.062, 0.02, CM.rubber, 0, 0, 0, Math.PI / 2, 14));
-    // forearm
-    const foreLen = 0.24;
-    const fa = cap(0.06, foreLen - 0.05, limbMat, 0, -foreLen * 0.5, 0, 10); elbow.add(fa);
-    if (isEva) elbow.add(bx(0.12, 0.16, 0.085, CM.white, side * 0.012, -0.11, 0.005));
-    else elbow.add(bx(0.1, 0.1, 0.06, CM.fabricDark, 0, -0.1, 0.04));
-    // wrist + glove
-    const wrist = new THREE.Group(); wrist.position.y = -foreLen; elbow.add(wrist);
-    wrist.add(ring(0.052, 0.02, CM.joint, 0, 0, 0, Math.PI / 2, 12));
-    wrist.add(sp(0.062, isEva ? CM.rubber : CM.fabricDark, 0, -0.06, 0.012, 0.9, 1.2, 1.0, 12));
-    wrist.add(bx(0.095, 0.05, 0.1, isEva ? CM.rubber : CM.fabricDark, 0, -0.115, 0.025));
-    wrist.add(sp(0.028, isEva ? CM.rubber : CM.fabricDark, side * -0.055, -0.07, 0.05, 1, 1.4, 1, 8)); // thumb
-    if (isEva) wrist.add(bx(0.06, 0.025, 0.012, CM.accent, 0, -0.04, 0.068));
+    const el = arm.elbow;
+    el.add(lathe(clothProfile([[0.056, -0.055], [0.064, 0.0], [0.056, 0.055]], 3, 0.075, 5.5), B, 22));
+    el.add(lathe(clothProfile([[0.05, -0.228], [0.062, -0.19], [0.068, -0.10], [0.06, -0.02]], 5, 0.06, 6.3), B, 24));
+    el.add(torus(0.053, 0.013, CM.blueValve, 0, -0.23, 0, HALF_PI, 16));
+    el.add(torus(0.05, 0.009, GM, 0, -0.208, 0, HALF_PI, 16));
+    gloveHand(arm.wrist, CM, CM.gloveGrey, CM.gloveBlue, 1.06, 0.0145);
+  }
+  // ---- legs ----
+  for (const [side, leg] of [[1, R.legL], [-1, R.legR]]) {
+    const hip = leg.hip;
+    hip.add(ellipsoid(0.084, B, 0, 0, 0, 1, 1, 1, 12, 10));
+    hip.add(lathe(clothProfile([[0.076, -0.39], [0.092, -0.33], [0.098, -0.20], [0.09, -0.05], [0.078, -0.02]], 7, 0.055, 7.1 + side), B, 26));
+    if (side === 1) { // cargo pocket on the LEFT thigh
+      const pk = box(0.08, 0.12, 0.034, B, 0.062, -0.185, 0.062); pk.rotation.y = 0.25; hip.add(pk);
+      hip.add(box(0.082, 0.03, 0.038, WP, 0.062, -0.128, 0.062)).children.at(-1).rotation.y = 0.25;
+    }
+    const kn = leg.knee;
+    kn.add(lathe(clothProfile([[0.068, -0.06], [0.08, 0.0], [0.07, 0.06]], 3, 0.075, 8.2), B, 22));
+    kn.add(lathe(clothProfile([[0.062, -0.37], [0.076, -0.28], [0.08, -0.18], [0.07, -0.06], [0.062, -0.01]], 6, 0.06, 9.4), B, 24));
+    const an = leg.ankle;
+    an.add(cyl(0.072, 0.078, 0.07, WP, 0, -0.02, 0, 18));
+    an.add(box(0.12, 0.095, 0.19, B, 0, -0.092, 0.045));
+    an.add(ellipsoid(0.068, B, 0, -0.095, 0.155, 0.95, 0.78, 1.05, 14, 10));
+    an.add(box(0.102, 0.075, 0.075, B, 0, -0.095, -0.04));
+    an.add(box(0.134, 0.042, 0.30, CM.soleGrey, 0, -0.152, 0.05));
+    an.add(box(0.124, 0.02, 0.06, WP, 0, -0.045, 0.105));
+  }
+}
+
+// ============================================================
+// buildAstronaut — shared 16-joint rig + suit decorator + helmet + head
+// ============================================================
+export function buildAstronaut(M, CM, crew, suit = 'eva') {
+  const crewId = crew && crew.id ? crew.id : (typeof crew === 'number' ? crew : 1);
+  const crewText = (crew && crew.name ? crew.name.split(' ').slice(-1)[0] : 'CREW');
+  const isEva = suit === 'eva', isHab = suit === 'hab';
+  const HC = 0.125; // helmet centre (head-local y)
+
+  const root = new THREE.Group();
+  const body = new THREE.Group(); body.position.y = 0.985; root.add(body);
+  // joints
+  const pelvis = new THREE.Group(); body.add(pelvis);
+  const spine = new THREE.Group(); spine.position.y = 0.09; body.add(spine);
+  const chest = new THREE.Group(); chest.position.y = 0.185; spine.add(chest);
+  const neck = new THREE.Group(); neck.position.y = 0.375; chest.add(neck);
+  const head = new THREE.Group(); head.position.y = 0.07; neck.add(head);
+  const mkArm = (side) => {
+    const shoulder = new THREE.Group(); shoulder.position.set(side * 0.235, 0.275, 0); chest.add(shoulder);
+    const elbow = new THREE.Group(); elbow.position.y = -0.27; shoulder.add(elbow);
+    const wrist = new THREE.Group(); wrist.position.y = -0.24; elbow.add(wrist);
     return { shoulder, elbow, wrist };
   };
-  const armL = mkArm(1), armR = mkArm(-1);
-
-  // ---------------- legs ----------------
   const mkLeg = (side) => {
     const hip = new THREE.Group(); hip.position.set(side * 0.105, -0.015, 0); body.add(hip);
-    hip.add(sp(0.09, CM.joint, 0, 0, 0, 1, 1, 1, 12));
-    const thighLen = 0.40;
-    const th = cap(0.086, thighLen - 0.09, limbMat, 0, -thighLen * 0.5, 0, 10); hip.add(th);
-    if (isEva) {
-      hip.add(bx(0.145, 0.22, 0.07, CM.white, side * 0.008, -0.2, 0.062));
-      hip.add(bx(0.11, 0.035, 0.03, CM.accent, side * 0.008, -0.11, 0.105));
-      hip.add(bx(0.06, 0.16, 0.05, CM.white, side * 0.085, -0.2, 0));
-    } else {
-      for (let i = 0; i < 6; i++) hip.add(bx(0.022, 0.014, 0.035, CM.fabricDark, side * 0.088, -0.08 - i * 0.05, 0.02));
-      hip.add(bx(0.035, 0.22, 0.02, CM.fabricDark, side * 0.04, -0.19, 0.088));
-    }
-    // knee
-    const knee = new THREE.Group(); knee.position.y = -thighLen; hip.add(knee);
-    knee.add(sp(0.075, CM.joint, 0, 0, 0, 1, 1, 1, 12));
-    knee.add(ring(0.072, 0.02, CM.rubber, 0, 0, 0, HALF_PI, 14));
-    if (isEva) {
-      const kc = sp(0.088, CM.white, 0, 0.0, 0.03, 0.95, 1.05, 0.85, 12); knee.add(kc);
-      knee.add(bx(0.09, 0.045, 0.03, CM.metal, 0, 0.0, 0.1));
-    }
-    // shin
-    const shinLen = 0.38;
-    const sh = cap(0.076, shinLen - 0.085, limbMat, 0, -shinLen * 0.5, 0, 10); knee.add(sh);
-    if (isEva) knee.add(bx(0.132, 0.24, 0.065, CM.white, 0, -0.2, 0.058));
-    else knee.add(bx(0.105, 0.22, 0.05, CM.fabric, 0, -0.2, 0.05));
-    // ankle + chunky Mars boot
-    const ankle = new THREE.Group(); ankle.position.y = -shinLen; knee.add(ankle);
-    ankle.add(sp(0.062, CM.joint, 0, 0, 0, 1, 0.9, 1, 12));
-    const bootMat = isEva ? CM.white : CM.rubber;
-    ankle.add(bx(0.155, 0.105, 0.27, bootMat, 0, -0.085, 0.045));
-    ankle.add(bx(0.168, 0.05, 0.30, CM.rubber, 0, -0.145, 0.05));
-    ankle.add(sp(0.085, isEva ? CM.white : CM.rubber, 0, -0.07, 0.17, 0.9, 0.75, 0.9, 12));
-    if (isEva) {
-      ankle.add(bx(0.15, 0.04, 0.055, CM.joint, 0, -0.045, 0.135));
-      ankle.add(bx(0.12, 0.02, 0.1, CM.accentPaint, 0, 0.0, 0.11));
-    }
+    const knee = new THREE.Group(); knee.position.y = -0.40; hip.add(knee);
+    const ankle = new THREE.Group(); ankle.position.y = -0.38; knee.add(ankle);
     return { hip, knee, ankle };
   };
-  const legL = mkLeg(1), legR = mkLeg(-1);
+  const armL = mkArm(1), armR = mkArm(-1), legL = mkLeg(1), legR = mkLeg(-1);
+  const R = { pelvis, spine, chest, neck, head, armL, armR, legL, legR };
+
+  // ---- suit geometry ----
+  if (isEva) decorateEva(CM, R);
+  else if (isHab) decorateHab(CM, R);
+  else decorateApollo(CM, R, crewText);
+
+  // ---- neck + helmet + procedural 3D head ----
+  neck.add(cyl(0.075, 0.085, 0.07, CM.dark, 0, 0.03, 0, 12));
+  let headRig = null;
+  if (isEva) {
+    // sculpted 3D head inside the bubble
+    headRig = buildHead3D(crewId); headRig.group.position.y = HC; head.add(headRig.group);
+    // bubble visor: soft glass + thin fresnel rim shell
+    head.add(new THREE.Mesh(new THREE.SphereGeometry(0.215, 30, 22), CM.glass)).children.at(-1).position.set(0, HC, 0.012);
+    const fr = new THREE.Mesh(new THREE.SphereGeometry(0.219, 32, 22), CM.fresnel); fr.position.set(0, HC, 0.012); fr.castShadow = false; fr.userData.keep = true; head.add(fr);
+    // white back shell + top cap
+    const shell = new THREE.Mesh(new THREE.SphereGeometry(0.228, 28, 16, Math.PI, Math.PI, 0.34, Math.PI * 0.72), CM.white);
+    shell.position.y = HC; shell.castShadow = true; head.add(shell);
+    const shellTop = new THREE.Mesh(new THREE.SphereGeometry(0.226, 26, 8, 0, Math.PI * 2, 0, 0.34), CM.white);
+    shellTop.position.y = HC; shellTop.castShadow = true; head.add(shellTop);
+    // side comm modules (round, layered)
+    for (const sx of [-1, 1]) {
+      const pod = cyl(0.056, 0.06, 0.055, CM.metal, sx * 0.213, HC, 0.0, 16); pod.rotation.z = HALF_PI; head.add(pod);
+      const cap = cyl(0.045, 0.045, 0.03, CM.dark, sx * 0.245, HC, 0.0, 16); cap.rotation.z = HALF_PI; head.add(cap);
+      const pr = torus(0.036, 0.01, CM.accent, sx * 0.259, HC, 0, 0, 16); pr.rotation.y = HALF_PI; head.add(pr);
+    }
+    // chin guard + brow lamp
+    head.add(box(0.15, 0.05, 0.095, CM.white, 0, HC - 0.186, 0.105));
+    head.add(box(0.07, 0.035, 0.06, CM.metal, -0.1, HC + 0.112, 0.185));
+    head.add(box(0.05, 0.025, 0.02, CM.lamp, -0.1, HC + 0.112, 0.218));
+    // crown ridge
+    head.add(box(0.05, 0.03, 0.2, CM.metal, 0, HC + 0.212, 0.0));
+    // inner HUD arcs (kept clear of the face)
+    const hudT = new THREE.Mesh(new THREE.TorusGeometry(0.155, 0.0035, 5, 30, 2.0), CM.hudBlue); hudT.position.set(0, HC + 0.02, 0.142); hudT.rotation.z = 0.57; head.add(hudT);
+    const hudB = new THREE.Mesh(new THREE.TorusGeometry(0.155, 0.003, 5, 26, 1.3), CM.hudAmber); hudB.position.set(0, HC + 0.02, 0.142); hudB.rotation.z = -2.23; head.add(hudB);
+    head.add(box(0.06, 0.005, 0.004, CM.hudBlue, 0.125, HC + 0.045, 0.11));
+    head.add(box(0.05, 0.005, 0.004, CM.hudAmber, -0.13, HC + 0.02, 0.11));
+  } else if (isHab) {
+    // white shell + glossy opaque black visor + white chin piece + ear pods
+    const shell = new THREE.Mesh(new THREE.SphereGeometry(0.224, 30, 22), CM.whitePlas);
+    shell.position.y = HC; shell.scale.set(1, 1.02, 1.03); shell.castShadow = true; head.add(shell);
+    const trim = new THREE.Mesh(new THREE.SphereGeometry(0.2295, 26, 18, HALF_PI - 1.13, 2.26, 0.54, 1.34), CM.blackStrap);
+    trim.position.y = HC; head.add(trim);
+    const visor = new THREE.Mesh(new THREE.SphereGeometry(0.232, 26, 18, HALF_PI - 1.04, 2.08, 0.63, 1.16), CM.blackGloss);
+    visor.position.y = HC; head.add(visor);
+    head.add(box(0.105, 0.075, 0.06, CM.whitePlas, 0, HC - 0.176, 0.142));
+    head.add(box(0.06, 0.028, 0.02, CM.dark, 0, HC - 0.172, 0.176));
+    for (const sx of [-1, 1]) {
+      const pod = cyl(0.05, 0.05, 0.05, CM.dark, sx * 0.214, HC, 0.01, 14); pod.rotation.z = HALF_PI; head.add(pod);
+      const pr = torus(0.03, 0.009, CM.accent, sx * 0.24, HC, 0.01, 0, 14); pr.rotation.y = HALF_PI; head.add(pr);
+    }
+    head.add(box(0.04, 0.02, 0.012, CM.accent, 0.02, HC + 0.2, 0.12));
+  } else {
+    // APOLLO CLASSIC — white helmet shell + gold mirror visor + white rim
+    const shell = new THREE.Mesh(new THREE.SphereGeometry(0.234, 30, 22), CM.whitePlas);
+    shell.position.y = HC; shell.scale.set(1, 1.03, 1.0); shell.castShadow = true; head.add(shell);
+    const rim = new THREE.Mesh(new THREE.SphereGeometry(0.2405, 26, 18, HALF_PI - 1.06, 2.12, 0.47, 1.2), CM.whitePlas);
+    rim.position.y = HC; head.add(rim);
+    const visor = new THREE.Mesh(new THREE.SphereGeometry(0.2435, 28, 20, HALF_PI - 0.95, 1.9, 0.56, 1.04), CM.gold);
+    visor.position.y = HC; head.add(visor);
+    for (const sx of [-1, 1]) {
+      head.add(box(0.03, 0.085, 0.07, CM.metal, sx * 0.228, HC - 0.005, 0.015));
+      head.add(torus(0.035, 0.009, CM.metal, sx * 0.244, HC - 0.005, 0.015, 0, 14)).children.at(-1).rotation.y = HALF_PI;
+    }
+    head.add(torus(0.165, 0.03, CM.metal, 0, HC - 0.208, 0, HALF_PI, 26));
+    head.add(box(0.07, 0.03, 0.08, CM.whitePlas, 0, HC + 0.228, 0.0));
+  }
 
   // ---- collapse each joint's parts into per-material meshes (keeps the rig hierarchy) ----
   mergeJoint(armL.elbow); mergeJoint(armR.elbow);
@@ -281,13 +447,15 @@ export function buildAstronaut(M, CM, faceTex, suit = 'eva') {
   mergeJoint(legL.ankle); mergeJoint(legR.ankle);
   mergeJoint(legL.knee, [legL.ankle]); mergeJoint(legR.knee, [legR.ankle]);
   mergeJoint(legL.hip, [legL.knee]); mergeJoint(legR.hip, [legR.knee]);
-  mergeJoint(head); mergeJoint(neck, [head]);
+  mergeJoint(pelvis);
+  mergeJoint(head, headRig ? headRig.keepGroups : []);
+  mergeJoint(neck, [head]);
   mergeJoint(chest, [neck, armL.shoulder, armR.shoulder]);
   mergeJoint(spine, [chest]);
   mergeJoint(body, [spine, legL.hip, legR.hip]);
 
   // ============================================================
-  // Procedural animation system
+  // Procedural animation system (same locomotion contract as v2)
   // ============================================================
   const P = {
     bodyY: 0, bodyRX: 0, bodyRZ: 0, bodyX: 0, bodyYaw: 0,
@@ -302,22 +470,20 @@ export function buildAstronaut(M, CM, faceTex, suit = 'eva') {
     move: 0, sprint: 0, crouch: 0, air: 0, landT: 9, landImpact: 0, speedSm: 0,
     stateName: 'idle', steps: 0, vy: 0
   };
-  const events = [];  // {type:'step'|'land', side, impact}
+  const events = [];
   const damp = (cur, target, rate, dt) => cur + (target - cur) * (1 - Math.exp(-rate * dt));
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
   const mixA = (a, b, t) => a + (b - a) * t;
-  const now = { t: 0 };
 
   function update(dt, st = {}) {
     dt = Math.min(0.06, Math.max(0.001, dt));
     const speed = Math.max(0, st.speed || 0);
     const grounded = st.grounded !== false;
     const crouching = !!st.crouch && grounded;
-    stateAnim.idleT += dt; now.t += dt;
+    stateAnim.idleT += dt;
     stateAnim.vy = st.vy || 0;
 
-    // ---- blend weights (damped so transitions never snap) ----
     stateAnim.speedSm = damp(stateAnim.speedSm, speed, 10, dt);
     const moving = stateAnim.speedSm > 0.08;
     stateAnim.move = damp(stateAnim.move, moving ? 1 : 0, 9, dt);
@@ -326,12 +492,10 @@ export function buildAstronaut(M, CM, faceTex, suit = 'eva') {
     stateAnim.air = damp(stateAnim.air, grounded ? 0 : 1, 12, dt);
     stateAnim.landT += dt;
 
-    // ---- gait phase (cadence scales with stride length) ----
     const stepLen = mixA(0.70, 1.12, stateAnim.sprint);
     if (grounded && speed > 0.05) {
       stateAnim.prevPhase = stateAnim.phase;
       stateAnim.phase += dt * (stateAnim.speedSm / (2 * stepLen)) * Math.PI * 2;
-      // footstep events each time a foot passes the ground-contact phase (π/2 + kπ)
       const kPrev = Math.floor((stateAnim.prevPhase - Math.PI / 2) / Math.PI);
       const kNow = Math.floor((stateAnim.phase - Math.PI / 2) / Math.PI);
       if (kNow > kPrev && stateAnim.move > 0.4) {
@@ -349,13 +513,11 @@ export function buildAstronaut(M, CM, faceTex, suit = 'eva') {
     const idleW = (1 - mv) * (1 - air);
     const t = stateAnim.idleT;
 
-    // ---- locomotion amplitudes ----
     const hipAmp = mv * mixA(0.46, 0.78, sp1) * (1 - cr * 0.35);
     const kneeAmp = mv * mixA(1.05, 1.45, sp1) * (1 - cr * 0.3);
     const armAmp = mv * mixA(0.42, 0.66, sp1);
     const armBend = mixA(0.28, 0.55, mv) + sp1 * 0.55 + cr * 0.35;
 
-    // ---- targets (start from neutral) ----
     let bodyY = 0, bodyRX = 0, bodyRZ = 0, bodyX = 0, bodyYaw = 0;
     let chestRX = 0.03, chestYaw = 0, chestRZ = 0;
     let headRX = 0, headYaw = 0, headRZ = 0;
@@ -365,68 +527,50 @@ export function buildAstronaut(M, CM, faceTex, suit = 'eva') {
 
     // ===== WALK / SPRINT =====
     {
-      // left leg uses phase p, right uses p + π
-      const hipLw = -sinP * hipAmp;                          // forward = negative
-      const hipRw = sinP * hipAmp;
+      const hipLw = -sinP * hipAmp, hipRw = sinP * hipAmp;
       const knLw = 0.06 + kneeAmp * Math.pow(Math.max(0, cosP), 1.35) + mv * 0.16 * Math.max(0, sinP) * (1 - sp1 * 0.5);
       const knRw = 0.06 + kneeAmp * Math.pow(Math.max(0, -cosP), 1.35) + mv * 0.16 * Math.max(0, -sinP) * (1 - sp1 * 0.5);
       const ankAmp = mv * mixA(0.24, 0.38, sp1);
-      const anLw = Math.sin(p) * ankAmp - 0.06 * mv;
-      const anRw = -Math.sin(p) * ankAmp - 0.06 * mv;
-
+      const anLw = Math.sin(p) * ankAmp - 0.06 * mv, anRw = -Math.sin(p) * ankAmp - 0.06 * mv;
       hipL += hipLw * (1 - air); hipR += hipRw * (1 - air);
       kneeL += knLw * (1 - air); kneeR += knRw * (1 - air);
       ankleL += anLw * (1 - air); ankleR += anRw * (1 - air);
-
-      // pelvis: double-frequency bounce, lateral sway, roll and yaw twist
       bodyY += mv * (0.047 * Math.abs(cosP) - 0.035) * (1 - air) + sp1 * 0.05 * Math.abs(sinP) * (1 - air);
       bodyX += mv * 0.026 * sinP * (1 - sp1 * 0.4);
       bodyRZ += mv * 0.055 * sinP * (1 - sp1 * 0.5);
       bodyYaw += mv * 0.10 * sinP;
-      chestYaw += -mv * 0.22 * sinP;      // counter-rotation
+      chestYaw += -mv * 0.22 * sinP;
       chestRZ += -mv * 0.035 * sinP;
-      chestRX += mv * (0.04 + sp1 * 0.17); // forward lean (more when sprinting)
-      headYaw += mv * 0.10 * sinP;         // gaze stabilisation
+      chestRX += mv * (0.04 + sp1 * 0.17);
+      headYaw += mv * 0.10 * sinP;
       headRX += -mv * (0.02 + sp1 * 0.10);
-
-      // arms: opposite phase to same-side leg, elbows bent, slight abduction
       shL += armAmp * sinP - sp1 * 0.12 * mv;
       shR += -armAmp * sinP - sp1 * 0.12 * mv;
       elL += armBend + Math.max(0, sinP) * armAmp * 0.55;
       elR += armBend + Math.max(0, -sinP) * armAmp * 0.55;
       shLz += mv * 0.05; shRz -= mv * 0.05;
-      // wrist stays relaxed, slightly trailing
-      headRZ += 0;
     }
-
-    // ===== CROUCH (blended pose) =====
+    // ===== CROUCH =====
     if (cr > 0.001) {
       bodyY += -0.345 * cr;
       hipL += -0.92 * cr; hipR += -0.92 * cr;
       kneeL += 1.52 * cr; kneeR += 1.52 * cr;
       ankleL += -0.60 * cr; ankleR += -0.60 * cr;
-      chestRX += 0.34 * cr;
-      headRX += -0.30 * cr;
+      chestRX += 0.34 * cr; headRX += -0.30 * cr;
       shL += -0.38 * cr; shR += -0.38 * cr;
       elL += 0.38 * cr; elR += 0.38 * cr;
       shLz += 0.06 * cr; shRz -= 0.06 * cr;
-      // wide stance for stability
       hipLzT = 0.065 * cr; hipRzT = -0.065 * cr;
-      // stepping in crouch: reset the leg swing scale a bit via counter of locomotion? handled by lower speeds
-      // knees also flex when crouch-walking
       kneeL += Math.max(0, cosP) * mv * 0.35 * cr; kneeR += Math.max(0, -cosP) * mv * 0.35 * cr;
     }
-
     // ===== AIR / JUMP =====
     if (air > 0.001) {
       const vy = stateAnim.vy;
-      const asc = sstep(-1.4, 1.6, vy);          // 1 = ascending, 0 = falling
-      const tuck = 1 - asc;                      // falling tuck
+      const asc = sstep(-1.4, 1.6, vy);
       const aL = { hip: mixA(-0.20, -0.62, asc), knee: mixA(0.42, 1.12, asc), ank: mixA(-0.18, -0.30, asc) };
       const aR = { hip: mixA(0.16, 0.12, asc), knee: mixA(0.30, 0.38, asc), ank: mixA(-0.10, -0.30, asc) };
       hipL += aL.hip * air; kneeL += aL.knee * air; ankleL += aL.ank * air;
       hipR += aR.hip * air; kneeR += aR.knee * air; ankleR += aR.ank * air;
-      // arms: thrown up on ascent, spread out for balance while falling
       shL += mixA(-0.05, -1.05, asc) * air; shR += mixA(-0.05, -0.85, asc) * air;
       shLz += mixA(0.75, 0.22, asc) * air; shRz += mixA(-0.75, -0.22, asc) * air;
       elL += mixA(0.25, 0.65, asc) * air; elR += mixA(0.25, 0.55, asc) * air;
@@ -434,29 +578,24 @@ export function buildAstronaut(M, CM, faceTex, suit = 'eva') {
       headRX += mixA(-0.12, 0.05, asc) * air;
       bodyRX += mixA(0.06, -0.04, asc) * air;
       bodyY += 0.03 * air;
-      void tuck;
     }
-
-    // ===== LANDING ABSORB (squat rebound) =====
+    // ===== LANDING ABSORB =====
     if (stateAnim.landT < 0.6) {
-      const lt = stateAnim.landT;
-      const imp = stateAnim.landImpact;
+      const lt = stateAnim.landT, imp = stateAnim.landImpact;
       const env = Math.exp(-lt * 8.0) * Math.sin(Math.min(1, lt / 0.10) * HALF_PI);
       const sq = imp * env;
       bodyY += -0.30 * sq;
       hipL += -0.80 * sq; hipR += -0.80 * sq;
       kneeL += 1.38 * sq; kneeR += 1.38 * sq;
       ankleL += -0.52 * sq; ankleR += -0.52 * sq;
-      chestRX += 0.32 * sq;
-      headRX += -0.22 * sq;
+      chestRX += 0.32 * sq; headRX += -0.22 * sq;
       shL += -0.30 * sq; shR += -0.30 * sq;
       elL += 0.3 * sq; elR += 0.3 * sq;
       shLz += 0.28 * sq; shRz -= 0.28 * sq;
     }
-
-    // ===== IDLE: breathing, weight shift, helmet scan =====
+    // ===== IDLE =====
     if (idleW > 0.001) {
-      const br = Math.sin(t * 1.55);                 // breathing
+      const br = Math.sin(t * 1.55);
       const scan = Math.sin(t * 0.31) * 0.42 + Math.sin(t * 0.17 + 1.2) * 0.22;
       const sway = Math.sin(t * 0.42);
       bodyY += (br * 0.006 + 0.004) * idleW;
@@ -475,14 +614,12 @@ export function buildAstronaut(M, CM, faceTex, suit = 'eva') {
       ankleL += -sway * 0.02 * idleW; ankleR += sway * 0.02 * idleW;
     }
 
-    // ---- state label (for tests / debug) ----
     stateAnim.stateName = !grounded ? (stateAnim.vy > 0.2 ? 'jump' : 'air')
       : stateAnim.landT < 0.28 ? 'land'
       : cr > 0.5 ? (mv > 0.3 ? 'crouch-walk' : 'crouch')
       : mv > 0.25 ? (sp1 > 0.5 ? 'sprint' : 'walk')
       : 'idle';
 
-    // ---- damp every channel toward its target (smooth blending) ----
     const K = 15;
     pose.bodyY = damp(pose.bodyY, bodyY, K, dt);
     pose.bodyRX = damp(pose.bodyRX, bodyRX, 10, dt);
@@ -503,7 +640,6 @@ export function buildAstronaut(M, CM, faceTex, suit = 'eva') {
     pose.shLz = damp(pose.shLz, shLz, 12, dt); pose.shRz = damp(pose.shRz, shRz, 12, dt);
     pose.elL = damp(pose.elL, elL, 12, dt); pose.elR = damp(pose.elR, elR, 12, dt);
 
-    // ---- apply to joints ----
     body.position.set(pose.bodyX, 0.985 + pose.bodyY, 0);
     body.rotation.set(pose.bodyRX, pose.bodyYaw, pose.bodyRZ, 'YXZ');
     chest.rotation.set(pose.chestRX, pose.chestYaw, pose.chestRZ, 'YXZ');
@@ -512,12 +648,13 @@ export function buildAstronaut(M, CM, faceTex, suit = 'eva') {
     legR.hip.rotation.set(pose.hipR, 0, pose.hipRz); legR.knee.rotation.x = pose.kneeR; legR.ankle.rotation.x = pose.ankleR;
     armL.shoulder.rotation.set(pose.shL, 0, pose.shLz); armL.elbow.rotation.x = -pose.elL;
     armR.shoulder.rotation.set(pose.shR, 0, pose.shRz); armR.elbow.rotation.x = -pose.elR;
-    // subtle breathing scale on the torso
     chest.scale.y = 1 + Math.sin(t * 1.55) * 0.008 * (idleW + 0.35);
+    // eye blink
+    if (headRig) headRig.update(dt);
   }
 
   return {
-    group: root, parts: { body, spine, chest, neck, head, armL, armR, legL, legR, pelvis },
+    group: root, parts: { body, spine, chest, neck, head, armL, armR, legL, legR, pelvis, headRig },
     pose, anim: stateAnim,
     update,
     consumeEvents() { if (!events.length) return events; const out = events.slice(); events.length = 0; return out; },
@@ -535,23 +672,33 @@ export function buildAstronaut(M, CM, faceTex, suit = 'eva') {
 // Crew viewer — separate WebGL canvas inside the CREW / SUITS panel
 // ============================================================
 export class CrewViewer {
-  constructor(canvas, M, alphaMask) {
-    this.canvas = canvas; this.M = M; this.alphaMask = alphaMask;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+  constructor(canvas, M, previewCanvas) {
+    this.canvas = canvas; this.M = M; this.preview = previewCanvas || null;
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(30, 1, 0.1, 30);
-    this.zoom = 1; this.zoomTarget = 1;
-    this.baseZ = 3.95;
-    this.camera.position.set(0, 1.02, this.baseZ);
-    this.camera.lookAt(0, 0.98, 0);
-    this.hemi = new THREE.HemisphereLight(0xbfd8ff, 0x3a2218, 1.15); this.scene.add(this.hemi);
-    const key = new THREE.DirectionalLight(0xfff0dc, 2.6); key.position.set(2.2, 3.4, 3.2); this.scene.add(key);
-    const rim = new THREE.DirectionalLight(0x66c8ff, 2.0); rim.position.set(-2.6, 2.4, -2.2); this.scene.add(rim);
-    const fill = new THREE.PointLight(0xffb060, 6, 8, 2); fill.position.set(-1.5, 1.2, 2); this.scene.add(fill);
+    // own-context PMREM environment for the gold mirror visor / chrome / glossy fabric
+    try {
+      const pm = new THREE.PMREMGenerator(this.renderer);
+      const envTex = makeEnvTexture();
+      this.envRT = pm.fromEquirectangular(envTex);
+      envTex.dispose(); pm.dispose();
+      this.scene.environment = this.envRT.texture;
+    } catch (e) { this.envRT = null; }
+    this.camera = new THREE.PerspectiveCamera(30, 1, 0.05, 40);
+    this.zoom = 0; this.zoomTarget = 0;          // 0 = full body, 1 = face close-up
+    this.sway = true; this.userRot = 0; this.dragging = false;
+    this.FULL = { camY: 1.14, lookY: 1.10, d: 4.32 };
+    this.FACE = { camY: 1.92, lookY: 1.925, d: 1.02 };
+    this.camera.position.set(0, this.FULL.camY, this.FULL.d); this.camera.lookAt(0, this.FULL.lookY, 0);
+    this.hemi = new THREE.HemisphereLight(0xbfd8ff, 0x3a2218, 0.5); this.scene.add(this.hemi);
+    const key = new THREE.DirectionalLight(0xfff0dc, 1.25); key.position.set(2.2, 3.4, 3.2); this.scene.add(key);
+    const rim = new THREE.DirectionalLight(0x66c8ff, 1.1); rim.position.set(-2.6, 2.4, -2.2); this.scene.add(rim);
+    const fill = new THREE.PointLight(0xffc890, 2.4, 8, 2); fill.position.set(-1.5, 1.6, 2.0); this.scene.add(fill);
+    const faceLight = new THREE.PointLight(0xfff2e0, 1.3, 3.2, 2); faceLight.position.set(0, 1.95, 0.62); this.scene.add(faceLight);
     // pedestal
     const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.84, 0.12, 44), new THREE.MeshStandardMaterial({ color: 0x1a2028, metalness: 0.7, roughness: 0.35 }));
     ped.position.y = 0.02; this.scene.add(ped);
@@ -563,8 +710,7 @@ export class CrewViewer {
     glow.rotation.x = -Math.PI / 2; glow.position.y = 0.086; this.scene.add(glow);
 
     this.pivot = new THREE.Group(); this.pivot.position.y = 0.09; this.scene.add(this.pivot);
-    this.model = null; this.autoRot = 0; this.userRot = 0; this.dragging = false;
-    this._t = 0;
+    this.model = null; this._t = 0; this._pendingFace = false; this._cm = null;
   }
   resize() {
     const r = this.canvas.getBoundingClientRect();
@@ -574,37 +720,75 @@ export class CrewViewer {
       this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
     }
   }
-  setModel(crew, suit, faceTex) {
-    if (this.model) { this.pivot.remove(this.model.group); }
-    // clone shared materials so the main renderer's PMREM envMap texture is never bound in this second context
+  setModel(crew, suit) {
+    // release the previous model's GPU buffers (otherwise repeated switches leak context memory)
+    if (this.model) {
+      this.pivot.remove(this.model.group);
+      this.model.group.traverse(o => { if (o.isMesh && o.geometry) o.geometry.dispose(); });
+      if (this._cm) for (const k in this._cm) { const m = this._cm[k]; if (m && m.isMaterial) m.dispose(); }
+      if (this._mv) for (const k in this._mv) { const m = this._mv[k]; if (m && m.isMaterial) m.dispose(); }
+    }
     const Mv = {};
     for (const k in this.M) {
       const m = this.M[k];
       if (m && m.isMaterial) { const c = m.clone(); if (c.envMap) { c.envMap = null; c.needsUpdate = true; } Mv[k] = c; } else Mv[k] = m;
     }
-    const CM = createCrewMaterials(Mv, crew.accent, this.alphaMask);
-    this.model = buildAstronaut(Mv, CM, faceTex, suit);
+    this._mv = Mv;
+    const CM = createCrewMaterials(Mv, crew.accent, null);
+    this._cm = CM;
+    this.model = buildAstronaut(Mv, CM, crew, suit);
     this.model.group.rotation.y = 0;
     this.pivot.add(this.model.group);
-    this.userRot = 0; this.autoRot = 0; this._t = 0;
+    this.userRot = 0; this._t = 0;
     this.pivot.rotation.y = 0;
+    this._pendingFace = true;
   }
-  setZoom(z) { this.zoomTarget = z ? 2.05 : 1; }
-  toggleZoom() { this.zoomTarget = this.zoomTarget > 1.4 ? 1 : 2.05; }
+  setZoom(face) { this.zoomTarget = face ? 1 : 0; }
+  toggleZoom() { this.zoomTarget = this.zoomTarget > 0.5 ? 0 : 1; }
+  _frame(z) {
+    const camY = this.FULL.camY + (this.FACE.camY - this.FULL.camY) * z;
+    const lookY = this.FULL.lookY + (this.FACE.lookY - this.FULL.lookY) * z;
+    const d = this.FULL.d + (this.FACE.d - this.FULL.d) * z;
+    this.camera.position.set(0, camY, d); this.camera.lookAt(0, lookY, 0);
+  }
+  _drawPreview() {
+    const pc = this.preview; if (!pc) return;
+    const r = pc.getBoundingClientRect(); if (r.width < 2) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.round(r.width * dpr), h = Math.round(r.height * dpr);
+    if (pc.width !== w || pc.height !== h) { pc.width = w; pc.height = h; }
+    const ctx = pc.getContext('2d');
+    const gl = this.renderer.domElement;
+    const sw = gl.width, sh = gl.height;
+    const sAsp = sw / sh, dAsp = w / h;
+    let sx = 0, sy = 0, cw = sw, ch = sh;
+    if (sAsp > dAsp) { cw = sh * dAsp; sx = (sw - cw) / 2; } else { ch = sw / dAsp; sy = (sh - ch) / 2; }
+    ctx.clearRect(0, 0, w, h);
+    ctx.drawImage(gl, sx, sy, cw, ch, 0, 0, w, h);
+  }
   render(dt) {
     this._t += dt;
     this.zoom += (this.zoomTarget - this.zoom) * Math.min(1, dt * 7);
     const z = this.zoom;
-    this.camera.position.set(0, 1.02 + (z - 1) * 0.86, this.baseZ / z);
-    this.camera.lookAt(0, 0.98 + (z - 1) * 0.80, 0);
-    if (this.model) {
-      this.pivot.rotation.y = this.userRot + Math.sin(this._t * (this.zoomTarget > 1.4 ? 0.35 : 0.55)) * (this.zoomTarget > 1.4 ? 0.26 : 0.5) + 0.1;
-      this.model.update(dt, { speed: 0, grounded: true });
-    }
+    this._frame(z);
+    const swayAmp = 0.5 * (1 - z) + 0.24 * z;
+    const swaySpd = 0.55 * (1 - z) + 0.35 * z;
+    this.pivot.rotation.y = this.userRot + (this.sway ? Math.sin(this._t * swaySpd) * swayAmp : 0) + 0.08 * (1 - z);
+    if (this.model) this.model.update(dt, { speed: 0, grounded: true });
     this.renderer.render(this.scene, this.camera);
+    if (this._pendingFace) {
+      this._pendingFace = false;
+      const savedRot = this.pivot.rotation.y;
+      this.pivot.rotation.y = 0.06;
+      this._frame(1);
+      this.renderer.render(this.scene, this.camera);
+      this._drawPreview();
+      this.pivot.rotation.y = savedRot;
+      this._frame(z);
+      this.renderer.render(this.scene, this.camera);
+    }
   }
   dispose() {
     try { this.renderer.dispose(); } catch (e) { /* noop */ }
-    try { this.renderer.forceContextLoss(); } catch (e) { /* noop */ }
   }
 }

@@ -7,9 +7,9 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<title>MARS: THE LAST SIGNAL — ARES-1 WebGL Vertical Slice (v2)</title>
+<title>MARS: THE LAST SIGNAL — ARES-1 WebGL Vertical Slice (v3)</title>
 <link rel="manifest" href="manifest.json">
-<link rel="stylesheet" href="styles.css?v=2">
+<link rel="stylesheet" href="styles.css?v=3">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><circle cx='32' cy='32' r='28' fill='%23b1472a'/><circle cx='24' cy='24' r='6' fill='%23e8a275'/><circle cx='42' cy='38' r='4' fill='%238a2f1c'/></svg>">
 </head>
 <body>
@@ -52,14 +52,14 @@
       <nav class="menu-btns">
         <button id="btn-new" class="mbtn primary"><span>NEW GAME</span><small>CHAPTER 1 · ALONE — 지금 플레이</small></button>
         <button id="btn-continue" class="mbtn hidden"><span>CONTINUE</span><small>저장된 진행 이어하기</small></button>
-        <button id="btn-crew" class="mbtn"><span>CREW / SUITS</span><small>4명의 크루 · EVA / HAB 슈트 3D 뷰어</small></button>
+        <button id="btn-crew" class="mbtn"><span>CREW / SUITS</span><small>4명의 크루 3D 얼굴 · EVA / HAB / APOLLO 슈트 3D 뷰어</small></button>
         <button id="btn-map" class="mbtn"><span>MARS MAP</span><small>MOLA 기반 7개 지역 · 사실 vs 창작</small></button>
         <button id="btn-spec" class="mbtn"><span>PHASE 01 SPEC</span><small>Unity 6 · NGO 아키텍처 설계서 · 레퍼런스 보드</small></button>
         <button id="btn-settings" class="mbtn"><span>SETTINGS</span><small>그래픽 · 감도 · 사운드 · 전체화면</small></button>
       </nav>
       <footer class="menu-foot">
-        <span class="pill">● WEBGL LIVE BUILD · v2</span>
-        <span>이 빌드는 실제 플레이 가능한 버티컬 슬라이스입니다 · 온라인 4인 멀티플레이는 PHASE 01 설계에 포함</span>
+        <span class="pill">● WEBGL LIVE BUILD · v3</span>
+        <span>이 빌드는 실제 플레이 가능한 버티컬 슬라이스(v3)입니다 · 온라인 4인 멀티플레이는 PHASE 01 설계에 포함</span>
       </footer>
     </div>
   </div>
@@ -67,10 +67,9 @@
   <!-- ===== In-game HUD ===== -->
   <div id="hud" class="hidden">
     <div class="hud-tl">
-      <div class="hud-logo">MARS <i>//</i> ARES-1</div>
-      <div class="hud-chip" id="hud-sol">SOL 01 · 15:40</div>
-      <div class="hud-chip" id="hud-chapter">CH.1 ALONE</div>
-      <div class="hud-chip storm hidden" id="hud-storm">!! DUST STORM !!</div>
+      <div class="hud-chip mono" id="hud-sol">SOL 01 · 15:40</div>
+      <div class="hud-chip objchip" id="hud-objchip"><span class="dot"></span><span id="hud-objtext">샘플 0/3</span></div>
+      <div class="hud-chip storm hidden" id="hud-storm">DUST STORM</div>
     </div>
 
     <div class="hud-compass">
@@ -81,33 +80,19 @@
 
     <div class="hud-tr">
       <div class="hud-actions">
-        <button id="btn-audio" class="hbtn" title="Sound">SOUND ON</button>
-        <button id="btn-storm" class="hbtn" title="Dust storm">STORM</button>
-        <button id="btn-view" class="hbtn" title="Camera view (V)">VIEW 3RD</button>
-        <button id="btn-full" class="hbtn" title="Fullscreen &amp; landscape (F)">⛶ FULL</button>
-        <button id="btn-pause" class="hbtn" title="Pause">MENU</button>
+        <button id="btn-audio" class="hbtn ico" title="Sound">🔊</button>
+        <button id="btn-storm" class="hbtn ico" title="Dust storm">🌪</button>
+        <button id="btn-view" class="hbtn ico" title="Camera view (V)">📷</button>
+        <button id="btn-full" class="hbtn ico" title="Landscape / Fullscreen (F)">⤢</button>
+        <button id="btn-pause" class="hbtn ico" title="Menu">≡</button>
       </div>
-      <div class="hud-squad" id="squad"></div>
     </div>
 
     <div class="hud-vitals" id="vitals"></div>
-
-    <div class="hud-env">
-      <div><span>GRAVITY</span><b>3.71 m/s²</b></div>
-      <div><span>SOLAR</span><b id="hud-solar">4.8 kW</b></div>
-      <div><span>LOCATION</span><b id="hud-loc">ARES-1 PLAZA</b></div>
-    </div>
-
-    <div class="hud-objective">
-      <div class="obj-head"><span>CHAPTER 1 · ALONE</span><small id="obj-count">0/3</small></div>
-      <ul id="obj-list"></ul>
-    </div>
-
     <div id="interact-prompt" class="hidden"></div>
-    <div id="control-hint">WASD 이동 · SHIFT 달리기 · SPACE 점프 · C 앉기 · E 탑승/상호작용 · V 시점 · 드래그 시점</div>
   </div>
 
-  <!-- ===== Touch controls ===== -->
+  <!-- ===== Touch controls (mobile only: compact joystick + JUMP / RUN / USE) ===== -->
   <div id="touch" class="hidden">
     <div id="joy-zone">
       <div id="joy-base"><div id="joy-knob"></div><span>MOVE</span></div>
@@ -116,9 +101,6 @@
       <button id="t-jump" class="tbtn">JUMP</button>
       <button id="t-run" class="tbtn hold">RUN</button>
       <button id="t-drive" class="tbtn accent">USE</button>
-      <button id="t-cam" class="tbtn">CAM</button>
-      <button id="t-storm" class="tbtn">STORM</button>
-      <button id="t-rotate" class="tbtn">가로</button>
     </div>
   </div>
 
@@ -133,7 +115,7 @@
         <div class="crew-list" id="crew-list"></div>
         <div class="crew-detail">
           <div class="crew-card-big">
-            <img id="crew-portrait" alt="crew portrait">
+            <canvas id="crew-face-preview" aria-label="3D face close-up"></canvas>
             <div class="crew-quote" id="crew-quote"></div>
           </div>
           <h3 id="crew-name">—</h3>
@@ -143,15 +125,17 @@
         </div>
         <div class="crew-stage">
           <canvas id="crew-canvas"></canvas>
-          <div class="crew-stage-label">3D CREW VIEWER · DRAG: ROTATE · CLICK: HELMET ZOOM</div>
+          <div class="crew-stage-label">3D CREW VIEWER · DRAG: ROTATE · CLICK: FACE ZOOM</div>
+          <button id="btn-viewer-zoom" class="viewer-zoom-btn">◉ FACE ZOOM</button>
           <div class="suit-toggle">
             <button id="suit-eva" class="sbtn active" data-suit="eva">EVA ARMORED <small>REF 01</small></button>
             <button id="suit-hab" class="sbtn" data-suit="hab">HAB UNDERSUIT <small>REF 02</small></button>
+            <button id="suit-apollo" class="sbtn" data-suit="apollo">APOLLO CLASSIC <small>REF 03</small></button>
           </div>
           <button id="btn-deploy" class="mbtn primary small"><span>DEPLOY AS THIS CREW</span><small>게임에서 이 크루로 플레이</small></button>
         </div>
       </div>
-      <div class="panel-note">EVA 슈트는 흰색 하드쉘 + 어두운 주름 관절 + 투명 버블 헬멧(내부 얼굴·HUD 글로우). Hab 언더슈트는 흰/검 끈 장식 + 흉부 제어박스 + 호흡 튜브. 얼굴은 IMG_0031–0034 포트레이트를 게임용으로 크롭·그레이딩해 헬멧 안에 매핑했습니다.</div>
+      <div class="panel-note">얼굴은 IMG_0031–0034 레퍼런스의 특징(헤어·눈색·피부톤·턱선)을 코드로 조형한 입체 3D 헤드입니다 — 눈꺼풀 깜빡임, 입체 눈·코·입술·눈썹·헤어가 모두 지오메트리이며 헬멧 안에는 평면 사진을 쓰지 않습니다. 슈트 3종: EVA ARMORED(먼지 낀 세라믹 아머+리브드 압력 원단+투명 버블 헬멧), HAB UNDERSUIT(광택 화이트 스트레치 패브릭+블랙 하네스+레이싱 코드+제어박스+불투명 블랙 바이저), APOLLO CLASSIC(베타클로스 아코디언 주름+퀵디스커넥트 밸브 6개+패치+금박 미러 바이저).</div>
     </div>
   </div>
 
@@ -230,7 +214,7 @@
       </header>
       <div class="settings-list">
         <label class="set-row"><span>GRAPHICS QUALITY</span>
-          <select id="set-quality"><option value="high">HIGH — 2K shadows, full dust</option><option value="mid">MEDIUM</option><option value="low">LOW — mobile / battery</option></select></label>
+          <select id="set-quality"><option value="ultra">ULTRA — 2× pixel ratio, 2K shadows, max dust</option><option value="high">HIGH — 2K shadows, full dust</option><option value="mid">MEDIUM — 1.5× pixel ratio, 1K shadows</option><option value="low">LOW — mobile / battery (no shadows)</option></select></label>
         <label class="set-row"><span>LOOK SENSITIVITY <b id="set-sens-val">1.0×</b></span><input id="set-sens" type="range" min="0.3" max="2.5" step="0.1" value="1.0"></label>
         <label class="set-row"><span>FIELD OF VIEW <b id="set-fov-val">65°</b></span><input id="set-fov" type="range" min="50" max="85" step="1" value="65"></label>
         <label class="set-row"><span>AUDIO MASTER <b id="set-vol-val">85%</b></span><input id="set-vol" type="range" min="0" max="100" step="5" value="85"></label>
@@ -239,7 +223,7 @@
         <label class="set-row switch"><span>RESET PROGRESS</span><button id="btn-reset" class="hbtn danger">⟲ RESET SAVE</button></label>
         <label class="set-row switch"><span>LANDSCAPE / FULLSCREEN</span><button id="btn-fullscreen2" class="hbtn">⛶ 가로·전체화면</button></label>
       </div>
-      <div class="panel-note">Quality is applied on reload (terrain resolution, shadow map, dust count).</div>
+      <div class="panel-note">Quality presets apply immediately (pixel ratio · shadow map · dust count; terrain texture resolution applies on reload).</div>
     </div>
   </div>
 
@@ -256,6 +240,14 @@
         <button id="btn-p-spec" class="mbtn"><span>PHASE 01 SPEC</span><small>설계서 · 레퍼런스</small></button>
         <button id="btn-p-settings" class="mbtn"><span>SETTINGS</span><small>설정</small></button>
         <button id="btn-p-menu" class="mbtn"><span>MAIN MENU</span><small>메인 메뉴로</small></button>
+      </div>
+      <div class="drawer-info">
+        <div class="drawer-obj">
+          <div class="obj-head"><span>CHAPTER 1 · ALONE</span><small id="obj-count">0/3</small></div>
+          <ul id="obj-list"></ul>
+          <div class="drawer-env"><span>SOLAR <b id="hud-solar">4.8 kW</b></span><span>LOC <b id="hud-loc">ARES-1 PLAZA</b></span><span>GRAV <b>3.71 m/s²</b></span></div>
+        </div>
+        <div class="hud-squad" id="squad"></div>
       </div>
       <div class="controls-help">
         <h4>CONTROLS</h4>
@@ -284,6 +276,6 @@
 
   <div id="toast-stack"></div>
 </div>
-<script type="module" src="js/main.js?v=2"></script>
+<script type="module" src="js/main.js?v=3"></script>
 </body>
 </html>
