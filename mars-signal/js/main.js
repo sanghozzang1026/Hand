@@ -1,20 +1,20 @@
 // MARS: THE LAST SIGNAL — WebGL vertical slice main (boot, world, physics, camera, game loop)
 import * as THREE from '../vendor/three.module.min.js';
-import { CREW, OBJECTIVES } from './data.js';
+import { CREW, OBJECTIVES } from './data.js?v=3.1';
 import {
   makeRegolithTextures, makeGravelTextures, makeRockTextures,
   makeEnvTexture, makeGlowTexture, makeFootprintTexture, makeTireTrackTexture
-} from './textures.js';
-import { createTerrain, heightAt } from './terrain.js';
+} from './textures.js?v=3.1';
+import { createTerrain, heightAt } from './terrain.js?v=3.1';
 import {
   createMaterials, buildAresBase, buildLander, buildRocket, buildRover, buildSolarArray,
   buildCommsRelay, buildOrbitalRelay, buildDrone, buildSample, buildCommsBeacon, buildLandingBeacon
-} from './models.js';
-import { buildAstronaut, createCrewMaterials, CrewViewer } from './crew.js';
-import { createScorchDecal, createDecalTrail, createDustPuffs } from './fx.js';
-import { MarsAudio } from './audio.js';
-import { initUI, loadSave, writeSave, loadSettings, writeSettings } from './ui.js';
-import { makeLabelSprite } from './textures.js';
+} from './models.js?v=3.1';
+import { buildAstronaut, createCrewMaterials, CrewViewer } from './crew.js?v=3.1';
+import { createScorchDecal, createDecalTrail, createDustPuffs } from './fx.js?v=3.1';
+import { MarsAudio } from './audio.js?v=3.1';
+import { initUI, loadSave, writeSave, loadSettings, writeSettings } from './ui.js?v=3.1';
+import { makeLabelSprite } from './textures.js?v=3.1';
 
 const GRAVITY = 3.71;          // Mars gravity (m/s²)
 const JUMP_V = 2.58;           // → ~0.9 m apex on Mars
@@ -68,7 +68,7 @@ const state = {
   objectives: { samples: 0, beacon: 0, lander: 0 },
   vitals: { o2: 88, temp: -63, hydration: 76, food: 71, health: 100, energy: 93 },
   player: { pos: new THREE.Vector3(1.5, 0.05, 15.5), vel: new THREE.Vector3(), yaw: -0.14, pitch: 0.10, grounded: true, crouch: false, speed: 0, inside: false, stepDist: 0 },
-  rover: { x: 7.0, z: 7.2, y: 0, heading: 0.55, speed: 0, steer: 0, pitch: 0, roll: 0 },
+  rover: { x: 9.2, z: 5.4, y: 0, heading: 0.45, speed: 0, steer: 0, pitch: 0, roll: 0 },
   prompt: null,
   touchRun: false,
   squadO2: { 1: 94, 2: 91, 3: 97, 4: 96 },
@@ -84,7 +84,7 @@ const SUITS = ['eva', 'hab', 'apollo'];
 let baseObj, landerObj, rocketObj, roverObj, solarObj, commsObj, beaconObj, droneObj, orbitalObj;
 let samples = [], teammates = [], menuAngle = -0.42;
 let envRT = null;
-const roverPos = new THREE.Vector3(7, 0, 7.2);
+const roverPos = new THREE.Vector3(9.2, 0, 5.4);
 let camPos = new THREE.Vector3(0, 8, 38), camTarget = new THREE.Vector3(0, 4, 0);
 const tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3(), tmpV3 = new THREE.Vector3();
 let roverDust = null;
@@ -258,7 +258,7 @@ async function boot() {
 // ============================================================
 function makeAstronautFor(crewIdx, suit) {
   const crew = CREW[crewIdx];
-  const CM = createCrewMaterials(M, crew.accent, null);
+  const CM = createCrewMaterials(M, crew.accent, null, crew.id);
   return buildAstronaut(M, CM, crew, suit);
 }
 
@@ -273,7 +273,7 @@ function applyCrewModels(crewIdx, suit, force) {
   playerModels = { _crew: crewIdx, _cms: cms };
   SUITS.forEach((k, i) => {
     const crew = CREW[crewIdx];
-    const CM = createCrewMaterials(M, crew.accent, null); cms[i] = CM;
+    const CM = createCrewMaterials(M, crew.accent, null, crew.id); cms[i] = CM;
     playerModels[k] = buildAstronaut(M, CM, crew, k);
     playerRig.add(playerModels[k].group);
   });
@@ -285,7 +285,7 @@ function applyCrewModels(crewIdx, suit, force) {
 function ensureCrewViewer() {
   if (!crewViewer) {
     try {
-      crewViewer = new CrewViewer($('crew-canvas'), M, $('crew-face-preview'));
+      crewViewer = new CrewViewer($('crew-canvas'), M, null);
       crewViewer.resize();
     } catch (e) {
       console.warn('CrewViewer init failed', e);

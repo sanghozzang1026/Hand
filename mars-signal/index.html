@@ -7,9 +7,9 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<title>MARS: THE LAST SIGNAL — ARES-1 WebGL Vertical Slice (v3)</title>
+<title>MARS: THE LAST SIGNAL — ARES-1 WebGL Vertical Slice (v3.1)</title>
 <link rel="manifest" href="manifest.json">
-<link rel="stylesheet" href="styles.css?v=3">
+<link rel="stylesheet" href="styles.css?v=3.1">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><circle cx='32' cy='32' r='28' fill='%23b1472a'/><circle cx='24' cy='24' r='6' fill='%23e8a275'/><circle cx='42' cy='38' r='4' fill='%238a2f1c'/></svg>">
 </head>
 <body>
@@ -47,19 +47,19 @@
       <header class="menu-head">
         <div class="tagline">2089 · ARES-1 RESEARCH BASE · SOL 01</div>
         <h1 class="logo big">MARS<span>THE LAST SIGNAL</span></h1>
-        <p class="menu-sub">3D 오픈월드 생존 · 과학 시뮬레이션 · 4인 협동 비전 — <b>WEBGL VERTICAL SLICE v2</b><br><span class="menu-v2">가로모드 지원 · 폰을 가로로 돌리고 <b>FULL</b>을 누르면 영화처럼 넓게 플레이!</span></p>
+        <p class="menu-sub">3D 오픈월드 생존 · 과학 시뮬레이션 · 4인 협동 비전 — <b>WEBGL VERTICAL SLICE v3.1</b><br><span class="menu-v2">가로모드 지원 · 폰을 가로로 돌리고 <b>FULL</b>을 누르면 영화처럼 넓게 플레이!</span></p>
       </header>
       <nav class="menu-btns">
         <button id="btn-new" class="mbtn primary"><span>NEW GAME</span><small>CHAPTER 1 · ALONE — 지금 플레이</small></button>
         <button id="btn-continue" class="mbtn hidden"><span>CONTINUE</span><small>저장된 진행 이어하기</small></button>
-        <button id="btn-crew" class="mbtn"><span>CREW / SUITS</span><small>4명의 크루 3D 얼굴 · EVA / HAB / APOLLO 슈트 3D 뷰어</small></button>
+        <button id="btn-crew" class="mbtn"><span>CREW / SUITS</span><small>4명의 크루 레퍼런스 포트레이트 · EVA / HAB / APOLLO 슈트 3D 뷰어</small></button>
         <button id="btn-map" class="mbtn"><span>MARS MAP</span><small>MOLA 기반 7개 지역 · 사실 vs 창작</small></button>
         <button id="btn-spec" class="mbtn"><span>PHASE 01 SPEC</span><small>Unity 6 · NGO 아키텍처 설계서 · 레퍼런스 보드</small></button>
         <button id="btn-settings" class="mbtn"><span>SETTINGS</span><small>그래픽 · 감도 · 사운드 · 전체화면</small></button>
       </nav>
       <footer class="menu-foot">
-        <span class="pill">● WEBGL LIVE BUILD · v3</span>
-        <span>이 빌드는 실제 플레이 가능한 버티컬 슬라이스(v3)입니다 · 온라인 4인 멀티플레이는 PHASE 01 설계에 포함</span>
+        <span class="pill">● WEBGL LIVE BUILD · v3.1</span>
+        <span>이 빌드는 실제 플레이 가능한 버티컬 슬라이스(v3.1)입니다 · 온라인 4인 멀티플레이는 PHASE 01 설계에 포함</span>
       </footer>
     </div>
   </div>
@@ -115,7 +115,7 @@
         <div class="crew-list" id="crew-list"></div>
         <div class="crew-detail">
           <div class="crew-card-big">
-            <canvas id="crew-face-preview" aria-label="3D face close-up"></canvas>
+            <img id="crew-face-preview" src="assets/crew/crew-1.jpg" alt="크루 레퍼런스 포트레이트">
             <div class="crew-quote" id="crew-quote"></div>
           </div>
           <h3 id="crew-name">—</h3>
@@ -125,8 +125,8 @@
         </div>
         <div class="crew-stage">
           <canvas id="crew-canvas"></canvas>
-          <div class="crew-stage-label">3D CREW VIEWER · DRAG: ROTATE · CLICK: FACE ZOOM</div>
-          <button id="btn-viewer-zoom" class="viewer-zoom-btn">◉ FACE ZOOM</button>
+          <div class="crew-stage-label">3D CREW VIEWER · DRAG: ROTATE · CLICK: HELMET ZOOM</div>
+          <button id="btn-viewer-zoom" class="viewer-zoom-btn">◉ HELMET ZOOM</button>
           <div class="suit-toggle">
             <button id="suit-eva" class="sbtn active" data-suit="eva">EVA ARMORED <small>REF 01</small></button>
             <button id="suit-hab" class="sbtn" data-suit="hab">HAB UNDERSUIT <small>REF 02</small></button>
@@ -135,7 +135,7 @@
           <button id="btn-deploy" class="mbtn primary small"><span>DEPLOY AS THIS CREW</span><small>게임에서 이 크루로 플레이</small></button>
         </div>
       </div>
-      <div class="panel-note">얼굴은 IMG_0031–0034 레퍼런스의 특징(헤어·눈색·피부톤·턱선)을 코드로 조형한 입체 3D 헤드입니다 — 눈꺼풀 깜빡임, 입체 눈·코·입술·눈썹·헤어가 모두 지오메트리이며 헬멧 안에는 평면 사진을 쓰지 않습니다. 슈트 3종: EVA ARMORED(먼지 낀 세라믹 아머+리브드 압력 원단+투명 버블 헬멧), HAB UNDERSUIT(광택 화이트 스트레치 패브릭+블랙 하네스+레이싱 코드+제어박스+불투명 블랙 바이저), APOLLO CLASSIC(베타클로스 아코디언 주름+퀵디스커넥트 밸브 6개+패치+금박 미러 바이저).</div>
+      <div class="panel-note">가운데 큰 프리뷰는 크루 4명의 레퍼런스 포트레이트(IMG_0031–0034)입니다. 오른쪽 3D 뷰어는 코드 조형 얼굴 대신 반사 바이저를 쓴 우주복 3종입니다 — EVA ARMORED(먼지 낀 세라믹 아머 + 다크골드 이리데센트 스모크 바이저 + 청록 HUD 아크/텔레메트리 링 + 대원 고유 컬러 헬멧 LED), HAB UNDERSUIT(광택 스트레치 패브릭 + 블랙 하네스 + 옵시디언 블랙 바이저), APOLLO CLASSIC(베타클로스 주름 + 밸브 6개 + 패치 + 골드 미러 바이저). v3.1: 모든 관절 이음매 내부 중첩 코어로 허리·발목 틈 제거.</div>
     </div>
   </div>
 
@@ -276,6 +276,6 @@
 
   <div id="toast-stack"></div>
 </div>
-<script type="module" src="js/main.js?v=3"></script>
+<script type="module" src="js/main.js?v=3.1"></script>
 </body>
 </html>

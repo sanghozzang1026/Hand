@@ -6,8 +6,8 @@ import {
   makeHullTexture, makeGoldFoilTextures, makeSolarTexture, makePanelTexture,
   makeGlowTexture, makeTextTexture, makeHullDecalTexture, makeConcreteTexture,
   makeHazardTexture, makeDisplayTexture
-} from './textures.js';
-import { mergeStatic } from './merge.js';
+} from './textures.js?v=3.1';
+import { mergeStatic } from './merge.js?v=3.1';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const UP = V(0, 1, 0);
@@ -1080,7 +1080,11 @@ export function buildSolarArray(M) {
     g.add(a);
   }
   mergeStatic(g);
-  g.position.set(-8.5, 0, 7.5);
+  // v3.1 hotfix: relocated (-8.5,7.5 → -11.5,0, rotated 90°) — the right panel previously
+  // pierced the ARES-1 octagonal corridor entrance. Now the 3-panel farm runs parallel to the
+  // corridor on the left flank with ≥6 m corridor clearance and ≥2 m from the AETHELRED pad.
+  g.position.set(-11.5, 0, 0.0);
+  g.rotation.y = Math.PI / 2;
   return { group: g };
 }
 
@@ -1229,7 +1233,7 @@ export function buildCommsBeacon(M) {
 }
 
 export function buildLandingBeacon(M) {
-  const g = new THREE.Group();
+  const g = new THREE.Group(); g.name = 'landingBeacon';
   g.add(M_cyl(0.16, 0.2, 0.12, M.concrete, 0, 0.06, 0, 12));
   g.add(M_cyl(0.06, 0.1, 1.5, M.gunMetal, 0, 0.85, 0, 8));
   g.add(M_torus(0.16, 0.03, M.amberPaint, 0, 1.6, 0, 12));
@@ -1237,7 +1241,8 @@ export function buildLandingBeacon(M) {
   g.add(new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), lampMat).translateY(1.66));
   const halo = M_sprite(M.glowTex, 0xffb347, 2.2, 0.8); halo.position.y = 1.66; g.add(halo);
   mergeStatic(g);
-  g.position.set(14.4, 0, 6.4);
+  // v3.1: moved out of the lander footprint (was 14.4,6.4 — inside the lander leg hull)
+  g.position.set(12.6, 0, 4.4);
   return g;
 }
 

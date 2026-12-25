@@ -2,7 +2,7 @@
 // glossy white stretch fabric (HAB undersuit), heavy Beta-cloth (Apollo classic), hair strands,
 // iris / patches / skin helpers.  All generated on <canvas> once (lazy singletons).
 import * as THREE from '../vendor/three.module.min.js';
-import { normalFromHeight, mulberry32, clamp01, smooth, mix } from './textures.js';
+import { normalFromHeight, mulberry32, clamp01, smooth, mix } from './textures.js?v=3.1';
 
 function cv2(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
 function mk(c, srgb = true, aniso = 8) {

@@ -3,7 +3,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import {
   makeFootprintTexture, makeTireTrackTexture, makeGlowTexture, makeScorchTexture
-} from './textures.js';
+} from './textures.js?v=3.1';
 
 // ---------- Scorch mark decal (conforms to the height field) ----------
 export function createScorchDecal(scene, x, z, radius, heightAt, opts = {}) {

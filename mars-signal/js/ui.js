@@ -1,5 +1,5 @@
 // DOM UI layer: menu, HUD, crew cards, Mars map, PHASE 01 spec markdown viewer, settings, toasts.
-import { CREW, REGIONS, CHAPTERS, REF_BOARD, OBJECTIVES } from './data.js';
+import { CREW, REGIONS, CHAPTERS, REF_BOARD, OBJECTIVES } from './data.js?v=3.1';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -201,8 +201,10 @@ export function initUI(handlers) {
     const c = CREW[idx];
     const list = $('crew-list');
     if (list.dataset.built) list.querySelectorAll('.ccard').forEach((b, i) => b.classList.toggle('active', i === idx));
-    const SUIT_LABEL = { eva: 'EVA ARMORED · 3D HEAD BLINK', hab: 'HAB UNDERSUIT · BLACK VISOR', apollo: 'APOLLO CLASSIC · GOLD VISOR' };
-    $('crew-quote').textContent = `> ${c.ref} · PROC-GEN 3D HEAD · ${SUIT_LABEL[api.selectedSuit] || ''}`;
+    const SUIT_LABEL = { eva: 'EVA ARMORED · SMOKE VISOR + HUD', hab: 'HAB UNDERSUIT · OBSIDIAN VISOR', apollo: 'APOLLO CLASSIC · GOLD MIRROR' };
+    const pv = $('crew-face-preview');
+    if (pv && pv.tagName === 'IMG') { pv.src = c.face; pv.alt = `${c.name} 레퍼런스 포트레이트`; }
+    $('crew-quote').textContent = `> ${c.ref} · PORTRAIT REF · ${SUIT_LABEL[api.selectedSuit] || ''}`;
     $('crew-name').textContent = c.name;
     $('crew-role').textContent = `${c.tag} · ${c.role} / ${c.roleKo}`;
     $('crew-role').style.color = c.accent;
@@ -222,7 +224,7 @@ export function initUI(handlers) {
   $('suit-hab').onclick = () => { api.setSuit('hab'); h.onSelectSuit('hab'); };
   if ($('suit-apollo')) $('suit-apollo').onclick = () => { api.setSuit('apollo'); h.onSelectSuit('apollo'); };
   if ($('btn-viewer-zoom')) $('btn-viewer-zoom').onclick = () => { h.onViewerZoom && h.onViewerZoom(); };
-  api.setViewerZoom = (face) => { const b = $('btn-viewer-zoom'); if (b) { b.classList.toggle('active', !!face); b.textContent = face ? '◉ FULL BODY' : '◉ FACE ZOOM'; } };
+  api.setViewerZoom = (face) => { const b = $('btn-viewer-zoom'); if (b) { b.classList.toggle('active', !!face); b.textContent = face ? '◉ FULL BODY' : '◉ HELMET ZOOM'; } };
   $('btn-deploy').onclick = () => h.onDeploy(api.selectedCrew, api.selectedSuit);
 
   // ---------- MARS MAP ----------

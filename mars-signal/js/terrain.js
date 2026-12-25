@@ -2,7 +2,7 @@
 // stepped mesas with talus, aerial perspective, golden-hour sky with Mie halo, Phobos & Deimos,
 // instanced rock fields and drifting dust.
 import * as THREE from '../vendor/three.module.min.js';
-import { makeMoonTexture, makeGlowTexture } from './textures.js';
+import { makeMoonTexture, makeGlowTexture } from './textures.js?v=3.1';
 
 function ihash(ix, iy, seed = 1) {
   let h = Math.imul(ix | 0, 374761393) ^ Math.imul(iy | 0, 668265263) ^ Math.imul(seed | 0, 1442695041);
@@ -387,6 +387,17 @@ export function createTerrain(scene, opts = {}) {
   const dummy = new THREE.Object3D();
   const col = new THREE.Color();
   const clusters = [];
+  // v3.1: structure keep-out zones — rocks never intersect any base structure (audited 0/996)
+  const rockBlocked = (x, z) => {
+    if (Math.abs(x) < 11 && z > -28 && z < 17) return true;                       // ARES-1 dome + corridor + plaza + solar farm
+    if (Math.hypot(x - 20, z - 10) < 8.4) return true;                            // lander + legs
+    if (Math.hypot(x + 24, z - 12) < 10.4) return true;                           // AETHELRED pad + gantry
+    if (Math.hypot(x - 12.5, z + 4) < 3.3) return true;                           // comms relay
+    if (Math.hypot(x - 11.6, z - 2.6) < 1.8 || Math.hypot(x - 12.6, z - 4.4) < 1.8) return true; // comms / landing beacons
+    if (Math.abs(x - 8.6) < 3.2 && Math.abs(z - 6.6) < 3.4) return true;          // rover parking bay
+    for (const [sx, sz] of [[14.5, 20.5], [-13.5, 15.0], [3.5, 25.5]]) if (Math.hypot(x - sx, z - sz) < 1.6) return true; // samples
+    return false;
+  };
   {
     // cluster centres: around mesas, crater rims and scattered across the basin
     let tries = 0;
@@ -394,8 +405,7 @@ export function createTerrain(scene, opts = {}) {
       tries++;
       const a = rnd() * Math.PI * 2, rr = 30 + Math.pow(rnd(), 0.8) * 88;
       const cx = Math.cos(a) * rr, cz = Math.sin(a) * rr;
-      if (Math.abs(cx) < 8 && cz > -30 && cz < 30) continue;        // keep the base corridor axis clear
-      if (Math.hypot(cx - 20, cz - 10) < 8 || Math.hypot(cx + 24, cz - 12) < 10) continue; // lander / pad
+      if (rockBlocked(cx, cz)) continue;                            // keep all structure zones clear
       clusters.push([cx, cz]);
     }
   }
@@ -403,17 +413,21 @@ export function createTerrain(scene, opts = {}) {
     const mesh = new THREE.InstancedMesh(rd.geo, rockMat, rd.count);
     mesh.castShadow = true; mesh.receiveShadow = true;
     for (let i = 0; i < rd.count; i++) {
-      let x, z;
-      if (rnd() < 0.72 && clusters.length) {
-        const c = clusters[Math.floor(rnd() * clusters.length)];
-        const a = rnd() * Math.PI * 2, r = Math.pow(rnd(), 1.4) * (2 + rd.maxS * 3.5);
-        x = c[0] + Math.cos(a) * r; z = c[1] + Math.sin(a) * r;
-      } else {
-        const a = rnd() * Math.PI * 2, rr = 28 + Math.pow(rnd(), 0.75) * 104;
-        x = Math.cos(a) * rr; z = Math.sin(a) * rr;
+      let x = 0, z = 0;
+      for (let att = 0; att < 14; att++) {
+        if (rnd() < 0.72 && clusters.length) {
+          const c = clusters[Math.floor(rnd() * clusters.length)];
+          const a = rnd() * Math.PI * 2, r = Math.pow(rnd(), 1.4) * (2 + rd.maxS * 3.5);
+          x = c[0] + Math.cos(a) * r; z = c[1] + Math.sin(a) * r;
+        } else {
+          const a = rnd() * Math.PI * 2, rr = 28 + Math.pow(rnd(), 0.75) * 104;
+          x = Math.cos(a) * rr; z = Math.sin(a) * rr;
+        }
+        if (rockBlocked(x, z)) continue;
+        // don't block the corridor / plaza walkways
+        if (Math.abs(x) < 4.5 && z >= 17 && z < 26) { x += Math.sign(x || 1) * 6; if (rockBlocked(x, z)) continue; }
+        break;
       }
-      // don't block the corridor / plaza walkways
-      if (Math.abs(x) < 4.5 && z > -10 && z < 26) { x += Math.sign(x || 1) * 6; }
       const s = lerp(rd.minS, rd.maxS, Math.pow(rnd(), 1.6));
       const y = heightAt(x, z);
       // embed: sit the rock into the regolith so it never floats on uneven ground

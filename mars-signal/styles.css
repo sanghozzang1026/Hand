@@ -645,3 +645,39 @@ html.force-landscape .panel-note { display: none; }
   #hud .hud-chip { font-size: 9.5px; padding: 3px 7px; }
   #interact-prompt { bottom: calc(180px + env(safe-area-inset-bottom)); }
 }
+
+/* ============================================================
+   v3.1 hotfix — compass strip / needle / bearing never overlap
+   (tick strip top band · needle middle band · bearing bottom band)
+   ============================================================ */
+#hud .hud-compass { height: 36px; }
+#hud .compass-strip { top: 2px; height: 12px; line-height: 12px; }
+#hud .compass-needle { top: 15px; }
+#hud .compass-bearing { bottom: 4px; line-height: 10px; }
+
+@media (orientation: landscape) and (max-height: 560px) {
+  #hud .hud-compass { top: calc(4px + env(safe-area-inset-top)); height: 30px; width: min(230px, 25vw); border-radius: 3px; }
+  #hud .compass-strip { top: 1px; height: 11px; line-height: 11px; font-size: 8.5px; }
+  #hud .compass-strip span { width: 24px; }
+  #hud .compass-needle { display: none; }
+  #hud .compass-bearing { bottom: 2px; line-height: 10px; font-size: 8px; letter-spacing: 0.06em; }
+}
+
+@media (max-width: 520px) {
+  #hud .hud-compass { top: calc(44px + env(safe-area-inset-top)); width: 188px; height: 38px; }
+  #hud .compass-strip { top: 2px; height: 12px; line-height: 12px; font-size: 9px; }
+  #hud .compass-needle { top: 15px; }
+  #hud .compass-bearing { bottom: 3px; line-height: 11px; font-size: 8.5px; }
+}
+
+/* force-landscape (portrait viewport, app rotated 90°) — give the compass usable width & room */
+html.force-landscape #hud .hud-compass { width: min(210px, 52vw); height: 38px; }
+html.force-landscape #hud .compass-strip { top: 2px; height: 12px; line-height: 12px; font-size: 9px; }
+html.force-landscape #hud .compass-needle { top: 15px; }
+html.force-landscape #hud .compass-bearing { bottom: 3px; line-height: 11px; font-size: 8.5px; }
+
+/* crew reference portrait preview in force-landscape */
+html.force-landscape .crew-card-big img { height: 62px; object-position: center 25%; }
+
+/* v3.1 — crew reference portrait: show the full portrait card (no face crop) */
+.crew-card-big img { object-fit: contain; object-position: center; background: radial-gradient(ellipse at 50% 35%, rgba(70, 100, 130, 0.35), rgba(6, 10, 14, 0.9) 74%); }

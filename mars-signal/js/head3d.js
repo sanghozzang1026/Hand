@@ -3,9 +3,9 @@
 // Each crew member gets their own skull proportions, skin tone, eye colour, brows and 3D hairstyle,
 // plus periodic eye-blinking animation.  Local origin = head centre; +Z = face forward.
 import * as THREE from '../vendor/three.module.min.js';
-import { clamp01, smooth, mix } from './textures.js';
-import { ellipsoid, sweepTube } from './shape.js';
-import { irisTexture, hairTexture } from './suit_tex.js';
+import { clamp01, smooth, mix } from './textures.js?v=3.1';
+import { ellipsoid, sweepTube } from './shape.js?v=3.1';
+import { irisTexture, hairTexture } from './suit_tex.js?v=3.1';
 
 const R = 0.074; // skull base radius
 
