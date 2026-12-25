@@ -1,13 +1,17 @@
 // MARS: THE LAST SIGNAL — WebGL vertical slice main (boot, world, physics, camera, game loop)
 import * as THREE from '../vendor/three.module.min.js';
 import { CREW, OBJECTIVES } from './data.js';
-import { makeRegolithTextures, makeFaceAlphaMask, makeEnvTexture, makeGlowTexture } from './textures.js';
+import {
+  makeRegolithTextures, makeGravelTextures, makeRockTextures, makeFaceAlphaMask,
+  makeEnvTexture, makeGlowTexture, makeFootprintTexture, makeTireTrackTexture
+} from './textures.js';
 import { createTerrain, heightAt } from './terrain.js';
 import {
   createMaterials, buildAresBase, buildLander, buildRocket, buildRover, buildSolarArray,
   buildCommsRelay, buildOrbitalRelay, buildDrone, buildSample, buildCommsBeacon, buildLandingBeacon
 } from './models.js';
 import { buildAstronaut, createCrewMaterials, CrewViewer } from './crew.js';
+import { createScorchDecal, createDecalTrail, createDustPuffs } from './fx.js';
 import { MarsAudio } from './audio.js';
 import { initUI, loadSave, writeSave, loadSettings, writeSettings } from './ui.js';
 import { makeLabelSprite } from './textures.js';
@@ -51,6 +55,7 @@ const state = {
   player: { pos: new THREE.Vector3(1.5, 0.05, 15.5), vel: new THREE.Vector3(), yaw: -0.14, pitch: 0.10, grounded: true, crouch: false, speed: 0, inside: false, stepDist: 0 },
   rover: { x: 7.0, z: 7.2, y: 0, heading: 0.55, speed: 0, steer: 0, pitch: 0, roll: 0 },
   prompt: null,
+  touchRun: false,
   squadO2: { 1: 94, 2: 91, 3: 97, 4: 96 },
   activeSample: -1,
   nearBeacon: false,
@@ -68,6 +73,7 @@ const roverPos = new THREE.Vector3(7, 0, 7.2);
 let camPos = new THREE.Vector3(0, 8, 38), camTarget = new THREE.Vector3(0, 4, 0);
 const tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3(), tmpV3 = new THREE.Vector3();
 let roverDust = null;
+let footprints = null, tireTracks = null, dustPuffs = null, landerScorch = null, padScorch = null;
 let photoCam = null;   // optional debug/photo camera override { pos, target }
 let clockLast = 0, uiAcc = 0;
 
@@ -80,10 +86,13 @@ async function boot() {
   await nextFrame();
 
   // ---- textures ----
-  const texSize = quality === 'high' ? 1024 : (quality === 'mid' ? 768 : 512);
-  ui.setLoading(14, `GENERATING MARTIAN REGOLITH PBR (${texSize}² · ALBEDO / NORMAL / ROUGHNESS)…`);
+  const texSize = quality === 'high' ? 768 : 512;
+  ui.setLoading(12, `GENERATING MARTIAN REGOLITH + GRAVEL + BASALT STRATA PBR (${texSize}²)…`);
   await nextFrame();
   const regolith = makeRegolithTextures(texSize, 2089);
+  const gravelTex = makeGravelTextures(512, 4411);
+  const rockTex = makeRockTextures(512, 9021);
+  const groundTextures = { sand: regolith, gravel: gravelTex, rock: rockTex };
   alphaMask = makeFaceAlphaMask(256);
   await nextFrame();
 
@@ -97,13 +106,13 @@ async function boot() {
     $('load-text').textContent = 'WebGL를 초기화하지 못했습니다: ' + (e.message || e);
     return;
   }
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, quality === 'low' ? 1.25 : 1.75));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, quality === 'low' ? 1.25 : (isTouch ? 1.75 : 2)));
   renderer.setSize(window.innerWidth, window.innerHeight, false);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.02;
+  renderer.toneMappingExposure = 1.04;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = quality === 'low' ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
 
   scene = new THREE.Scene();
   scene.fog = new THREE.FogExp2(0xc99466, 0.0026);
@@ -114,14 +123,18 @@ async function boot() {
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envTex = makeEnvTexture();
   envRT = pmrem.fromEquirectangular(envTex);
-  scene.environment = envRT.texture;
   envTex.dispose(); pmrem.dispose();
 
   // ---- materials & world ----
   ui.setLoading(46, 'CRAFTING MARTIAN HORIZON & SKY SHADER…');
   await nextFrame();
   M = createMaterials();
-  terrain = createTerrain(scene, { quality, regolithTextures: regolith });
+  // v2 perf: PMREM environment only on reflective materials (metals, gold foil, glass, solar) —
+  // matte regolith/hull/concrete skip the expensive cube sampling (big win on mobile & SwiftShader)
+  for (const k of ['goldFoil', 'goldBlanket', 'chrome', 'glass', 'glassDark', 'visorGlass', 'gunMetal', 'darkMetal', 'steelDark', 'solar', 'screenCyan', 'screenAmber']) {
+    if (M[k] && M[k].isMeshStandardMaterial) { M[k].envMap = envRT.texture; }
+  }
+  terrain = createTerrain(scene, { quality, groundTextures });
   await nextFrame();
 
   ui.setLoading(58, 'CONSTRUCTING ARES-1 BASE · HEX CORRIDOR · LANDER · AETHELRED…');
@@ -137,6 +150,13 @@ async function boot() {
   droneObj = buildDrone(M); scene.add(droneObj.group);
   orbitalObj = buildOrbitalRelay(M); scene.add(orbitalObj);
   await nextFrame();
+
+  // ---- v2 ground-contact FX: scorch decal under lander, footprint & tire-track decals, dust puffs ----
+  landerScorch = createScorchDecal(scene, 20, 10, 8.6, heightAt, { opacity: 0.92 });
+  padScorch = createScorchDecal(scene, -24, 12, 7.2, heightAt, { opacity: 0.5 });
+  footprints = createDecalTrail(scene, { max: 300, texture: makeFootprintTexture(), opacity: 0.62, color: 0x23150e, sx: 0.30, sz: 0.46, name: 'footprints' });
+  tireTracks = createDecalTrail(scene, { max: 360, texture: makeTireTrackTexture(), opacity: 0.52, color: 0x23150e, sx: 0.46, sz: 0.60, name: 'tireTracks' });
+  dustPuffs = createDustPuffs(scene, { max: 260 });
 
   // samples
   const samplePos = [[14.5, 20.5], [-13.5, 15.0], [3.5, 25.5]];
@@ -210,7 +230,9 @@ async function boot() {
       const pm = new THREE.PMREMGenerator(renderer);
       const et = makeEnvTexture();
       envRT = pm.fromEquirectangular(et);
-      scene.environment = envRT.texture;
+      for (const k of ['goldFoil', 'goldBlanket', 'chrome', 'glass', 'glassDark', 'visorGlass', 'gunMetal', 'darkMetal', 'steelDark', 'solar', 'screenCyan', 'screenAmber']) {
+        if (M[k] && M[k].isMeshStandardMaterial) { M[k].envMap = envRT.texture; M[k].needsUpdate = true; }
+      }
       et.dispose(); pm.dispose();
       ui.toast('GPU 컨텍스트가 복구되었습니다 — 텍스처를 다시 불러옵니다.', 'warn');
     } catch (err) { console.warn('context restore handler', err); }
@@ -312,7 +334,8 @@ function updateTeammates(dt) {
       let dy = targetYaw - tm.yaw; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
       tm.yaw += dy * Math.min(1, dt * 4);
       tm.model.group.rotation.y = tm.yaw;
-      tm.model.update(dt, { speed: tm.speed * walk, grounded: true });
+      tm.model.update(dt, { speed: tm.speed * walk, grounded: true, sprinting: false, crouch: false, vy: 0 });
+      tm.model.consumeEvents();
     }
     tm.model.group.position.set(tm.x, heightAt(tm.x, tm.z), tm.z);
     tm.label.position.set(tm.x, heightAt(tm.x, tm.z) + 2.45, tm.z);
@@ -378,6 +401,7 @@ function setupInput() {
     else if (e.code === 'KeyC') { state.player.crouch = !state.player.crouch; }
     else if (e.code === 'KeyE') interact();
     else if (e.code === 'KeyV') toggleView();
+    else if (e.code === 'KeyF') toggleFullscreen();
   });
   window.addEventListener('keyup', (e) => { keys[e.code] = false; });
   window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
@@ -556,6 +580,10 @@ function startNewGame() {
   state.rover.x = 7.0; state.rover.z = 7.2; state.rover.heading = 0.55; state.rover.speed = 0;
   state.driving = false;
   resetPlayerAt(1.5, 15.5, -0.14, 0.10);
+  if (footprints) footprints.clear();
+  if (tireTracks) tireTracks.clear();
+  if (playerModel && playerModel.resetPose) playerModel.resetPose();
+  state.rover.trackDist = 0;
   saveProgress(true);
   enterPlay();
 }
@@ -614,11 +642,52 @@ function applySettings(s) {
   if (audio && s.vol != null) audio.setVolume(s.vol / 100);
 }
 
-function toggleFullscreen() {
+async function toggleFullscreen() {
+  const el = document.documentElement;
   try {
-    if (!document.fullscreenElement) document.documentElement.requestFullscreen && document.documentElement.requestFullscreen();
-    else document.exitFullscreen && document.exitFullscreen();
-  } catch (e) { /* noop */ }
+    if (!document.fullscreenElement) {
+      if (el.requestFullscreen) await el.requestFullscreen({ navigationUI: 'hide' });
+      else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+    } else if (document.exitFullscreen) { await document.exitFullscreen(); }
+  } catch (e) { /* iOS Safari blocks element fullscreen */ }
+  let locked = false;
+  try {
+    if (screen.orientation && screen.orientation.lock) { await screen.orientation.lock('landscape'); locked = true; }
+  } catch (e) { locked = false; }
+  if (!locked) {
+    const landscape = window.innerWidth > window.innerHeight;
+    ui.toast(landscape ? '가로 전체화면! 기기를 가로로 돌리면 화면이 길게 꽉 차요!' : '기기를 가로로 돌리면 화면이 길게 꽉 차요! (화면 회전 잠금이 켜져 있으면 끄고 돌려 주세요)', 'sys');
+  } else {
+    ui.toast('LANDSCAPE LOCK · 전체화면 모드', 'sys');
+  }
+}
+
+// ============================================================
+// v2 ground-contact events (footsteps → dust + footprint + sound, landing → dust burst)
+// ============================================================
+function handleModelEvents(model, p) {
+  const evs = model.consumeEvents();
+  if (!evs.length) return;
+  const fwX = -Math.sin(p.yaw), fwZ = -Math.cos(p.yaw);
+  const rtX = Math.cos(p.yaw), rtZ = -Math.sin(p.yaw);
+  for (const ev of evs) {
+    if (ev.type === 'step') {
+      if (audio && audio.ready) audio.footstep(ev.sprint);
+      if (!p.inside) {
+        const fx = p.pos.x + rtX * 0.14 * ev.side + fwX * 0.04;
+        const fz = p.pos.z + rtZ * 0.14 * ev.side + fwZ * 0.04;
+        footprints.add(fx, fz, p.yaw, heightAt, terrain.normalAt, ev.side > 0 ? 1 : -1, 1);
+        dustPuffs.burst(fx, heightAt(fx, fz), fz, ev.sprint ? 5 : 3, ev.sprint ? 0.75 : 0.42, { x: -fwX * 0.35, z: -fwZ * 0.35 });
+      }
+    } else if (ev.type === 'land') {
+      if (audio && audio.ready) audio.footstep(true);
+      if (!p.inside) {
+        const gy = heightAt(p.pos.x, p.pos.z);
+        dustPuffs.burst(p.pos.x, gy, p.pos.z, Math.round(12 + ev.impact * 14), 1.0 + ev.impact * 0.8);
+        footprints.add(p.pos.x, p.pos.z, p.yaw, heightAt, terrain.normalAt, 1.25, 1.25);
+      }
+    }
+  }
 }
 
 // ============================================================
@@ -747,7 +816,7 @@ function updatePlay(dt) {
   let mz = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0) - joy.y;
   if (document.pointerLockElement) { /* look via pointerlock movement */ }
   const mlen = Math.hypot(mx, mz); if (mlen > 1) { mx /= mlen; mz /= mlen; }
-  const sprint = !!(keys.ShiftLeft || keys.ShiftRight) && !p.crouch && state.vitals.energy > 0;
+  const sprint = !!(keys.ShiftLeft || keys.ShiftRight || state.touchRun) && !p.crouch && state.vitals.energy > 0;
 
   if (!state.driving) {
     // ---------- on-foot physics ----------
@@ -765,21 +834,19 @@ function updatePlay(dt) {
     p.inside = (p.pos.z < 7.95 && p.pos.z > -8.2 && Math.abs(p.pos.x) < 1.95);
     const gy = p.inside ? 0.06 : heightAt(p.pos.x, p.pos.z);
     // gravity 3.71 m/s²
+    const wasGrounded = p.grounded, vyBefore = p.vel.y;
     p.vel.y -= GRAVITY * dt;
     p.pos.y += p.vel.y * dt;
     if (p.pos.y <= gy + 0.001) { p.pos.y = gy; p.vel.y = 0; p.grounded = true; } else p.grounded = false;
+    if (!wasGrounded && p.grounded && playerModel) playerModel.triggerLand(Math.abs(vyBefore));
 
-    // footsteps
-    if (p.grounded && p.speed > 0.5) {
-      p.stepDist += p.speed * dt;
-      const stride = sprint ? 2.5 : (p.crouch ? 1.4 : 1.85);
-      if (p.stepDist >= stride) { p.stepDist = 0; audio.footstep(sprint); }
-    } else p.stepDist = 0;
-
-    // model
+    // model + articulated animation (footstep events drive dust, footprints & sound)
     playerRig.position.set(p.pos.x, p.pos.y, p.pos.z);
     playerRig.rotation.y = p.yaw + Math.PI;
-    if (playerModel) playerModel.update(dt, { speed: p.speed, grounded: p.grounded, crouch: p.crouch });
+    if (playerModel) {
+      playerModel.update(dt, { speed: p.speed, grounded: p.grounded, crouch: p.crouch, sprinting: sprint && p.speed > 3.4, vy: p.vel.y });
+      handleModelEvents(playerModel, p);
+    }
 
     // vitals
     applyVitals(dt, p.inside, sprint && p.speed > 4);
@@ -816,6 +883,17 @@ function updatePlay(dt) {
     roverObj.dustAnchor.getWorldPosition(tmpV);
     const back = { x: -fwX, z: -fwZ };
     if (Math.abs(r.speed) > 1.2) roverDust.emit(tmpV, back, Math.min(1, Math.abs(r.speed) / 6), dt);
+    // tire tracks + wheel dust puffs (v2 ground contact)
+    r.trackDist = (r.trackDist || 0) + Math.abs(r.speed) * dt;
+    if (Math.abs(r.speed) > 0.5 && r.trackDist > 0.58) {
+      r.trackDist = 0;
+      const bh = r.heading, bkx = Math.sin(bh), bkz = Math.cos(bh), ltx = Math.cos(bh), ltz = -Math.sin(bh);
+      for (const sx of [-1.08, 1.08]) {
+        const tx = r.x + ltx * sx + bkx * 1.95, tz = r.z + ltz * sx + bkz * 1.95;
+        tireTracks.add(tx, tz, bh, heightAt, terrain.normalAt, 1, 1);
+      }
+      dustPuffs.burst(r.x + bkx * 2.0, y, r.z + bkz * 2.0, 3, 0.55 + Math.min(0.9, Math.abs(r.speed) / 10), { x: bkx, z: bkz });
+    }
     // player follows rover (for proximity & exit)
     p.pos.set(r.x, y + 1.2, r.z); p.speed = 0;
     applyVitals(dt, false, false);
@@ -1077,8 +1155,19 @@ function tick(now) {
   rocketObj.gGlow.material.opacity = (Math.sin(state.time * 2.4 + 1.6) > 0.3 ? 0.85 : 0.2);
   commsObj.bGlow.material.opacity = (Math.sin(state.time * 2.9 + 0.7) > 0.2 ? 0.8 : 0.2);
   beaconObj.halo.material.opacity = beaconObj.active ? 0.65 + 0.3 * Math.sin(state.time * 4) : 0.5 + 0.3 * Math.sin(state.time * 1.5);
+  // v2 — rocket LOX vapor plumes breathe, lander porch light flickers, dust puffs simulate
+  if (rocketObj.vapor) {
+    for (const v of rocketObj.vapor) {
+      const s = v.base * (0.8 + 0.35 * Math.sin(state.time * 1.3 + v.ph));
+      v.sp.scale.set(s, s, 1);
+      v.sp.position.y += Math.sin(state.time * 0.9 + v.ph) * 0.002;
+      v.sp.material.opacity = 0.22 + 0.14 * Math.sin(state.time * 0.8 + v.ph * 2.0);
+    }
+  }
+  if (landerObj.porchGlow) landerObj.porchGlow.material.opacity = 0.45 + 0.18 * Math.sin(state.time * 2.2);
+  if (dustPuffs) dustPuffs.update(dt);
   // floating sample rings
-  samples.forEach((s, i) => { if (!s.collected) { s.ring.rotation.z += dt * 1.3; s.ring.position.y = 1.35 + Math.sin(state.time * 2 + i) * 0.08; s.beam.material.opacity = 0.45 + 0.2 * Math.sin(state.time * 3 + i); } });
+  samples.forEach((s, i) => { if (!s.collected) { s.ring.rotation.z += dt * 1.3; s.ring.position.y = 1.4 + Math.sin(state.time * 2 + i) * 0.08; s.beam.material.opacity = 0.45 + 0.2 * Math.sin(state.time * 3 + i); if (s.ring2) { s.ring2.rotation.z -= dt * 2.1; s.ring2.position.y = 1.4 - Math.sin(state.time * 2 + i) * 0.08; } } });
   // drone circling overhead
   {
     const a = state.time * 0.16;
@@ -1101,8 +1190,9 @@ function tick(now) {
   roverDust.update(dt);
   updateTeammates(dt);
   if (state.mode === 'play' && state.paused === false && ui.isPanelOpen()) {
-    playerModel.update(dt, { speed: 0, grounded: true });
+    if (playerModel) { playerModel.update(dt, { speed: 0, grounded: true }); playerModel.consumeEvents(); }
   }
+  if (state.mode === 'menu' && playerModel) playerModel.consumeEvents();
 
   if (photoCam) {
     camera.position.copy(photoCam.pos);
@@ -1162,6 +1252,7 @@ const handlers = {
   onResume: () => resumeGame(),
   onMainMenu: () => goMainMenu(),
   onTouchJump: () => jump(),
+  onTouchRun: (on) => { state.touchRun = !!on; },
   onInteract: () => { if (state.mode === 'play') interact(); },
   onBannerContinue: () => { state.paused = false; ui.showTouch(isTouch && state.mode === 'play'); applyViewVisibility(); },
   onSettingsChange: (s) => applySettings(s),
@@ -1210,7 +1301,16 @@ window.__mars = {
   viewerZoom: (z) => { if (crewViewer) crewViewer.setZoom(z); },
   _stepFrames: (n, dt) => { for (let i = 0; i < n; i++) { updatePlay(dt); updateHud(1); } },
   toast: (m) => ui.toast(m),
-  get samples() { return samples; }, get beacon() { return beaconObj; }, get rover() { return roverObj; }
+  get samples() { return samples; }, get beacon() { return beaconObj; }, get rover() { return roverObj; },
+  get playerModel() { return playerModel; },
+  get fx() { return { footprints, tireTracks, dustPuffs, landerScorch, padScorch }; },
+  anim: () => playerModel ? ({
+    state: playerModel.anim.stateName, phase: +playerModel.anim.phase.toFixed(3), steps: playerModel.anim.steps,
+    move: +playerModel.anim.move.toFixed(3), sprint: +playerModel.anim.sprint.toFixed(3),
+    crouch: +playerModel.anim.crouch.toFixed(3), air: +playerModel.anim.air.toFixed(3),
+    pose: Object.fromEntries(Object.entries(playerModel.pose).map(([k, v]) => [k, +v.toFixed(3)]))
+  }) : null,
+  fullscreen: () => toggleFullscreen()
 };
 
 boot().catch((e) => {

@@ -4,8 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#120a07">
-<title>MARS: THE LAST SIGNAL — ARES-1 WebGL Vertical Slice</title>
-<link rel="stylesheet" href="styles.css">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>MARS: THE LAST SIGNAL — ARES-1 WebGL Vertical Slice (v2)</title>
+<link rel="manifest" href="manifest.json">
+<link rel="stylesheet" href="styles.css?v=2">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><circle cx='32' cy='32' r='28' fill='%23b1472a'/><circle cx='24' cy='24' r='6' fill='%23e8a275'/><circle cx='42' cy='38' r='4' fill='%238a2f1c'/></svg>">
 </head>
 <body>
@@ -43,7 +47,7 @@
       <header class="menu-head">
         <div class="tagline">2089 · ARES-1 RESEARCH BASE · SOL 01</div>
         <h1 class="logo big">MARS<span>THE LAST SIGNAL</span></h1>
-        <p class="menu-sub">3D 오픈월드 생존 · 과학 시뮬레이션 · 4인 협동 비전 — <b>WEBGL VERTICAL SLICE</b></p>
+        <p class="menu-sub">3D 오픈월드 생존 · 과학 시뮬레이션 · 4인 협동 비전 — <b>WEBGL VERTICAL SLICE v2</b><br><span class="menu-v2">가로모드 지원 · 폰을 가로로 돌리고 <b>FULL</b>을 누르면 영화처럼 넓게 플레이!</span></p>
       </header>
       <nav class="menu-btns">
         <button id="btn-new" class="mbtn primary"><span>NEW GAME</span><small>CHAPTER 1 · ALONE — 지금 플레이</small></button>
@@ -54,7 +58,7 @@
         <button id="btn-settings" class="mbtn"><span>SETTINGS</span><small>그래픽 · 감도 · 사운드 · 전체화면</small></button>
       </nav>
       <footer class="menu-foot">
-        <span class="pill">● WEBGL LIVE BUILD</span>
+        <span class="pill">● WEBGL LIVE BUILD · v2</span>
         <span>이 빌드는 실제 플레이 가능한 버티컬 슬라이스입니다 · 온라인 4인 멀티플레이는 PHASE 01 설계에 포함</span>
       </footer>
     </div>
@@ -80,6 +84,7 @@
         <button id="btn-audio" class="hbtn" title="Sound">SOUND ON</button>
         <button id="btn-storm" class="hbtn" title="Dust storm">STORM</button>
         <button id="btn-view" class="hbtn" title="Camera view (V)">VIEW 3RD</button>
+        <button id="btn-full" class="hbtn" title="Fullscreen &amp; landscape (F)">⛶ FULL</button>
         <button id="btn-pause" class="hbtn" title="Pause">MENU</button>
       </div>
       <div class="hud-squad" id="squad"></div>
@@ -109,9 +114,11 @@
     </div>
     <div id="touch-btns">
       <button id="t-jump" class="tbtn">JUMP</button>
-      <button id="t-drive" class="tbtn accent">DRIVE</button>
+      <button id="t-run" class="tbtn hold">RUN</button>
+      <button id="t-drive" class="tbtn accent">USE</button>
       <button id="t-cam" class="tbtn">CAM</button>
       <button id="t-storm" class="tbtn">STORM</button>
+      <button id="t-rotate" class="tbtn">가로</button>
     </div>
   </div>
 
@@ -230,6 +237,7 @@
         <label class="set-row switch"><span>INVERT Y LOOK</span><input id="set-inverty" type="checkbox"></label>
         <label class="set-row switch"><span>FULLSCREEN</span><button id="btn-fullscreen" class="hbtn">⛶ TOGGLE</button></label>
         <label class="set-row switch"><span>RESET PROGRESS</span><button id="btn-reset" class="hbtn danger">⟲ RESET SAVE</button></label>
+        <label class="set-row switch"><span>LANDSCAPE / FULLSCREEN</span><button id="btn-fullscreen2" class="hbtn">⛶ 가로·전체화면</button></label>
       </div>
       <div class="panel-note">Quality is applied on reload (terrain resolution, shadow map, dust count).</div>
     </div>
@@ -276,6 +284,6 @@
 
   <div id="toast-stack"></div>
 </div>
-<script type="module" src="js/main.js"></script>
+<script type="module" src="js/main.js?v=2"></script>
 </body>
 </html>

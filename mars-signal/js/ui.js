@@ -130,6 +130,20 @@ export function initUI(handlers) {
   $('t-drive').onclick = () => h.onInteract();
   $('t-cam').onclick = () => h.onViewToggle();
   $('t-storm').onclick = () => h.onStormToggle();
+  $('t-rotate').onclick = () => h.onFullscreen && h.onFullscreen();
+  if ($('btn-full')) $('btn-full').onclick = () => h.onFullscreen && h.onFullscreen();
+  if ($('btn-fullscreen2')) $('btn-fullscreen2').onclick = () => h.onFullscreen && h.onFullscreen();
+  // RUN button: hold to sprint (pointer capture so it releases reliably)
+  {
+    const runBtn = $('t-run');
+    let runOn = false;
+    const setRun = (on) => { if (runOn === on) return; runOn = on; runBtn.classList.toggle('active', on); h.onTouchRun && h.onTouchRun(on); };
+    runBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); try { runBtn.setPointerCapture(e.pointerId); } catch (err) { /* noop */ } setRun(true); });
+    const end = () => setRun(false);
+    runBtn.addEventListener('pointerup', end); runBtn.addEventListener('pointercancel', end);
+    runBtn.addEventListener('lostpointercapture', end);
+    window.addEventListener('blur', end);
+  }
   $('banner-continue').onclick = () => { $('banner').classList.add('hidden'); h.onBannerContinue && h.onBannerContinue(); };
   $('banner-spec').onclick = () => { $('banner').classList.add('hidden'); api.openPanel('panel-spec'); };
 

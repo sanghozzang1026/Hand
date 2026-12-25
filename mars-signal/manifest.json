@@ -1,0 +1,18 @@
+{
+  "name": "MARS: THE LAST SIGNAL — ARES-1",
+  "short_name": "MARS SIGNAL",
+  "description": "ARES-1 화성 기지 3D 오픈월드 생존 버티컬 슬라이스 v2 (가로모드·풀스크린 지원)",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#120a07",
+  "theme_color": "#120a07",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='28' fill='%23b1472a'/%3E%3Ccircle cx='24' cy='24' r='6' fill='%23e8a275'/%3E%3Ccircle cx='42' cy='38' r='4' fill='%238a2f1c'/%3E%3C/svg%3E",
+      "sizes": "64x64",
+      "type": "image/svg+xml"
+    }
+  ]
+}

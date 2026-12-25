@@ -353,6 +353,8 @@ button { font-family: inherit; }
   #interact-prompt { bottom: 196px; font-size: 11.5px; padding: 7px 12px; }
   #toast-stack { top: calc(288px + env(safe-area-inset-top)); }
   .toast { font-size: 11px; padding: 6px 12px; }
+  #touch-btns { gap: 7px; }
+  .tbtn { width: 64px; height: 46px; font-size: 10.5px; }
 
   .panel { padding: 0; align-items: stretch; }
   .panel-inner { width: 100%; max-height: 100%; height: 100%; border-radius: 0; border-left: none; border-right: none; }
@@ -377,11 +379,160 @@ button { font-family: inherit; }
   .panel-note { padding: 6px 12px 10px; font-size: 10px; }
 }
 body.touch #control-hint { display: none; }
-@media (max-height: 520px) and (orientation: landscape) {
-  .hud-vitals { top: auto; bottom: 10px; left: 168px; }
-  .hud-objective { top: auto; bottom: 10px; right: 168px; }
+.menu-v2 { display: inline-block; margin-top: 5px; font-size: 11.5px; color: #ffd9b0; letter-spacing: 0.01em; }
+.menu-v2 b { color: var(--amber); }
+.tbtn.hold.active { background: rgba(255, 150, 70, 0.45); border-color: var(--amber); color: #fff; box-shadow: 0 0 14px rgba(255, 150, 70, 0.5); }
+.hbtn.link { text-decoration: none; }
+
+/* ============================================================
+   v2 — PHONE LANDSCAPE (844×390, 932×430, 1024×768 …)
+   Slim top bar · slim gauges · compact joystick · thumb action pad
+   ============================================================ */
+@media (orientation: landscape) and (max-height: 560px) {
+  /* ---------- slim single-row top bar ---------- */
+  .hud-tl { top: calc(4px + env(safe-area-inset-top)); left: calc(8px + env(safe-area-inset-left)); flex-direction: row; align-items: center; gap: 4px; }
+  .hud-logo, .hud-chapter, #hud-chapter { display: none; }
+  .hud-chip { font-size: 9px; padding: 2px 6px; border-radius: 2px; letter-spacing: 0.04em; background: rgba(8, 10, 14, 0.52); }
+  .hud-chip.storm { position: fixed; top: calc(4px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); margin-top: 30px; }
+
+  .hud-compass { top: calc(4px + env(safe-area-inset-top)); height: 30px; width: min(230px, 25vw); border-radius: 3px; }
+  .compass-strip { top: 1px; font-size: 8.5px; }
+  .compass-strip span { width: 24px; }
+  .compass-needle { display: none; }
+  .compass-bearing { bottom: 1px; font-size: 8px; letter-spacing: 0.06em; }
+
+  .hud-tr { top: calc(4px + env(safe-area-inset-top)); right: calc(8px + env(safe-area-inset-right)); gap: 3px; }
+  .hud-actions { flex-wrap: nowrap; gap: 3px; }
+  .hbtn { font-size: 8.5px; padding: 4px 6px; letter-spacing: 0.03em; border-radius: 2px; }
   .hud-squad { display: none; }
-  .hud-compass { top: 6px; }
-  #joy-zone { width: 110px; height: 110px; }
-  .tbtn { width: 64px; height: 44px; }
+
+  /* objective collapses into a 1-line chip next to the SOL chip */
+  .hud-objective { top: calc(4px + env(safe-area-inset-top)); left: calc(148px + env(safe-area-inset-left)); right: auto; bottom: auto; transform: none; width: auto; max-width: 34vw; padding: 2px 7px; border-left-width: 2px; border-radius: 2px; background: rgba(8, 10, 14, 0.52); }
+  .hud-objective .obj-head { margin: 0; font-size: 8.5px; letter-spacing: 0.05em; gap: 5px; white-space: nowrap; }
+  .hud-objective ul { display: none; }
+
+  /* ---------- slim gauges stacked above the joystick ---------- */
+  .hud-vitals { left: calc(8px + env(safe-area-inset-left)); bottom: calc(122px + env(safe-area-inset-bottom)); top: auto; width: 122px; padding: 4px 6px; gap: 2px; background: rgba(8, 10, 14, 0.42); border-color: rgba(140, 220, 255, 0.16); }
+  .hud-vitals .vrow[data-k="hydration"], .hud-vitals .vrow[data-k="food"], .hud-vitals .vrow[data-k="health"] { display: none; }
+  .vrow { grid-template-columns: 24px 1fr 36px; font-size: 8px; gap: 3px; }
+  .vbar { height: 3px; }
+  .hud-env { display: none; }
+
+  /* ---------- compact joystick + thumb action pad ---------- */
+  #joy-zone { left: calc(10px + env(safe-area-inset-left)); bottom: calc(10px + env(safe-area-inset-bottom)); width: 104px; height: 104px; }
+  #joy-base span { bottom: -11px; font-size: 7px; }
+  #joy-knob { width: 42px; height: 42px; }
+  #touch-btns { right: calc(8px + env(safe-area-inset-right)); bottom: calc(10px + env(safe-area-inset-bottom)); grid-template-columns: repeat(3, auto); gap: 5px; }
+  .tbtn { width: 56px; height: 42px; border-radius: 10px; font-size: 9.5px; letter-spacing: 0.04em; background: rgba(12, 20, 28, 0.52); border-width: 1px; }
+  .tbtn.accent { background: rgba(60, 30, 10, 0.5); }
+  #t-jump { border-color: var(--amber); }
+
+  #interact-prompt { bottom: calc(8px + env(safe-area-inset-bottom)); font-size: 10px; padding: 4px 10px; max-width: 40vw; white-space: normal; text-align: center; }
+  #interact-prompt kbd { font-size: 9px; padding: 0 4px; margin-right: 4px; }
+  #control-hint { display: none; }
+  #toast-stack { top: calc(30px + env(safe-area-inset-top)); }
+  .toast { font-size: 10px; padding: 4px 10px; max-width: 62vw; }
+
+  /* ---------- menu: compact two-column grid ---------- */
+  #menu { align-items: center; background: linear-gradient(90deg, rgba(8, 5, 4, 0.93) 0%, rgba(8, 5, 4, 0.72) 42%, rgba(8, 5, 4, 0.06) 78%, rgba(8, 5, 4, 0) 100%); }
+  .menu-wrap { width: min(660px, 82vw); padding: 8px 18px; }
+  .tagline { font-size: 9px; margin-bottom: 4px; }
+  .logo.big { font-size: clamp(26px, 8vh, 40px); }
+  .logo span { margin-top: 3px; letter-spacing: 0.42em; }
+  .menu-sub { margin-top: 5px; font-size: 10px; line-height: 1.4; }
+  .menu-v2 { font-size: 9.5px; margin-top: 2px; }
+  .menu-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-top: 8px; }
+  .mbtn { padding: 5px 10px 4px; clip-path: polygon(0 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%); }
+  .mbtn span { font-size: 12.5px; }
+  .mbtn small { font-size: 8.5px; }
+  .menu-foot { margin-top: 6px; font-size: 8px; gap: 5px; }
+  .menu-foot > span:last-child { display: none; }
+  .pill { font-size: 8px; padding: 1px 6px; }
+
+  /* ---------- panels: fit low-height landscape without clipping ---------- */
+  .panel { padding: 4px; }
+  .panel-inner { width: min(1000px, 100%); max-height: 100%; height: auto; border-radius: 5px; }
+  .panel-inner.narrow { width: min(560px, 100%); }
+  .panel-head { padding: 5px 10px; }
+  .panel-head h2 { font-size: 14px; margin-top: 0; }
+  .ph-kicker { font-size: 7.5px; letter-spacing: 0.1em; }
+  .close-btn { padding: 4px 8px; font-size: 9px; }
+  .hbtn.link { font-size: 8px; padding: 4px 6px; }
+  .panel-note { display: none; }
+
+  /* CREW / SUITS → 3 columns, scrollable middle, compact preview */
+  .crew-layout { grid-template-columns: 168px 1fr 190px; grid-template-areas: none; gap: 8px; padding: 7px 9px; overflow: auto; max-height: calc(100vh - 58px); }
+  .crew-list, .crew-detail, .crew-stage { grid-area: auto; }
+  .crew-list { flex-direction: column; flex-wrap: nowrap; gap: 4px; }
+  .ccard { flex: none; flex-direction: row; text-align: left; align-items: center; gap: 6px; padding: 4px; }
+  .ccard img { width: 32px; height: 32px; }
+  .cc-tag { font-size: 7px; }
+  .cc-name { font-size: 10px; }
+  .cc-role { display: none; }
+  .crew-card-big img { height: 58px; object-position: center 30%; }
+  .crew-quote { display: none; }
+  .crew-detail h3 { font-size: 13px; margin: 4px 0 0; }
+  .crew-role { font-size: 9px; }
+  .crew-detail p { font-size: 9.5px; line-height: 1.42; margin: 4px 0; }
+  .crew-detail li { font-size: 8.5px; padding: 2px 6px; margin-bottom: 2px; }
+  #crew-canvas { height: 176px; }
+  .crew-stage-label { display: none; }
+  .sbtn { padding: 4px 3px; font-size: 8.5px; }
+  .sbtn small { display: none; }
+  .mbtn.small { padding: 5px 8px; }
+  .mbtn.small span { font-size: 11px; }
+  .mbtn.small small { display: none; }
+
+  /* MARS MAP → side by side */
+  .map-layout { grid-template-columns: 1.25fr 1fr; gap: 8px; padding: 7px 9px; max-height: calc(100vh - 58px); }
+  .map-wrap { min-height: 0; height: auto; max-height: calc(100vh - 78px); }
+  .region-list { grid-template-columns: 1fr 1fr; gap: 3px; }
+  .rbtn { padding: 3px 6px; font-size: 9px; }
+  .rbtn small { font-size: 7px; }
+  .region-detail { padding: 6px 9px; font-size: 9.5px; line-height: 1.42; }
+  .region-detail h3 { font-size: 13px; }
+  .region-detail p { margin: 3px 0 5px; }
+
+  /* PHASE 01 SPEC */
+  .spec-layout { grid-template-columns: 132px 1fr; }
+  .spec-nav { flex-direction: column; overflow: auto; padding: 6px 4px; }
+  .snav { font-size: 8.5px; padding: 3px 6px; border-left: 2px solid transparent; border-bottom: none; white-space: normal; }
+  .snav.active { border-left-color: var(--orange); border-bottom-color: transparent; }
+  .stab { padding: 5px 8px; font-size: 9px; }
+  .md-body { padding: 8px 12px 18px; font-size: 10.5px; line-height: 1.5; max-height: calc(100vh - 100px); }
+  .md-body h1 { font-size: 15px; }
+  .md-body h2 { font-size: 13px; margin-top: 16px; }
+  .md-body h3 { font-size: 11.5px; margin-top: 10px; }
+  .ref-board { grid-template-columns: repeat(auto-fill, minmax(105px, 1fr)); gap: 6px; padding: 7px 9px 14px; max-height: calc(100vh - 100px); }
+  .ref-card img { height: 70px; }
+  .ref-info { padding: 4px 5px 5px; }
+  .ref-title { font-size: 9px; }
+  .ref-note { display: none; }
+
+  /* SETTINGS + PAUSE */
+  .settings-list { padding: 7px 12px; gap: 5px; max-height: calc(100vh - 50px); }
+  .set-row { font-size: 10px; }
+  .set-row select { padding: 3px 6px; font-size: 10px; }
+  .set-row input[type="range"] { width: 140px; }
+  .pause-btns { grid-template-columns: repeat(3, 1fr); padding: 8px 10px 4px; gap: 5px; }
+  .controls-help { display: none; }
+  .banner-box { padding: 14px 18px; }
+  .banner-box h2 { font-size: 18px; margin: 4px 0; }
+  .banner-box p { font-size: 10.5px; line-height: 1.5; }
 }
+
+/* very short landscape phones (e.g. 667×375) — trim further */
+@media (orientation: landscape) and (max-height: 400px) {
+  .hud-vitals { bottom: calc(108px + env(safe-area-inset-bottom)); width: 112px; }
+  #joy-zone { width: 92px; height: 92px; }
+  #joy-knob { width: 36px; height: 36px; }
+  .tbtn { width: 52px; height: 38px; font-size: 9px; }
+  .menu-wrap { padding: 5px 14px; }
+  .menu-btns { margin-top: 5px; }
+  .mbtn { padding: 4px 8px 3px; }
+  #crew-canvas { height: 150px; }
+  .crew-layout { max-height: calc(100vh - 46px); }
+  .md-body { max-height: calc(100vh - 88px); }
+}
+
+/* hide rotate helper? no — keep visible in all touch layouts */
