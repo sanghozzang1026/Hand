@@ -1,0 +1,17 @@
+{
+  "name": "SUNSET VICE — 3D 오픈월드",
+  "short_name": "SUNSET VICE",
+  "description": "선셋 네온 해변과 다운타운을 누비는 Three.js 3D 오픈월드 오픈월드 드라이빙 게임",
+  "start_url": "./index.html",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#150a2c",
+  "theme_color": "#1a0b2e",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23ff8a5c'/%3E%3Cstop offset='0.5' stop-color='%23ff3e8f'/%3E%3Cstop offset='1' stop-color='%235b2a9d'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='512' height='512' rx='96' fill='url(%23g)'/%3E%3Ccircle cx='256' cy='270' r='104' fill='%23ffe08a'/%3E%3Crect y='320' width='512' height='192' fill='%23231546'/%3E%3Cpath d='M0 352h512M0 400h512M0 448h512' stroke='%2327f4ff' stroke-width='12' opacity='.7'/%3E%3C/svg%3E",
+      "sizes": "512x512",
+      "type": "image/svg+xml"
+    }
+  ]
+}

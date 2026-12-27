@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#1a0b2e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>SUNSET VICE · VANTA — 3D 오픈월드</title>
+<meta name="description" content="SUNSET VICE — 선셋 네온 해변과 다운타운을 누비는 Three.js 3D 오픈월드. 차량 8종, 경찰 추격, 미니 미션 3종, 간이 차고, VANTA 7인 캐스트.">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><defs><linearGradient id='g' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='%23ff8a5c'/><stop offset='0.5' stop-color='%23ff3e8f'/><stop offset='1' stop-color='%235b2a9d'/></linearGradient></defs><rect width='64' height='64' rx='14' fill='url(%23g)'/><circle cx='32' cy='34' r='13' fill='%23ffe08a'/><rect y='40' width='64' height='24' fill='%23231546'/><path d='M0 44h64M0 50h64M0 56h64' stroke='%2327f4ff' stroke-width='1.5' opacity='.7'/></svg>">
+<link rel="stylesheet" href="styles.css?v=1.2">
+</head>
+<body>
+<!-- ================= VANTA intro splash ================= -->
+<div id="splash" aria-label="VANTA · STEALTH DIVISION">
+  <div class="splash-glow"></div>
+  <img id="splash-logo" src="assets/vanta-logo-fade.png" alt="VANTA · STEALTH DIVISION">
+  <div class="splash-line"></div>
+  <div class="splash-tag">A VANTA · STEALTH DIVISION INTERACTIVE EXPERIENCE</div>
+  <div class="splash-skip">TAP TO SKIP</div>
+</div>
+<div id="app">
+  <canvas id="scene"></canvas>
+  <div id="vignette" aria-hidden="true"></div>
+
+  <!-- ================= Loading ================= -->
+  <div id="loading">
+    <div class="load-card">
+      <div class="load-kicker">A VANTA · STEALTH DIVISION GAME</div>
+      <div class="load-logo">SUNSET <em>VICE</em></div>
+      <div class="load-bar"><i id="load-fill"></i></div>
+      <div class="load-text" id="load-text">도시를 건설하는 중…</div>
+    </div>
+  </div>
+
+  <!-- ================= Title ================= -->
+  <section id="title" class="hidden">
+    <div class="title-grad"></div>
+    <header class="title-top">
+      <div class="pill-tag">● VICE CITY · 1986</div>
+      <div class="vanta-wm"><img src="assets/vanta-emblem-fade.png" alt="VANTA"><span>VANTA</span></div>
+      <div class="title-quick">
+        <button id="title-landscape" class="ghost-btn" title="iOS 소프트웨어 가로모드">↻ 가로 모드</button>
+        <button id="title-fullscreen" class="ghost-btn" title="전체화면">⛶ 전체화면</button>
+      </div>
+    </header>
+    <div class="title-main">
+      <div class="title-kicker">OPEN WORLD DRIVING · 3D WEBGL</div>
+      <h1 class="title-logo"><span>SUNSET</span><em>VICE</em></h1>
+      <p class="title-sub">선셋 해변과 네온 다운타운을 누비는 3D 오픈월드.<br>차를 훔치고, 경찰을 따돌리고, 미션으로 돈을 벌어라.</p>
+      <div class="title-actions">
+        <button id="btn-play" class="btn-primary"><span>▶ PLAY</span><small>지금 플레이 · 1분 만에 도시로</small></button>
+        <button id="btn-character" class="btn-secondary"><span>🧍 CHARACTER</span><small>플레이어 3D 모델 뷰어</small></button>
+      </div>
+      <div class="char-pick" id="title-char-pick" role="group" aria-label="플레이어 캐릭터 선택">
+        <span class="cp-label">플레이어</span>
+        <button type="button" data-char="female" class="active">1. 여자</button>
+        <button type="button" data-char="male">2. 남자</button>
+        <small class="cp-hint">선택 즉시 3D 캐릭터가 바뀝니다</small>
+      </div>
+      <div class="title-chips">
+        <span>🚗 차량 8종</span><span>👥 7인 캐스트</span><span>★ 수배·경찰 추격</span><span>◆ 미션 3종</span><span>🏙 랜드마크 14</span><span>🎵 신스웨이브 BGM</span>
+      </div>
+    </div>
+    <footer class="title-foot">
+      <span><b>WASD</b> 이동·운전 · <b>E</b> 탑승/하차 · <b>Shift</b> 니트로 · <b>Space</b> 드리프트/점프</span>
+      <span>v1.2 · VANTA · Three.js r160 · Miami / LA sunset</span>
+    </footer>
+  </section>
+
+  <!-- ================= Character viewer ================= -->
+  <section id="viewer-ui" class="hidden">
+    <div class="viewer-top">
+      <div class="viewer-kicker">VANTA · PLAYER MODEL · 3D CHARACTER VIEWER</div>
+      <h2 class="viewer-title" id="viewer-title">1. 여자 <small>WOLF-CUT · LEATHER BOMBER · CROP TANK · DISTRESSED CARGO · COMBAT BOOTS</small></h2>
+      <p class="viewer-desc">드래그로 회전 · 버튼으로 시점 전환 · 1~4 키로도 전환</p>
+    </div>
+    <div class="viewer-bottom">
+      <button class="vbtn active" data-view="threequarter">3/4</button>
+      <button class="vbtn" data-view="front">정면</button>
+      <button class="vbtn" data-view="side">측면</button>
+      <button class="vbtn" data-view="back">뒤</button>
+      <button class="vbtn" id="viewer-spin">자동 회전</button>
+      <button class="vbtn primary" id="viewer-close">닫기 ✕</button>
+    </div>
+  </section>
+
+  <!-- ================= HUD ================= -->
+  <div id="hud" class="hidden on-foot">
+    <div class="hud-tl">
+      <div class="minimap-wrap"><canvas id="minimap" width="320" height="320"></canvas><div class="minimap-ring"></div></div>
+      <div class="hud-loc" id="hud-loc">OCEAN DRIVE</div>
+    </div>
+    <div class="hud-tc">
+      <div id="objective" class="objective hidden"><span class="obj-dot"></span><span id="obj-name"></span><b id="obj-val"></b></div>
+    </div>
+    <div class="hud-tr">
+      <div class="stars" id="stars" aria-label="수배 별">
+        <i>★</i><i>★</i><i>★</i><i>★</i><i>★</i>
+      </div>
+      <div class="cash" id="cash">$1,200</div>
+      <div class="hud-icons">
+        <button id="btn-landscape" class="hbtn" title="가로 모드 (소프트웨어 회전)">↻</button>
+        <button id="btn-fullscreen" class="hbtn" title="전체화면">⛶</button>
+        <button id="btn-mute" class="hbtn" title="음소거">🔊</button>
+        <button id="btn-menu" class="hbtn" title="메뉴 (M)">≡</button>
+      </div>
+    </div>
+    <div id="prompt" class="prompt hidden"><kbd>E</kbd><span id="prompt-text"></span></div>
+    <div id="toast-stack"></div>
+
+    <div id="speedo" class="speedo hidden">
+      <svg viewBox="0 0 120 120" aria-hidden="true">
+        <circle cx="60" cy="60" r="50" class="sp-bg"/>
+        <circle cx="60" cy="60" r="50" class="sp-arc" id="sp-arc"/>
+      </svg>
+      <div class="sp-center"><div class="sp-num" id="sp-num">0</div><div class="sp-unit">KM/H</div></div>
+      <div class="sp-car" id="sp-car">NEON GT</div>
+      <div class="nitro-wrap"><span>NITRO</span><div class="nitro-bar"><i id="nitro-fill"></i></div></div>
+    </div>
+
+    <!-- touch: on foot -->
+    <div id="joy-zone" class="touch-only" aria-hidden="true"><div id="joy-knob"></div><span class="joy-label">MOVE</span></div>
+    <div id="foot-btns" class="touch-only">
+      <button class="tbtn accent" id="t-interact-foot">탑승</button>
+      <button class="tbtn" id="t-jump">점프</button>
+      <button class="tbtn" id="t-sprint">달리기</button>
+    </div>
+    <!-- touch: driving -->
+    <div id="drive-left" class="touch-only">
+      <button class="tbtn" id="t-left" aria-label="좌회전">◀</button>
+      <button class="tbtn" id="t-right" aria-label="우회전">▶</button>
+    </div>
+    <div id="drive-right" class="touch-only">
+      <button class="tbtn" id="t-horn" aria-label="경적">📯</button>
+      <button class="tbtn accent" id="t-exit">하차</button>
+      <button class="tbtn" id="t-drift">DRIFT</button>
+      <button class="tbtn nitro" id="t-nitro">NITRO</button>
+      <button class="tbtn" id="t-brake">▼<small>브레이크</small></button>
+      <button class="tbtn" id="t-gas">▲<small>가속</small></button>
+    </div>
+  </div>
+
+  <!-- VANTA cast dialogue cards (above HUD, visible alongside the garage drawer) -->
+  <div id="cast-toasts" aria-live="polite"></div>
+  <!-- 3D cast NPC floating name + role labels -->
+  <div id="npc-labels" aria-hidden="true"></div>
+  <div id="npc-lineup-banner" class="hidden"><b>VANTA <em>7인 캐스트</em></b><span>DANIEL “DANNY” MILLER · SOPHIA MARTINEZ · BRADLEY HARRIS · VICTOR MORETTI · EMMA WILSON · OFFICER RYAN DAVIS · LUCAS TAYLOR</span></div>
+  <div id="vehicle-lineup-banner" class="hidden"><b>VICE BEACH <em>8 CAR LINEUP</em></b><span>SEDAN · SUV · PICKUP · VAN · POLICE · TAXI · MOTORCYCLE · SUPERCAR</span></div>
+
+  <!-- ================= Location photo modal (landmarks) ================= -->
+  <div id="place-modal" class="hidden" role="dialog" aria-modal="true">
+    <div class="pm-backdrop" id="pm-backdrop"></div>
+    <div class="pm-card">
+      <button id="pm-close" class="pm-close" aria-label="닫기">✕</button>
+      <div class="pm-img-wrap"><img id="pm-img" src="" alt=""><span id="pm-num" class="pm-num"></span></div>
+      <div class="pm-body">
+        <div class="pm-kicker"><span id="pm-cat"></span><span id="pm-pos" class="pm-pos"></span></div>
+        <h3 id="pm-name"></h3>
+        <p id="pm-desc"></p>
+        <div class="pm-quote hidden" id="pm-quote"></div>
+        <div class="pm-toggle" id="pm-toggle"></div>
+        <div class="pm-actions">
+          <button id="pm-garage" class="btn-wide pink hidden">🔧 차고 · 도색 메뉴 열기</button>
+          <button id="pm-travel" class="btn-wide">📍 여기로 이동</button>
+          <button id="pm-close2" class="btn-wide">닫기</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= Drawer menu ================= -->
+  <div id="drawer" class="hidden">
+    <div class="drawer-backdrop" id="drawer-backdrop"></div>
+    <aside class="drawer-panel">
+      <header class="drawer-head">
+        <div><div class="drawer-kicker">SUNSET VICE · VANTA</div><h3>≡ 메뉴</h3></div>
+        <button id="drawer-close" class="drawer-close">✕</button>
+      </header>
+      <div class="char-pick drawer-pick" id="drawer-char-pick" role="group" aria-label="플레이어 캐릭터 선택">
+        <span class="cp-label">캐릭터</span>
+        <button type="button" data-char="female" class="active">1. 여자</button>
+        <button type="button" data-char="male">2. 남자</button>
+        <small class="cp-hint">타이틀·인게임 즉시 반영</small>
+      </div>
+      <nav class="drawer-tabs" id="drawer-tabs">
+        <button data-tab="missions" class="active">◆ 미션</button>
+        <button data-tab="garage">🔧 차고</button>
+        <button data-tab="settings">⚙ 설정</button>
+        <button data-tab="controls">🎮 조작</button>
+        <button data-tab="cast">👥 인물</button>
+        <button data-tab="places">📍 장소</button>
+        <button data-tab="map">🗺 지도</button>
+      </nav>
+      <div class="drawer-body">
+        <section id="tab-missions" class="tab active">
+          <h4>미니 미션 <small>도시의 빛나는 마커에서 E로 시작</small></h4>
+          <div class="mission-card" id="mc-race">
+            <div class="mc-top"><span class="mc-tag" style="color:#27f4ff">TIME ATTACK</span><span class="mc-reward">+$1,500</span></div>
+            <h5>체크포인트 레이스</h5>
+            <p>네온 링 8개를 순서대로 통과해 55초 안에 코스를 완주하세요. 웨스트 비치 교차로의 <b>RACE</b> 마커에서 시작.</p>
+            <div class="mc-status" id="mc-status-race">대기 중</div>
+          </div>
+          <div class="mission-card" id="mc-survive">
+            <div class="mc-top"><span class="mc-tag" style="color:#ff4d9e">SURVIVE</span><span class="mc-reward">+$2,500</span></div>
+            <h5>경찰 추격 생존</h5>
+            <p>수배 ★3 상태로 40초 동안 경찰을 따돌리세요. 차가 멈춘 채 경찰에게 둘러싸이면 체포됩니다. 다운타운 중앙의 <b>SURVIVE</b> 마커에서 시작.</p>
+            <div class="mc-status" id="mc-status-survive">대기 중</div>
+          </div>
+          <div class="mission-card" id="mc-recover">
+            <div class="mc-top"><span class="mc-tag" style="color:#ffd84d">RECOVER</span><span class="mc-reward">+$2,000</span></div>
+            <h5>차량 회수</h5>
+            <p>지정된 핑크 스포츠 세단(SEDAN)을 탈취해 차고(SUNSET GARAGE) 마커로 배달하세요. 150초 제한. 이스트 교차로의 <b>RECOVER</b> 마커에서 시작.</p>
+            <div class="mc-status" id="mc-status-recover">대기 중</div>
+          </div>
+          <button id="mission-abort" class="btn-wide hidden" style="margin-top:6px">진행 중인 미션 포기</button>
+          <p class="tab-note">수배 ★는 차량 탈취·고속 충돌·보행자 충돌로 오릅니다. 일정 시간 경찰에게서 멀어지면 별이 사라지고 보너스 $를 받습니다.</p>
+        </section>
+
+        <section id="tab-garage" class="tab">
+          <h4>간이 차고 <small>SUNSET GARAGE · 도색 & 8종 차량 호출</small></h4>
+          <div class="garage-cash"><span>보유 현금</span><b id="garage-cash">$1,200</b></div>
+          <h4>차량 호출 <small>8종 풀 라인업 · 1회 $300</small></h4>
+          <div class="veh-pick" id="veh-pick"></div>
+          <button id="btn-summon" class="btn-wide pink">🚗 선택 차량 호출 · $300</button>
+          <p class="tab-note" id="garage-note">선택한 차량을 지금 있는 곳 근처의 빈 도로로 호출합니다.</p>
+          <h4 style="margin-top:14px">SUPERCAR 도색 <small>1회 $250</small></h4>
+          <div class="swatches" id="paint-swatches"></div>
+          <div class="garage-cash" style="background:rgba(39,244,255,0.06);border-color:rgba(39,244,255,0.25)"><span>현재 도색</span><b id="garage-current" style="color:#9df6ff;font-size:13px">선셋 오렌지</b></div>
+        </section>
+
+        <section id="tab-settings" class="tab">
+          <h4>그래픽 프리셋</h4>
+          <div class="set-row">
+            <div class="sr-label"><b>품질</b><small>해상도·그림자·발광·파티클 밀도</small></div>
+            <div class="seg" id="quality-seg">
+              <button data-q="low">LOW</button>
+              <button data-q="medium">MEDIUM</button>
+              <button data-q="high">HIGH</button>
+              <button data-q="ultra">ULTRA</button>
+            </div>
+          </div>
+          <div class="set-row">
+            <div class="sr-label"><b>사운드</b><small>첫 터치/클릭 후 Web Audio 활성화</small></div>
+            <button class="toggle on" id="set-mute">ON</button>
+          </div>
+          <div class="set-row">
+            <div class="sr-label"><b>신스웨이브 BGM</b><small>절차적 104 BPM 루프</small></div>
+            <button class="toggle on" id="set-bgm">ON</button>
+          </div>
+          <div class="set-row">
+            <div class="sr-label"><b>카메라 시점</b><small>C 키로도 전환 (추격 / 원거리 / 보닛·근접)</small></div>
+            <button class="toggle on" id="set-camera">CHASE</button>
+          </div>
+          <div class="set-row">
+            <div class="sr-label"><b>가로 모드</b><small>iOS Safari용 90° 소프트웨어 회전</small></div>
+            <button class="toggle" id="set-landscape">↻ 가로</button>
+          </div>
+          <div class="set-row" style="border-bottom:0">
+            <div class="sr-label"><b>전체화면</b><small>PC 브라우저는 Fullscreen API 사용</small></div>
+            <button class="toggle" id="set-fullscreen">⛶ FULL</button>
+          </div>
+        </section>
+
+        <section id="tab-controls" class="tab">
+          <h4>조작 방법</h4>
+          <div class="controls-grid">
+            <div class="ctrl-col">
+              <h5>⌨ PC</h5>
+              <ul>
+                <li><span>이동 / 운전</span><kbd>W A S D</kbd></li>
+                <li><span>대체 이동</span><kbd>← ↑ ↓ →</kbd></li>
+                <li><span>드리프트 / 점프</span><kbd>Space</kbd></li>
+                <li><span>니트로 / 달리기</span><kbd>Shift</kbd></li>
+                <li><span>탑승 · 하차 · 미션</span><kbd>E</kbd></li>
+                <li><span>경적</span><kbd>H</kbd></li>
+                <li><span>메뉴 / 지도</span><kbd>M</kbd></li>
+                <li><span>카메라 시점</span><kbd>C</kbd></li>
+                <li><span>카메라 회전</span><kbd>드래그</kbd></li>
+                <li><span>전체화면</span><kbd>F</kbd></li>
+                <li><span>메뉴 닫기</span><kbd>Esc</kbd></li>
+              </ul>
+            </div>
+            <div class="ctrl-col">
+              <h5>📱 모바일 터치</h5>
+              <ul>
+                <li><span>도보 이동</span><kbd>왼쪽 조이스틱</kbd></li>
+                <li><span>점프 / 달리기</span><kbd>점프 · 달리기</kbd></li>
+                <li><span>조향</span><kbd>◀ ▶</kbd></li>
+                <li><span>가속 / 브레이크</span><kbd>▲ ▼</kbd></li>
+                <li><span>드리프트 / 니트로</span><kbd>DRIFT · NITRO</kbd></li>
+                <li><span>경적 / 하차</span><kbd>📯 · 하차</kbd></li>
+                <li><span>탑승 · 미션 시작</span><kbd>탑승 버튼</kbd></li>
+                <li><span>화면 회전</span><kbd>↻ 가로</kbd></li>
+                <li><span>카메라 회전</span><kbd>화면 드래그</kbd></li>
+              </ul>
+            </div>
+          </div>
+          <p class="tab-note">운전 중 도보로 내리려면 먼저 브레이크로 속도를 줄이세요. 차량 탈취(주행 중 AI 차)·고속 충돌은 수배 ★를 올립니다.</p>
+        </section>
+
+        <section id="tab-places" class="tab">
+          <h4>도시 랜드마크 14 <small>MODERN GLASS ARCHITECTURE · 보기 / 빠른 이동</small></h4>
+          <p class="tab-note" style="margin:0 0 10px">모던 콘크리트+통유리 랜드마크를 눌러 외관·내부를 확인하고, 빠른 이동으로 바로 도착하세요.</p>
+          <div id="places-grid"></div>
+        </section>
+
+        <section id="tab-cast" class="tab">
+          <h4>VANTA 7인 캐스트 <small>AN OPEN WORLD EXPERIENCE</small></h4>
+          <div class="cast-poster-wrap"><img src="assets/vanta-cast-poster.jpg" alt="VANTA — AN OPEN WORLD EXPERIENCE 7인 캐스트 포스터"></div>
+          <div id="cast-grid"></div>
+        </section>
+
+        <section id="tab-map" class="tab">
+          <h4>도시 지도 <small>VICE CITY · SUNSET BEACH</small></h4>
+          <canvas id="bigmap" width="640" height="520"></canvas>
+          <div class="map-legend">
+            <span><i style="background:#27f4ff"></i>RACE</span>
+            <span><i style="background:#ff4d9e"></i>SURVIVE</span>
+            <span><i style="background:#ffd84d"></i>RECOVER</span>
+            <span><i style="background:#5dffb0"></i>GARAGE</span>
+            <span><i style="background:#ffffff"></i>플레이어</span>
+            <span><i style="background:#ff2a44"></i>경찰</span>
+          </div>
+          <p class="tab-note">서쪽 해변 보드워크(PIER 66) · 중앙 다운타운 · 동쪽 스카이라인. 교차로 중심의 빛나는 마커로 달려가 E를 누르세요.</p>
+        </section>
+      </div>
+    </aside>
+  </div>
+</div>
+<script type="module" src="js/main.js?v=1.2"></script>
+</body>
+</html>
