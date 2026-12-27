@@ -7,11 +7,11 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<title>SUNSET VICE · VANTA — 3D 오픈월드</title>
-<meta name="description" content="SUNSET VICE — 선셋 네온 해변과 다운타운을 누비는 Three.js 3D 오픈월드. 차량 8종, 경찰 추격, 미니 미션 3종, 간이 차고, VANTA 7인 캐스트.">
+<title>VANTA · NOVA CITY — 3D 오픈월드 v2</title>
+<meta name="description" content="VANTA v2 — 실시간 세계 시뮬레이션·다운타운 확장·100인 NPC AI·5챕터 스토리·메인 미션 5개·생활/경제·자동 저장을 담은 Three.js 3D 오픈월드.">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><defs><linearGradient id='g' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='%23ff8a5c'/><stop offset='0.5' stop-color='%23ff3e8f'/><stop offset='1' stop-color='%235b2a9d'/></linearGradient></defs><rect width='64' height='64' rx='14' fill='url(%23g)'/><circle cx='32' cy='34' r='13' fill='%23ffe08a'/><rect y='40' width='64' height='24' fill='%23231546'/><path d='M0 44h64M0 50h64M0 56h64' stroke='%2327f4ff' stroke-width='1.5' opacity='.7'/></svg>">
-<link rel="stylesheet" href="styles.css?v=1.2">
+<link rel="stylesheet" href="styles.css?v=2.0">
 </head>
 <body>
 <!-- ================= VANTA intro splash ================= -->
@@ -25,6 +25,7 @@
 <div id="app">
   <canvas id="scene"></canvas>
   <div id="vignette" aria-hidden="true"></div>
+  <div id="lightning-flash" aria-hidden="true"></div>
 
   <!-- ================= Loading ================= -->
   <div id="loading">
@@ -40,7 +41,7 @@
   <section id="title" class="hidden">
     <div class="title-grad"></div>
     <header class="title-top">
-      <div class="pill-tag">● VICE CITY · 1986</div>
+      <div class="pill-tag">● NOVA CITY · VANTA v2</div>
       <div class="vanta-wm"><img src="assets/vanta-emblem-fade.png" alt="VANTA"><span>VANTA</span></div>
       <div class="title-quick">
         <button id="title-landscape" class="ghost-btn" title="iOS 소프트웨어 가로모드">↻ 가로 모드</button>
@@ -62,12 +63,12 @@
         <small class="cp-hint">선택 즉시 3D 캐릭터가 바뀝니다</small>
       </div>
       <div class="title-chips">
-        <span>🚗 차량 8종</span><span>👥 7인 캐스트</span><span>★ 수배·경찰 추격</span><span>◆ 미션 3종</span><span>🏙 랜드마크 14</span><span>🎵 신스웨이브 BGM</span>
+        <span>🌦 실시간 세계 시뮬레이션</span><span>🏙 다운타운 확장</span><span>👥 100인 NPC AI</span><span>🎬 5챕터 스토리</span><span>◆ 메인 미션 5 + 자유 3</span><span>💼 생활·경제</span><span>🚗 차량 8종</span>
       </div>
     </div>
     <footer class="title-foot">
       <span><b>WASD</b> 이동·운전 · <b>E</b> 탑승/하차 · <b>Shift</b> 니트로 · <b>Space</b> 드리프트/점프</span>
-      <span>v1.2 · VANTA · Three.js r160 · Miami / LA sunset</span>
+      <span>v2.0 · VANTA · Three.js r160 · NOVA CITY / Miami 25.76°N 80.19°W</span>
     </footer>
   </section>
 
@@ -93,6 +94,7 @@
     <div class="hud-tl">
       <div class="minimap-wrap"><canvas id="minimap" width="320" height="320"></canvas><div class="minimap-ring"></div></div>
       <div class="hud-loc" id="hud-loc">OCEAN DRIVE</div>
+      <div class="hud-env" id="hud-env">🌙 --:-- · 겨울 · ☀</div>
     </div>
     <div class="hud-tc">
       <div id="objective" class="objective hidden"><span class="obj-dot"></span><span id="obj-name"></span><b id="obj-val"></b></div>
@@ -148,6 +150,8 @@
   <div id="cast-toasts" aria-live="polite"></div>
   <!-- 3D cast NPC floating name + role labels -->
   <div id="npc-labels" aria-hidden="true"></div>
+  <!-- 100-citizen AI speech/action bubbles -->
+  <div id="npc-ai-bubbles" aria-hidden="true"></div>
   <div id="npc-lineup-banner" class="hidden"><b>VANTA <em>7인 캐스트</em></b><span>DANIEL “DANNY” MILLER · SOPHIA MARTINEZ · BRADLEY HARRIS · VICTOR MORETTI · EMMA WILSON · OFFICER RYAN DAVIS · LUCAS TAYLOR</span></div>
   <div id="vehicle-lineup-banner" class="hidden"><b>VICE BEACH <em>8 CAR LINEUP</em></b><span>SEDAN · SUV · PICKUP · VAN · POLICE · TAXI · MOTORCYCLE · SUPERCAR</span></div>
 
@@ -163,6 +167,7 @@
         <p id="pm-desc"></p>
         <div class="pm-quote hidden" id="pm-quote"></div>
         <div class="pm-toggle" id="pm-toggle"></div>
+        <div id="pm-gallery" class="pm-gallery hidden"></div>
         <div class="pm-actions">
           <button id="pm-garage" class="btn-wide pink hidden">🔧 차고 · 도색 메뉴 열기</button>
           <button id="pm-travel" class="btn-wide">📍 여기로 이동</button>
@@ -177,7 +182,7 @@
     <div class="drawer-backdrop" id="drawer-backdrop"></div>
     <aside class="drawer-panel">
       <header class="drawer-head">
-        <div><div class="drawer-kicker">SUNSET VICE · VANTA</div><h3>≡ 메뉴</h3></div>
+        <div><div class="drawer-kicker">NOVA CITY · VANTA v2</div><h3>≡ 메뉴</h3></div>
         <button id="drawer-close" class="drawer-close">✕</button>
       </header>
       <div class="char-pick drawer-pick" id="drawer-char-pick" role="group" aria-label="플레이어 캐릭터 선택">
@@ -187,17 +192,26 @@
         <small class="cp-hint">타이틀·인게임 즉시 반영</small>
       </div>
       <nav class="drawer-tabs" id="drawer-tabs">
-        <button data-tab="missions" class="active">◆ 미션</button>
+        <button data-tab="missions" class="active">📜 미션</button>
+        <button data-tab="story">🎬 스토리</button>
+        <button data-tab="economy">💼 생활</button>
         <button data-tab="garage">🔧 차고</button>
-        <button data-tab="settings">⚙ 설정</button>
-        <button data-tab="controls">🎮 조작</button>
         <button data-tab="cast">👥 인물</button>
         <button data-tab="places">📍 장소</button>
+        <button data-tab="gallery">🌍 갤러리</button>
+        <button data-tab="environment">🌦 환경</button>
+        <button data-tab="settings">⚙ 설정</button>
+        <button data-tab="controls">🎮 조작</button>
         <button data-tab="map">🗺 지도</button>
       </nav>
       <div class="drawer-body">
         <section id="tab-missions" class="tab active">
-          <h4>미니 미션 <small>도시의 빛나는 마커에서 E로 시작</small></h4>
+          <h4>메인 스토리 미션 <small>5챕터 · 수락/진행/보상/취소/재시도</small></h4>
+          <div id="mission-active-card" class="mm-active"></div>
+          <div id="mission-main-list" class="main-mission-list"></div>
+          <h4 style="margin-top:14px">사이드 미션 <small>탐험·수집·드라이브·인물·랜덤·선택</small></h4>
+          <div id="mission-side-list" class="main-mission-list"></div>
+          <h4 style="margin-top:14px">자유 미션 <small>기존 3종 유지 — 도시의 빛나는 마커에서 E로 시작</small></h4>
           <div class="mission-card" id="mc-race">
             <div class="mc-top"><span class="mc-tag" style="color:#27f4ff">TIME ATTACK</span><span class="mc-reward">+$1,500</span></div>
             <h5>체크포인트 레이스</h5>
@@ -216,8 +230,19 @@
             <p>지정된 핑크 스포츠 세단(SEDAN)을 탈취해 차고(SUNSET GARAGE) 마커로 배달하세요. 150초 제한. 이스트 교차로의 <b>RECOVER</b> 마커에서 시작.</p>
             <div class="mc-status" id="mc-status-recover">대기 중</div>
           </div>
-          <button id="mission-abort" class="btn-wide hidden" style="margin-top:6px">진행 중인 미션 포기</button>
+          <button id="mission-abort" class="btn-wide hidden" style="margin-top:6px">진행 중인 자유 미션 포기</button>
           <p class="tab-note">수배 ★는 차량 탈취·고속 충돌·보행자 충돌로 오릅니다. 일정 시간 경찰에게서 멀어지면 별이 사라지고 보너스 $를 받습니다.</p>
+          <h4 style="margin-top:14px">최근 미션 기록 <small>localStorage 저장</small></h4>
+          <div id="mission-records" class="mm-records"></div>
+        </section>
+
+        <section id="tab-story" class="tab">
+          <div id="story-tab-root"></div>
+        </section>
+
+        <section id="tab-economy" class="tab">
+          <h4>생활 & 상점 <small>상점 4종 · 인벤토리 · 구매 내역 · 의상/차량/부동산</small></h4>
+          <div id="economy-tab-root"></div>
         </section>
 
         <section id="tab-garage" class="tab">
@@ -263,6 +288,50 @@
             <div class="sr-label"><b>전체화면</b><small>PC 브라우저는 Fullscreen API 사용</small></div>
             <button class="toggle" id="set-fullscreen">⛶ FULL</button>
           </div>
+          <div class="save-box">
+            <div class="sr-label"><b>💾 자동 저장 & 이어하기</b><small id="save-status">저장 대기…</small></div>
+            <p class="tab-note" style="margin:4px 0 8px">위치·차량·돈·인벤토리·의상·미션·스토리·호감도·설정이 주기적/변경 시/백그라운드 전환 시 자동 저장됩니다.</p>
+            <button id="btn-reset-game" class="btn-wide pink">🗑 새 게임 (초기화)</button>
+            <div id="reset-confirm" class="reset-confirm hidden">
+              <p>새 게임을 시작하면 위치·돈·미션·스토리·보유 차량/부동산·구매 내역이 모두 초기화됩니다.</p>
+              <div><button type="button" id="btn-reset-yes" class="btn-wide pink">초기화 확인</button><button type="button" id="btn-reset-no" class="btn-wide">취소</button></div>
+            </div>
+          </div>
+        </section>
+
+        <section id="tab-environment" class="tab">
+          <h4>환경 / 시간 <small>실시간 1:1 연동 · 테스트용 미리보기</small></h4>
+          <div class="env-live-box" id="env-live">로딩 중…</div>
+          <div class="set-row">
+            <div class="sr-label"><b>시간 미리보기</b><small>0~23시 슬라이더 · 날씨/계절과 조합 가능</small></div>
+            <b id="env-hour-val" class="env-hour-val">--:--</b>
+          </div>
+          <input type="range" id="env-hour" class="env-range" min="0" max="23" step="1" value="12">
+          <div class="env-quick">
+            <button type="button" class="env-q" data-hour="6">🌅 06시</button>
+            <button type="button" class="env-q" data-hour="12">☀ 12시</button>
+            <button type="button" class="env-q" data-hour="17">🌇 17시</button>
+            <button type="button" class="env-q" data-hour="22">🌙 22시</button>
+            <button type="button" class="env-q" data-hour="3">🌌 03시</button>
+          </div>
+          <h4 style="margin-top:12px">날씨 8종 <small>계절 확률 · 테스트용 강제 전환</small></h4>
+          <div class="env-weather-grid" id="env-weather-grid"></div>
+          <h4 style="margin-top:12px">계절 <small>마이애미 아열대 4계절 — 겨울에도 눈 없음</small></h4>
+          <div class="seg env-season-seg" id="env-season-seg">
+            <button type="button" data-season="auto">자동</button>
+            <button type="button" data-season="spring">봄</button>
+            <button type="button" data-season="summer">여름</button>
+            <button type="button" data-season="autumn">가을</button>
+            <button type="button" data-season="winter">겨울</button>
+          </div>
+          <div class="env-solar-grid" id="env-solar-grid"></div>
+          <button type="button" id="env-return" class="btn-wide pink" style="margin-top:10px">⏱ 실시간 복귀</button>
+          <p class="tab-note">실시간 모드에서는 기기의 현지 날짜·시간이 1:1로 반영됩니다. 태양 고도/일출·일몰/달 위상은 마이애미 25.76°N, 80.19°W 기준으로 30초마다갱신됩니다.</p>
+        </section>
+
+        <section id="tab-gallery" class="tab">
+          <h4>NOVA CITY 월드 아카이브 <small>스카이라인 · 해변 · 항만 · 대교 · 모듈 에셋 보드</small></h4>
+          <div id="gallery-grid"></div>
         </section>
 
         <section id="tab-controls" class="tab">
@@ -309,13 +378,13 @@
         </section>
 
         <section id="tab-cast" class="tab">
-          <h4>VANTA 7인 캐스트 <small>AN OPEN WORLD EXPERIENCE</small></h4>
+          <h4>VANTA 7인 캐스트 <small>카드를 누르면 턴어라운드 · 표정 6종 시트 모달</small></h4>
           <div class="cast-poster-wrap"><img src="assets/vanta-cast-poster.jpg" alt="VANTA — AN OPEN WORLD EXPERIENCE 7인 캐스트 포스터"></div>
           <div id="cast-grid"></div>
         </section>
 
         <section id="tab-map" class="tab">
-          <h4>도시 지도 <small>VICE CITY · SUNSET BEACH</small></h4>
+          <h4>도시 지도 <small>NOVA CITY · SUNSET BEACH · DOWNTOWN DISTRICT</small></h4>
           <canvas id="bigmap" width="640" height="520"></canvas>
           <div class="map-legend">
             <span><i style="background:#27f4ff"></i>RACE</span>
@@ -325,12 +394,76 @@
             <span><i style="background:#ffffff"></i>플레이어</span>
             <span><i style="background:#ff2a44"></i>경찰</span>
           </div>
-          <p class="tab-note">서쪽 해변 보드워크(PIER 66) · 중앙 다운타운 · 동쪽 스카이라인. 교차로 중심의 빛나는 마커로 달려가 E를 누르세요.</p>
+          <p class="tab-note">서쪽 해변 보드워크(PIER 66) · 중앙 다운타운 · 동쪽 스카이라인 · 동쪽 끝 DOWNTOWN DISTRICT(신규, x 196~336). 교차로 중심의 빛나는 마커로 달려가 E를 누르세요.</p>
         </section>
       </div>
     </aside>
   </div>
+
+  <!-- ================= Story cutscene / dialogue modal (v2) ================= -->
+  <div id="story-modal" class="hidden" role="dialog" aria-modal="true">
+    <div class="sm-backdrop" id="sm-backdrop"></div>
+    <div class="sm-card">
+      <div class="sm-bar"><span class="sm-chapter" id="sm-chapter">CHAPTER</span><span class="sm-progress" id="sm-progress">1 / 4</span><button id="sm-close" class="sm-close" aria-label="닫기">✕</button></div>
+      <div class="sm-stage">
+        <div class="sm-portrait" id="sm-portrait"><span class="sm-expr-label" id="sm-expr-label">EXPR</span></div>
+        <div class="sm-dialogue">
+          <div class="sm-speaker" id="sm-speaker">SPEAKER</div>
+          <div class="sm-role" id="sm-role">ROLE</div>
+          <p class="sm-text" id="sm-text"></p>
+          <div class="sm-choices hidden" id="sm-choices"></div>
+        </div>
+      </div>
+      <div class="sm-foot"><span class="sm-hint" id="sm-hint">클릭 / Enter 로 계속</span><button id="sm-next" class="sm-next">다음 ▶</button></div>
+    </div>
+  </div>
+
+  <!-- ================= Cast sheet modal (turnaround + expressions) ================= -->
+  <div id="cast-modal" class="hidden" role="dialog" aria-modal="true">
+    <div class="pm-backdrop" id="cm-backdrop"></div>
+    <div class="cm-card">
+      <button id="cm-close" class="pm-close" aria-label="닫기">✕</button>
+      <div class="cm-head"><div><small>VANTA CAST · STUDIO SHEET</small><h3 id="cm-name">—</h3><span id="cm-role">—</span></div><div class="cm-tabs" id="cm-tabs"></div></div>
+      <div class="cm-img-wrap"><img id="cm-img" src="" alt=""></div>
+      <div class="cm-foot"><span id="cm-caption"></span><button id="cm-close2" class="btn-wide">닫기</button></div>
+    </div>
+  </div>
+
+  <!-- ================= Gallery lightbox modal ================= -->
+  <div id="gallery-modal" class="hidden" role="dialog" aria-modal="true">
+    <div class="pm-backdrop" id="gm-backdrop"></div>
+    <div class="gm-card">
+      <button id="gm-close" class="pm-close" aria-label="닫기">✕</button>
+      <div class="gm-img-wrap"><img id="gm-img" src="" alt=""><button id="gm-prev" class="gm-nav prev">‹</button><button id="gm-next" class="gm-nav next">›</button><span class="gm-count" id="gm-count">1 / 15</span></div>
+      <div class="gm-body"><small id="gm-cat">NOVA CITY ARCHIVE</small><h3 id="gm-title">—</h3><p id="gm-desc"></p><div class="gm-actions"><button id="gm-close2" class="btn-wide">닫기</button></div></div>
+    </div>
+  </div>
+
+  <!-- ================= Safehouse interior exploration modal ================= -->
+  <div id="safehouse-modal" class="hidden" role="dialog" aria-modal="true">
+    <div class="pm-backdrop" id="sh-backdrop"></div>
+    <div class="sh-card">
+      <button id="sh-close" class="pm-close" aria-label="닫기">✕</button>
+      <div class="sh-stage">
+        <img id="sh-img" class="sh-photo" src="" alt="">
+        <div id="sh-hotspots" class="sh-hotspots"></div>
+        <span id="sh-photo-label" class="sh-photo-label">PHOTO 1/3</span>
+        <button type="button" id="sh-next-photo" class="sh-next-photo">↻ 다음 사진</button>
+      </div>
+      <div class="sh-body">
+        <small id="sh-kicker">SAFEHOUSE</small>
+        <h3 id="sh-title">—</h3>
+        <p id="sh-desc"></p>
+        <div id="sh-thumbs" class="sh-thumbs"></div>
+        <div class="sh-actions">
+          <button type="button" id="sh-spawn" class="btn-wide pink">📍 리스폰/스폰 지점으로 지정</button>
+          <button type="button" id="sh-travel" class="btn-wide">🚶 여기서 시작 (이동)</button>
+          <button type="button" id="sh-close2" class="btn-wide">닫기</button>
+        </div>
+      </div>
+    </div>
+  </div>
 </div>
-<script type="module" src="js/main.js?v=1.2"></script>
+<script type="module" src="js/main.js?v=2.0"></script>
 </body>
 </html>

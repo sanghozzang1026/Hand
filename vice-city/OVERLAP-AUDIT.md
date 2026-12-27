@@ -1,6 +1,6 @@
-# SUNSET VICE · Layout & Overlap Audit (v1.2)
+# VANTA v2 · NOVA CITY Layout & Overlap Audit (v2.0)
 
-Deterministic layout audit (`auditLayout()` in `js/layout.js`) runs in the browser on every boot and is exposed at `window.__vice.audit`. Machine-readable copy: `work/vice_overlap_audit.json` (from the final QA run `work/vice_final_qa.json`).
+Deterministic layout audit (`auditLayout()` in `js/layout.js`) runs in the browser on every boot and is exposed at `window.__vice.audit`. Final machine-readable QA copy: `work/vanta_v2_qa.json` (key `audit`).
 
 ## Result — PASSED (0 overlaps)
 
@@ -8,17 +8,26 @@ Deterministic layout audit (`auditLayout()` in `js/layout.js`) runs in the brows
 |---|---|
 | Passed | **true** |
 | Overlaps | **0** |
-| Collider count | **961** (buildings 115 + garage 1 + streetlights 120 + boardwalk lamps 10 + palms 26 + benches 14 + lifeguards 4 + pier 3 + **667 prop colliders** [660 street props + 7 cast NPCs]) |
-| Collider-collider pairs checked | **461,280** |
-| Vehicle spawn count (player OBB + 22 vehicle OBBs) | 23 |
-| Spawn vs collider checks | **22,103** |
-| Mission zone vs collider checks | **9,610** |
-| **Total checks** | **493,246** |
-| Pedestrian paths | **40** (36 sidewalk loops + 4 boardwalk strollers) |
+| Collider count | **1,009** (기존 v1.2 961 + DOWNTOWN DISTRICT 48) |
+| Collider-collider pairs checked | **508,536** |
+| Vehicle spawn count | 23 |
+| Spawn vs collider checks | **23,207** |
+| Mission zone vs collider checks | **10,090** |
+| **Total checks** | **542,086** |
+| Buildings (legacy + downtown) | **146** = 117 legacy + 29 downtown towers |
+| Downtown towers | **29** (`glass` / `curved` / `stepped` / `residential`) |
+| Downtown colliders | **48** (towers 29 + park trees/pond/gazebo + parking + park objects) |
+| Street prop pack entries | **704** = 667 prop colliders (660 street props + 7 cast NPCs) + 37 flat non-colliding decals |
+| Pedestrian paths | **40** legacy paths (36 sidewalk loops + 4 boardwalk strollers) + 4 downtown block loops in NPC AI pool |
 | Min pedestrian path clearance | **0.394 m** (`ped-city-0` vs streetlight `light-0-0-n`) |
-| Street prop pack entries | **704** = 660 street-prop colliders + 7 cast-NPC colliders + 36 manhole road decals + 1 beach auto-lot pad decal (decals are flat, non-colliding) |
-| Prop types | traffic_light 30, street_sign 15, hydrant 76, mailbox 39, classic_lamp 40, modern_lamp 23, trash_wheel 53, trash_round 34, bollard 34, phone_booth 30, dumpster 19, utility_box 14, city_bench 39, bike_rack 32, cone 30, drum 14, sign_speed 45, sign_stop 38, sign_dne 25, sign_oneway 29, barricade 1, manhole 36, beach_lot 1, cast_npc 7 |
 
-Street props (signals, lamps, hydrants, signs, mailboxes, phone booths, newspaper boxes, benches, bike racks, trash bins, dumpsters, barriers, cones, bollards, utility boxes, drums) and all **7 VANTA cast NPCs** are placed by `generateProps()` in `js/props.js` **after** the base city, validated against every existing collider, vehicle spawn, mission zone and pedestrian path sample (with clearance margin), and then re-verified by `auditLayout()` together with the whole city.
+## DOWNTOWN DISTRICT Expansion
+- New bounds: `x 192.6 ~ 334`, `z -144 ~ +144` (`js/downtown_data.js`), slab height `0.15`.
+- 29 towers split across 4 blocks: `downtown-commercial-nw`, `downtown-commercial-ne`, `downtown-residential-sw`, `downtown-residential-se` (zones: `commercial`, `residential`, plus `mixed` tower data).
+- `VANTA CENTRAL PARK` (x 226, z 100; pond r 7.2, gazebo r 3.4, 16 trees, 4 benches), `NOVA MULTI-LEVEL PARKING` (x 299, z 92; hw 12, hd 16, 4 levels), `VANTA BOULEVARD` (z 0), `PARK AVENUE` (x 262), `plaza` (262, 0).
+- All downtown towers, park objects, parking structure and colliders are included in `auditLayout()` via `layout.downtown`; the result remains **0 overlaps** across all 542,086 checks.
 
-Landmark photo facades are mounted flush on existing building walls (no new colliders) and their 14 pedestrian interaction spots were checked for clearance — minimum 1.21 m from any collider (worst: `hospital`).
+## Notes
+- v1.2 base layout (beach, boardwalk, skyline, 14 landmarks, street prop pack, 7 cast NPCs, 8 vehicle display lot) is preserved unchanged; the east boundary wall at `x=192.4` was removed to open the boulevard into DOWNTOWN DISTRICT.
+- Landmark interaction spots remain clear of colliders; v2 mission collectibles were moved to landmark front spots (bank, hospital, office tower, store, restaurant) so they are physically reachable on foot.
+- `work/vanta_v2_qa.json` `audit` includes `passed: true`, `overlapCount: 0`, `totalChecks: 542086`, `colliderCount: 1009`, `downtownTowers: 29`, `downtownColliders: 48`.

@@ -1232,7 +1232,7 @@ const PED_OUTFITS = [
   // 4 Emma — white tank top, blue jeans, long blonde hair
   { top: 0xf0ede6, bottom: 0x3a527a, hair: 0xd6b77a, skin: 0xf0c6a6, longHair: true, tank: true },
   // 5 Officer Ryan — navy police uniform with black tactical vest & badge, sunglasses
-  { top: 0x1c2638, bottom: 0x151b28, hair: 0x221812, skin: 0xcf9874, vest: true, glass: true, cap: false, capColor: 0x16202f },
+  { top: 0x1c2638, bottom: 0x151b28, hair: 0x221812, skin: 0xcf9874, vest: true, glass: true, glassY: 0.030, glassW: 0.126, glassH: 0.026, cap: false, capColor: 0x16202f },
   // 6 Lucas — light shirt + blue 24/7 apron, cap
   { top: 0xc9ccd2, bottom: 0x23262f, hair: 0x5a3b24, skin: 0xdfa886, apron: true, apronColor: 0x254a7a, cap: true, capColor: 0x1b2740 },
   // ---- street-citizen variations (Miami / LA styles) ----
@@ -1291,6 +1291,11 @@ export function createPedestrian(seed = 0) {
     if (o.shorts) add(hip, box, m.shoe, 0, -0.62, 0.035, 0, 0, 0, 0.09, 0.16, 0.14);
     legs[key] = hip;
   }
+  // pelvis / waist core — bridges thighs to torso so the midriff never opens a hole (cast/NPC fix)
+  add(model, new THREE.CylinderGeometry(0.143, 0.151, 0.17, 16, 1, false), m.bottom, 0, 0.805, 0, 0, 0, 0, 1.03, 1, 0.68);
+  add(model, new THREE.SphereGeometry(0.144, 16, 10), m.bottom, 0, 0.740, 0, 0, 0, 0, 1.03, 0.74, 0.68);
+  const waistMat = (o.tank || o.crop) ? m.skin : m.top;
+  add(model, new THREE.CylinderGeometry(0.128, 0.138, 0.15, 16, 1, false), waistMat, 0, 0.905, 0, 0, 0, 0, 1.06, 1, 0.68);
   const body = new THREE.Group(); body.position.set(0, hipY, 0); model.add(body);
   add(body, new THREE.CapsuleGeometry(0.155, 0.25, 6, 12), m.top, 0, 0.27, 0, 0, 0, 0, 1.12, 1, 0.68);
   // ---- outfit details
@@ -1382,7 +1387,7 @@ export function createPedestrian(seed = 0) {
     add(head, box, m.white, 0, 0.118, 0.085, -0.28, 0, 0, 0.07, 0.03, 0.01);
     add(head, new THREE.CylinderGeometry(0.104, 0.108, 0.03, 12, 1, true), m.top, 0, 0.045, -0.01, 0, 0, 0);
   }
-  if (o.glass) add(head, box, m.glass, 0, 0.012, 0.094, 0, 0, 0, 0.135, 0.032, 0.02);
+  if (o.glass) add(head, box, m.glass, 0, o.glassY !== undefined ? o.glassY : 0.020, 0.094, 0, 0, 0, o.glassW || 0.135, o.glassH || 0.032, 0.02);
   if (o.goatee) add(head, UNIT_SPHERE_LO, m.hair, 0, -0.066, 0.082, 0, 0, 0, 0.036, 0.026, 0.022);
   // subtle eyes for non-shades faces
   if (!o.glass) for (const sx of [1, -1]) add(head, UNIT_SPHERE_LO, m.dark, sx * 0.034, 0.012, 0.090, 0, 0, 0, 0.011, 0.012, 0.008);
@@ -1428,8 +1433,8 @@ export function createCastNpc(id) {
   } else if (id === 'sophia') {
     for (const sx of [1, -1]) add(p.head, new THREE.TorusGeometry(0.024, 0.004, 6, 14), silver, sx * 0.102, -0.028, 0.0, 0, Math.PI / 2, 0); // hoop earrings
     add(p.body, new THREE.TorusGeometry(0.070, 0.006, 6, 16), gold, 0, 0.445, 0.03, Math.PI / 2 + 0.5, 0, 0); // chain necklace
-    add(p.body, UNIT_BOX, mat(0x262b3d), 0, 0.015, 0.0, 0, 0, 0, 0.330, 0.055, 0.225); // waistband
-    add(p.body, UNIT_BOX, mat(0xc9a227), 0, 0.02, 0.098, 0, 0, 0, 0.045, 0.036, 0.012); // belt buckle
+    add(p.model, UNIT_BOX, mat(0x262b3d), 0, 0.886, 0.0, 0, 0, 0, 0.308, 0.052, 0.202); // waistband on pelvis core
+    add(p.model, UNIT_BOX, mat(0xc9a227), 0, 0.886, 0.112, 0, 0, 0, 0.044, 0.034, 0.012); // belt buckle
   } else if (id === 'bradley') {
     add(p.body, UNIT_BOX, white, 0, 0.31, -0.112, 0, 0, 0, 0.115, 0.145, 0.014); // back varsity "A"
     add(p.body, UNIT_BOX, dark, 0, 0.31, -0.120, 0, 0, 0, 0.045, 0.085, 0.012);
@@ -1445,19 +1450,20 @@ export function createCastNpc(id) {
   } else if (id === 'emma') {
     add(p.body, new THREE.TorusGeometry(0.060, 0.0035, 6, 16), gold, 0, 0.455, 0.045, Math.PI / 2 + 0.5, 0, 0); // delicate necklace
     add(p.body, UNIT_SPHERE_LO, gold, 0, 0.405, 0.104, 0, 0, 0, 0.010, 0.010, 0.006); // pendant
-    add(p.body, UNIT_BOX, mat(0x39517a), 0, 0.035, 0, 0, 0, 0, 0.322, 0.055, 0.222); // denim waistband
-    add(p.body, UNIT_BOX, mat(0xc9a227), 0, 0.045, 0.098, 0, 0, 0, 0.04, 0.032, 0.012);
+    add(p.model, UNIT_BOX, mat(0x39517a), 0, 0.886, 0, 0, 0, 0, 0.308, 0.052, 0.202); // denim waistband on pelvis core
+    add(p.model, UNIT_BOX, mat(0xc9a227), 0, 0.886, 0.112, 0, 0, 0, 0.040, 0.032, 0.012);
   } else if (id === 'ryan') {
     add(p.body, UNIT_BOX, dark, 0.12, 0.43, 0.085, 0, 0, 0.35, 0.045, 0.11, 0.035); // shoulder radio
     add(p.body, UNIT_BOX, dark, 0.152, 0.53, 0.07, 0, 0, 0.2, 0.012, 0.15, 0.012); // radio antenna
     add(p.body, UNIT_BOX, mat(0xf0f3f5), 0.10, 0.345, 0.128, 0, 0, 0, 0.085, 0.028, 0.008); // POLICE strip
     add(p.body, UNIT_BOX, dark, 0.0, 0.50, 0.0, 0, 0, 0, 0.335, 0.032, 0.225); // vest collar
     for (const sx of [1, -1]) add(p.arms[sx === 1 ? 'L' : 'R'], UNIT_BOX, mat(0xd8c06a), 0, -0.30, 0.05, 0, 0, 0, 0.050, 0.050, 0.014); // sleeve patches
-    add(p.head, UNIT_BOX, dark, 0, 0.132, -0.004, 0, 0, 0, 0.16, 0.024, 0.18); // short cropped hair top
+    add(p.head, UNIT_BOX, dark, 0, 0.146, -0.010, 0, 0, 0, 0.168, 0.024, 0.184); // cropped hair / cap top raised clear of the face
+    add(p.head, UNIT_BOX, mat(0xf0f3f5), 0, 0.122, 0.092, -0.08, 0, 0, 0.070, 0.012, 0.014); // cap brim highlight
   } else if (id === 'lucas') {
     add(p.body, UNIT_BOX, white, -0.085, 0.35, 0.108, 0, 0, 0.06, 0.075, 0.030, 0.010); // name tag
     add(p.body, UNIT_BOX, dark, -0.085, 0.35, 0.114, 0, 0, 0.06, 0.050, 0.012, 0.008);
-    add(p.body, UNIT_BOX, mat(0x254a7a), 0, 0.03, 0.0, 0, 0, 0, 0.33, 0.05, 0.23);
+    add(p.model, UNIT_BOX, mat(0x254a7a), 0, 0.886, 0.0, 0, 0, 0, 0.308, 0.050, 0.202);
     add(p.head, new THREE.TorusGeometry(0.045, 0.006, 5, 12, Math.PI), white, 0, 0.052, 0.088, 0.1, 0, 0); // smile hint
   }
   return p;

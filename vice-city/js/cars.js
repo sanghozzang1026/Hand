@@ -126,8 +126,24 @@ export function resolveCarStatic(car, colliders) {
 }
 
 export function clampCarBounds(car) {
-  const BX_MIN = -268, BX_MAX = 191.0, BZ_CITY = 161.0, BZ_BEACH = 176.0, EDGE_X = -191.0;
+  const BX_MIN = -268, BX_MAX = 331.0, BZ_CITY = 161.0, BZ_BEACH = 176.0, EDGE_X = -191.0;
   let hit = null;
+  if (car.x > 191.0) {
+    // DOWNTOWN DISTRICT extension bounds
+    if (car.x > BX_MAX) {
+      const impact = Math.max(0, car.vx);
+      car.x = BX_MAX; if (car.vx > 0) car.vx *= -0.18;
+      if (impact > 1.5) hit = { impact, nx: -1, nz: 0, collider: { id: 'bound-downtown-east' } };
+    }
+    if (car.z > 141.0) {
+      const impact = Math.max(0, car.vz); car.z = 141.0; if (car.vz > 0) car.vz *= -0.18;
+      if (!hit && impact > 1.5) hit = { impact, nx: 0, nz: -1, collider: { id: 'bound-downtown-south' } };
+    } else if (car.z < -141.0) {
+      const impact = Math.max(0, -car.vz); car.z = -141.0; if (car.vz < 0) car.vz *= -0.18;
+      if (!hit && impact > 1.5) hit = { impact, nx: 0, nz: 1, collider: { id: 'bound-downtown-north' } };
+    }
+    return hit;
+  }
   if (car.x > BX_MAX) {
     const impact = Math.max(0, car.vx);
     car.x = BX_MAX; if (car.vx > 0) car.vx *= -0.18;

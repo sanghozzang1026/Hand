@@ -23,6 +23,10 @@ precision highp float;
 varying vec3 vDir;
 uniform float uTime;
 uniform vec3 uSunDir;
+uniform vec3 uSunColor;
+uniform float uDay;
+uniform float uOvercast;
+uniform float uSeasonTint;
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float noise(vec2 p) {
   vec2 i = floor(p), f = fract(p);
@@ -38,32 +42,54 @@ float fbm(vec2 p) {
 void main() {
   vec3 dir = normalize(vDir);
   float h = clamp(dir.y, -0.1, 1.0);
-  vec3 col = mix(vec3(1.0, 0.52, 0.36), vec3(0.98, 0.31, 0.52), smoothstep(0.0, 0.13, h));
-  col = mix(col, vec3(0.56, 0.19, 0.69), smoothstep(0.10, 0.35, h));
-  col = mix(col, vec3(0.17, 0.09, 0.42), smoothstep(0.32, 0.64, h));
-  col = mix(col, vec3(0.03, 0.025, 0.13), smoothstep(0.60, 0.97, h));
+  // dusk / sunset palette (v1 signature look)
+  vec3 dusk = mix(vec3(1.0, 0.52, 0.36), vec3(0.98, 0.31, 0.52), smoothstep(0.0, 0.13, h));
+  dusk = mix(dusk, vec3(0.56, 0.19, 0.69), smoothstep(0.10, 0.35, h));
+  dusk = mix(dusk, vec3(0.17, 0.09, 0.42), smoothstep(0.32, 0.64, h));
+  dusk = mix(dusk, vec3(0.03, 0.025, 0.13), smoothstep(0.60, 0.97, h));
+  // daytime Miami palette
+  vec3 day = mix(vec3(0.64, 0.83, 0.96), vec3(0.33, 0.64, 0.93), smoothstep(0.0, 0.24, h));
+  day = mix(day, vec3(0.12, 0.40, 0.82), smoothstep(0.22, 0.70, h));
+  day = mix(day, vec3(0.045, 0.18, 0.52), smoothstep(0.68, 1.0, h));
+  // nighttime palette
+  vec3 night = mix(vec3(0.05, 0.06, 0.16), vec3(0.018, 0.028, 0.10), smoothstep(0.0, 0.3, h));
+  night = mix(night, vec3(0.006, 0.010, 0.045), smoothstep(0.3, 0.95, h));
+  float dayMix = smoothstep(0.38, 0.82, uDay);
+  float duskMix = (1.0 - dayMix) * smoothstep(0.02, 0.40, uDay);
+  vec3 col = mix(night, dusk, duskMix);
+  col = mix(col, day, dayMix);
+  // subtle seasonal warmth (subtropical: never snow)
+  col = mix(col, col * vec3(1.04, 1.0, 0.94), uSeasonTint * 0.25 * dayMix);
+  // overcast / storm desaturation
+  vec3 gray = mix(vec3(0.055, 0.062, 0.085), vec3(0.42, 0.47, 0.54), dayMix);
+  col = mix(col, gray, clamp(uOvercast * 0.86, 0.0, 0.9));
   vec3 sd = normalize(uSunDir);
   float s = max(dot(dir, sd), 0.0);
-  vec3 sunCol = vec3(1.0, 0.72, 0.38);
-  col += sunCol * (pow(s, 1400.0) * 4.6 + pow(s, 320.0) * 0.55 + pow(s, 24.0) * 0.26 + pow(s, 5.0) * 0.09);
-  // cirrus clouds projected near horizon
+  float sunVis = (1.0 - uOvercast * 0.88) * smoothstep(-0.05, 0.10, sd.y);
+  col += uSunColor * sunVis * (pow(s, 1400.0) * 4.6 + pow(s, 320.0) * 0.55 + pow(s, 24.0) * 0.26 + pow(s, 5.0) * 0.09);
+  // moon disc at night
+  float moonVis = (1.0 - dayMix) * (1.0 - duskMix) * (1.0 - uOvercast * 0.8) * smoothstep(-0.05, 0.12, sd.y);
+  col += vec3(0.82, 0.88, 1.0) * moonVis * (pow(s, 1900.0) * 2.2 + pow(s, 260.0) * 0.28 + pow(s, 20.0) * 0.09);
+  // clouds projected near horizon — heavier with overcast weather
   vec2 uv = dir.xz / (abs(dir.y) + 0.16);
   float c1 = fbm(uv * 1.25 + vec2(uTime * 0.004, 0.0));
   float c2 = fbm(uv * 3.1 + vec2(-uTime * 0.007, 1.7));
-  float band = smoothstep(0.46, 0.74, c1 * 0.62 + c2 * 0.38);
-  float mask = band * smoothstep(-0.01, 0.10, dir.y) * (1.0 - smoothstep(0.52, 0.92, dir.y));
-  vec3 cloudCol = mix(vec3(0.22, 0.09, 0.36), vec3(1.0, 0.47, 0.42), clamp(s * 1.7 + 0.22, 0.0, 1.0));
-  col = mix(col, cloudCol, mask * 0.72);
-  col += sunCol * mask * pow(s, 6.0) * 0.45;
+  float cloudThresh = mix(0.46, 0.16, clamp(uOvercast, 0.0, 1.0));
+  float band = smoothstep(cloudThresh, cloudThresh + 0.28, c1 * 0.62 + c2 * 0.38);
+  float mask = band * smoothstep(-0.01, 0.10, dir.y) * (1.0 - smoothstep(0.62, 0.96, dir.y));
+  vec3 cloudCol = mix(mix(vec3(0.14, 0.07, 0.26), vec3(1.0, 0.47, 0.42), clamp(s * 1.7 + 0.22, 0.0, 1.0)), vec3(0.5, 0.54, 0.62) * (0.25 + dayMix * 0.8), clamp(uOvercast * 0.78, 0.0, 0.88));
+  col = mix(col, cloudCol, mask * mix(0.72, 0.97, clamp(uOvercast, 0.0, 1.0)));
+  col += uSunColor * mask * pow(s, 6.0) * 0.45 * sunVis;
   // high-altitude streaks
   float streak = smoothstep(0.58, 0.9, fbm(vec2(dir.x * 5.0 + uTime * 0.01, dir.z * 1.8))) * smoothstep(0.2, 0.4, dir.y) * (1.0 - smoothstep(0.55, 0.85, dir.y));
-  col = mix(col, vec3(0.72, 0.38, 0.68), streak * 0.35);
-  // stars
+  col = mix(col, vec3(0.72, 0.38, 0.68), streak * 0.35 * (1.0 - uOvercast));
+  // stars (night & clear-to-partly-cloudy only)
   vec2 sp = dir.xz / (dir.y + 0.45) * 210.0;
-  float st = step(0.9975, hash(floor(sp))) * smoothstep(0.34, 0.72, dir.y);
-  col += vec3(0.92, 0.86, 1.0) * st * (0.55 + 0.45 * sin(uTime * 2.0 + hash(floor(sp)) * 20.0));
+  float st = step(0.9975, hash(floor(sp))) * smoothstep(0.20, 0.62, dir.y);
+  float starVis = (1.0 - clamp(uDay * 1.15, 0.0, 1.0)) * (1.0 - uOvercast * 0.88);
+  col += vec3(0.92, 0.86, 1.0) * st * starVis * (0.55 + 0.45 * sin(uTime * 2.0 + hash(floor(sp)) * 20.0));
   // below horizon soft fill
-  if (dir.y < 0.0) col = mix(col, vec3(0.16, 0.08, 0.24), smoothstep(0.0, -0.18, dir.y));
+  if (dir.y < 0.0) col = mix(col, mix(vec3(0.16, 0.08, 0.24), vec3(0.08, 0.11, 0.16), dayMix), smoothstep(0.0, -0.18, dir.y));
   gl_FragColor = vec4(col, 1.0);
 }
 `;
@@ -81,6 +107,8 @@ precision highp float;
 varying vec3 vWorld;
 uniform float uTime;
 uniform float uDetail;
+uniform float uWeather;
+uniform float uStorm;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float noise(vec2 p) {
   vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -89,8 +117,9 @@ float noise(vec2 p) {
 void main() {
   vec2 p = vWorld.xz; // p.x = world X, p.y = world Z
   float shoreMix = smoothstep(-900.0, -280.0, p.x); // 0 far ocean, 1 at shore
-  float w1 = sin(p.x * 0.16 + p.y * 0.10 + uTime * 0.85) * 0.5 + 0.5;
-  float w2 = sin(p.x * 0.48 - p.y * 0.31 + uTime * 1.55) * 0.5 + 0.5;
+  float waveAmp = 1.0 + uStorm * 1.15;
+  float w1 = sin(p.x * 0.16 + p.y * 0.10 + uTime * 0.85 * (1.0 + uStorm * 0.5)) * 0.5 + 0.5;
+  float w2 = sin(p.x * 0.48 - p.y * 0.31 + uTime * 1.55 * (1.0 + uStorm * 0.4)) * 0.5 + 0.5;
   float n = noise(p * 0.09 + vec2(uTime * 0.05, -uTime * 0.03));
   float ripple = sin(p.x * 1.35 + p.y * 2.55 + uTime * 2.2) * 0.5 + 0.5;
   vec3 farCol = vec3(0.27, 0.14, 0.42);
@@ -98,7 +127,8 @@ void main() {
   vec3 shoreCol = vec3(0.045, 0.40, 0.47);
   vec3 col = mix(farCol, midCol, shoreMix);
   col = mix(col, shoreCol, shoreMix * shoreMix * 0.75);
-  col += vec3(0.55, 0.34, 0.62) * (w1 * 0.15 + w2 * 0.08 + n * 0.10) * (0.35 + 0.65 * shoreMix);
+  col *= mix(vec3(1.0), vec3(0.62, 0.68, 0.74), clamp(uWeather * 0.5, 0.0, 0.55));
+  col += vec3(0.55, 0.34, 0.62) * waveAmp * (w1 * 0.15 + w2 * 0.08 + n * 0.10) * (0.35 + 0.65 * shoreMix);
   // horizon band reflects sunset
   float horiz = 1.0 - smoothstep(-1500.0, -320.0, p.x);
   col = mix(col, vec3(0.95, 0.46, 0.50), horiz * 0.42);
@@ -111,8 +141,8 @@ void main() {
   col += vec3(1.0, 0.55, 0.38) * path * 0.22 * shoreMix * westness;
   // shoreline foam
   float edge = -275.2 + sin(p.y * 0.22 + uTime * 1.05) * 1.05 + sin(p.y * 0.79 - uTime * 0.65) * 0.42;
-  float foam = smoothstep(2.5, 0.0, abs(p.x - edge)) * (0.52 + 0.48 * sin(p.y * 0.9 + uTime * 1.7));
-  float foam2 = smoothstep(1.2, 0.0, abs(p.x - (edge + 3.4 + sin(p.y * 0.31 + uTime * 0.8) * 0.8))) * 0.35;
+  float foam = smoothstep(2.5 + uStorm * 2.2, 0.0, abs(p.x - edge)) * (0.52 + 0.48 * sin(p.y * 0.9 + uTime * 1.7));
+  float foam2 = smoothstep(1.2 + uStorm * 1.5, 0.0, abs(p.x - (edge + 3.4 + sin(p.y * 0.31 + uTime * 0.8) * 0.8))) * (0.35 + uStorm * 0.25);
   col = mix(col, vec3(0.98, 0.93, 0.94), clamp(foam + foam2, 0.0, 1.0) * 0.78);
   gl_FragColor = vec4(col, 1.0);
 }
@@ -122,7 +152,11 @@ function makeSkyMaterial(sunDir, time = 0) {
   const sd = new THREE.Vector3(...sunDir).normalize();
   return new THREE.ShaderMaterial({
     vertexShader: SKY_VERT, fragmentShader: SKY_FRAG,
-    uniforms: { uTime: { value: time }, uSunDir: { value: sd } },
+    uniforms: {
+      uTime: { value: time }, uSunDir: { value: sd },
+      uSunColor: { value: new THREE.Color(1.0, 0.72, 0.38) },
+      uDay: { value: 0.42 }, uOvercast: { value: 0.0 }, uSeasonTint: { value: 0.5 },
+    },
     side: THREE.BackSide, depthWrite: false, depthTest: true, fog: false, toneMapped: false,
   });
 }
@@ -306,7 +340,7 @@ export function createWorld(renderer, scene, layout, qualityId = 'high') {
   // ---------- Ocean
   const waterMat = new THREE.ShaderMaterial({
     vertexShader: WATER_VERT, fragmentShader: WATER_FRAG,
-    uniforms: { uTime: { value: 0 }, uDetail: { value: quality.water || 1 } },
+    uniforms: { uTime: { value: 0 }, uDetail: { value: quality.water || 1 }, uWeather: { value: 0 }, uStorm: { value: 0 } },
     fog: false, toneMapped: false,
   });
   const waterGeo = new THREE.PlaneGeometry(3400, 3400, 1, 1);
@@ -354,9 +388,10 @@ export function createWorld(renderer, scene, layout, qualityId = 'high') {
   }
 
   // ---------- Boundary low walls (visual only; physics clamps at the same line)
+  // East wall is intentionally left open: it is the gateway into the expanded DOWNTOWN DISTRICT (x 196..336).
   const wallMat = new THREE.MeshStandardMaterial({ color: 0xbcb5cf, roughness: 0.8 });
   const wallNeon = [];
-  for (const [x, z, sx, sz] of [[192.4, 0, 0.4, 324], [0, -162.3, 384, 0.4], [0, 162.3, 384, 0.4]]) {
+  for (const [x, z, sx, sz] of [[0, -162.3, 384, 0.4], [0, 162.3, 384, 0.4]]) {
     const m = new THREE.Mesh(new THREE.BoxGeometry(sx, 0.85, sz), wallMat);
     m.position.set(x, 0.425, z); m.castShadow = false; m.receiveShadow = true; scene.add(m);
     if (sx > sz) wallNeon.push({ x, y: 0.9, z: z + (z > 0 ? -0.14 : 0.14), sx: sx, sy: 0.07, sz: 0.08, color: 0x27f4ff });
@@ -654,6 +689,16 @@ export function createWorld(renderer, scene, layout, qualityId = 'high') {
   const trunkMesh = new THREE.InstancedMesh(palmTrunkGeo, trunkMat, layout.palms.length);
   const frondGeo = makeFrondGeometry();
   const frondMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.02, side: THREE.DoubleSide, color: 0xd9ffd2 });
+  // wind sway (weather / tropical storm) — vertex displacement driven by world.update
+  frondMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = { value: 0 };
+    shader.uniforms.uWind = { value: 0.25 };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uTime; uniform float uWind;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifdef USE_INSTANCING\n  float wPh = uTime * 1.7 + instanceMatrix[3].x * 0.17 + instanceMatrix[3].z * 0.11;\n  float wS = smoothstep(0.1, 3.9, position.z);\n  transformed.x += sin(wPh + position.z * 0.6) * uWind * 0.36 * wS;\n  transformed.y += cos(wPh * 0.8 + position.z * 0.5) * uWind * 0.13 * wS;\n#endif');
+    frondMat.userData.shader = shader;
+  };
+  frondMat.needsUpdate = true;
   const FRONDS_PER = 11;
   const frondMesh = new THREE.InstancedMesh(frondGeo, frondMat, layout.palms.length * FRONDS_PER);
   const dq = new THREE.Quaternion(), dq2 = new THREE.Quaternion(), eul = new THREE.Euler();
@@ -736,12 +781,19 @@ export function createWorld(renderer, scene, layout, qualityId = 'high') {
 
   // ---------- Title/menu pointer & quality state
   let currentQuality = qualityId;
+  let envState = {
+    skyDir: sunDir.clone(), skyColor: new THREE.Color(1.0, 0.72, 0.38), day: 0.42, overcast: 0.0, seasonTint: 0.5,
+    sunIntensity: 2.95, sunColor: new THREE.Color(0xffb072), hemiSky: new THREE.Color(0xffc4ae), hemiGround: new THREE.Color(0x34225c),
+    hemiIntensity: 1.15, fillIntensity: 0.68, fillColor: new THREE.Color(0x8a78ff), fogColor: new THREE.Color(0xd07898), fogDensity: quality.fogNear,
+    wetness: 0.0, wind: 0.25, night: 0.0, waterWeather: 0.0, storm: 0.0, glowScale: 1.0, exposure: 1.16,
+  };
   function applyQuality(qId) {
     const q = QUALITY_PRESETS[qId]; if (!q) return;
     currentQuality = q.id;
-    scene.fog.density = q.fogNear;
+    envState.fogDensity = q.fogNear;
+    scene.fog.density = envState.fogDensity;
     waterMat.uniforms.uDetail.value = q.water || 1;
-    glowMat.opacity = 0.78 * q.glow;
+    glowMat.opacity = 0.78 * q.glow * envState.glowScale;
     glowMat.size = 5.6;
     sunLight.castShadow = q.shadows;
     if (q.shadows) {
@@ -750,30 +802,80 @@ export function createWorld(renderer, scene, layout, qualityId = 'high') {
         if (sunLight.shadow.map) { sunLight.shadow.map.dispose(); sunLight.shadow.map = null; }
       }
     }
-    hemi.intensity = q.id === 'low' ? 1.3 : 1.15;
+    hemi.intensity = (q.id === 'low' ? 1.3 : 1.15) * envState.hemiIntensity;
     renderer.shadowMap.enabled = q.shadows;
     renderer.shadowMap.needsUpdate = true;
   }
+  function applyEnv(next = {}) {
+    Object.assign(envState, next);
+    if (next.skyDir) envState.skyDir = next.skyDir.clone().normalize();
+    if (next.sunColor) envState.sunColor = next.sunColor.clone();
+    if (next.hemiSky) envState.hemiSky = next.hemiSky.clone();
+    if (next.hemiGround) envState.hemiGround = next.hemiGround.clone();
+    if (next.fillColor) envState.fillColor = next.fillColor.clone();
+    if (next.fogColor) envState.fogColor = next.fogColor.clone();
+    const q = QUALITY_PRESETS[currentQuality] || QUALITY_PRESETS.high;
+    skyMat.uniforms.uSunDir.value.copy(envState.skyDir).normalize();
+    skyMat.uniforms.uSunColor.value.copy(envState.skyColor);
+    skyMat.uniforms.uDay.value = envState.day;
+    skyMat.uniforms.uOvercast.value = envState.overcast;
+    skyMat.uniforms.uSeasonTint.value = envState.seasonTint;
+    sunLight.intensity = envState.sunIntensity;
+    sunLight.color.copy(envState.sunColor);
+    hemi.color.copy(envState.hemiSky);
+    hemi.groundColor.copy(envState.hemiGround);
+    hemi.intensity = (q.id === 'low' ? 1.3 : 1.15) * envState.hemiIntensity;
+    fill.intensity = envState.fillIntensity;
+    fill.color.copy(envState.fillColor);
+    scene.fog.color.copy(envState.fogColor);
+    scene.fog.density = envState.fogDensity;
+    renderer.toneMappingExposure = envState.exposure;
+    // wet asphalt reflections
+    baseMat.roughness = 0.90 - envState.wetness * 0.72;
+    baseMat.metalness = 0.08 + envState.wetness * 0.62;
+    baseMat.color.setRGB(0.85 - envState.wetness * 0.14, 0.83 - envState.wetness * 0.12, 0.93 - envState.wetness * 0.10);
+    baseMat.envMapIntensity = 0.4 + envState.wetness * 1.4;
+    // window/neon glow at night & overcast
+    const night = envState.night;
+    for (const id in styleMats) {
+      const m = styleMats[id];
+      m.emissiveIntensity = 0.22 + night * 1.45 + envState.overcast * 0.12;
+      m.envMapIntensity = (GLASSY.has(id) ? 0.85 : 0.35) + envState.wetness * 0.35;
+    }
+    waterMat.uniforms.uWeather.value = envState.waterWeather;
+    waterMat.uniforms.uStorm.value = envState.storm;
+    glowMat.opacity = 0.42 * q.glow * envState.glowScale + 0.48 * q.glow * envState.glowScale * night;
+    if (frondMat.userData.shader) {
+      frondMat.userData.shader.uniforms.uWind.value = envState.wind;
+      frondMat.userData.shader.uniforms.uTime.value = 0;
+    }
+  }
   applyQuality(qualityId);
+  applyEnv({});
 
   const focus = new THREE.Vector3();
   function update(dt, time, focusPos) {
     skyMat.uniforms.uTime.value = time;
     waterMat.uniforms.uTime.value = time;
+    if (frondMat.userData.shader) {
+      frondMat.userData.shader.uniforms.uTime.value = time;
+      frondMat.userData.shader.uniforms.uWind.value = envState.wind;
+    }
     if (focusPos) focus.copy(focusPos);
-    sunLight.position.set(focus.x + sunDir.x * 170, 62 + sunDir.y * 170, focus.z + sunDir.z * 170);
+    const sd = envState.skyDir;
+    sunLight.position.set(focus.x + sd.x * 170, Math.max(40, sd.y * 170 + 62), focus.z + sd.z * 170);
     sunLight.target.position.set(focus.x, 0, focus.z);
     sunLight.target.updateMatrixWorld();
     // subtle neon breathing on signs
-    const pulse = 0.86 + 0.14 * Math.sin(time * 2.1);
     for (let i = 0; i < signMats.length; i++) signMats[i].color.setScalar(0.82 + 0.18 * Math.sin(time * 1.7 + i * 1.3));
   }
 
   return {
     sky, water, waterMat, sunLight, hemi, fill, glowPoints, glowTex, poolTex, underTex,
-    styleMats, facades, roofMat, pavement: { asphaltTex, sidewalkTex },
-    signMats, neonMesh, applyQuality, update,
+    styleMats, facades, roofMat, pavement: { asphaltTex, sidewalkTex }, baseMat, roadBase,
+    signMats, neonMesh, applyQuality, applyEnv, update,
     get quality() { return currentQuality; },
+    get envState() { return envState; },
     disposeEnv() { if (envRT) envRT.dispose(); },
   };
 }

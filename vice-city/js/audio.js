@@ -71,6 +71,23 @@ export class GameAudio {
         o1.start(); o2.start();
         this.siren = { o1, o2, bp, g };
       }
+      // ---- city ambience loop (ocean / distant city hum)
+      {
+        const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
+        const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 420; lp.Q.value = 0.4;
+        const g = ctx.createGain(); g.gain.value = 0;
+        src.connect(lp); lp.connect(g); g.connect(this.sfx); src.start();
+        this.ambience = { src, lp, g };
+      }
+      // ---- rain loop
+      {
+        const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
+        const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1800; hp.Q.value = 0.5;
+        const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 7200;
+        const g = ctx.createGain(); g.gain.value = 0;
+        src.connect(hp); hp.connect(lp); lp.connect(g); g.connect(this.sfx); src.start();
+        this.rain = { src, hp, lp, g };
+      }
       this.unlocked = true;
       ctx.resume().catch(() => {});
       this.startBgm();
@@ -206,6 +223,29 @@ export class GameAudio {
     this._noise({ dur: 0.55, gain: 0.16, type: 'bandpass', freq: 500, freqEnd: 3200, q: 0.9, attack: 0.05 });
   }
   uiClick() { this._tone({ type: 'triangle', f0: 880, f1: 660, dur: 0.07, gain: 0.07 }); }
+  dialogBlip() { this._tone({ type: 'triangle', f0: 720, f1: 860, dur: 0.045, gain: 0.035 }); }
+  footstep(surface = 'street') {
+    const sand = surface === 'sand' || surface === 'boardwalk';
+    this._noise({ dur: sand ? 0.075 : 0.055, gain: sand ? 0.055 : 0.075, type: sand ? 'lowpass' : 'bandpass', freq: sand ? 520 : 980, q: sand ? 0.5 : 1.1 });
+    this._tone({ type: 'sine', f0: 72, f1: 48, dur: 0.05, gain: sand ? 0.025 : 0.04 });
+  }
+  thunder() {
+    this._noise({ dur: 1.9, gain: 0.42, type: 'lowpass', freq: 180, freqEnd: 42, q: 0.6, attack: 0.03 });
+    this._noise({ dur: 0.38, gain: 0.24, type: 'bandpass', freq: 820, freqEnd: 180, q: 0.7 });
+    this._tone({ type: 'sine', f0: 58, f1: 24, dur: 1.4, gain: 0.3, attack: 0.04 });
+  }
+  updateAmbience({ rain = 0, wind = 0.2, sea = 0.4 } = {}) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    if (this.rain) {
+      this.rain.g.gain.setTargetAtTime(Math.max(0, Math.min(1, rain)) * 0.2, t, 0.25);
+      this.rain.lp.frequency.setTargetAtTime(7200 - Math.min(1, wind) * 2600, t, 0.2);
+    }
+    if (this.ambience) {
+      this.ambience.g.gain.setTargetAtTime((0.045 + wind * 0.045) * Math.max(0.25, sea), t, 0.35);
+      this.ambience.lp.frequency.setTargetAtTime(380 + wind * 420, t, 0.3);
+    }
+  }
 
   // ---- synthwave BGM sequencer (Am – F – C – G, 104 BPM)
   startBgm() {

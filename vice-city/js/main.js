@@ -1,6 +1,6 @@
 // SUNSET VICE — main orchestrator: boot, simulation, missions, wanted/police, camera, input, debug hooks
 import * as THREE from '../vendor/three.module.min.js';
-import { WORLD, VEHICLE_DEFS, VEHICLE_LIST, QUALITY_PRESETS, MISSION_DEFS, PAINTS, PRICES, CAST } from './config.js';
+import { WORLD, VEHICLE_DEFS, VEHICLE_LIST, QUALITY_PRESETS, MISSION_DEFS, PAINTS, PRICES, CAST, EXPRESSIONS, EXPRESSION_KR } from './config.js';
 import {
   buildLayout, auditLayout, groundHeight, samplePedPath, spawnVsCollider, circleVsObb, colliderVsCollider, pointToCollider,
 } from './layout.js';
@@ -16,6 +16,14 @@ import { createMarkerSystem } from './markers.js';
 import { createFX } from './fx.js';
 import { GameAudio } from './audio.js';
 import { createUI } from './ui.js';
+import { createDowntown } from './downtown.js';
+import { createWorldSim, WEATHERS, WEATHER_LIST, SEASONS } from './worldsim.js';
+import { createNpcAI } from './npc_ai.js';
+import { createStorySystem } from './story.js';
+import { createMissionSystem } from './missions.js';
+import { createEconomy } from './economy.js';
+import { createSaveSystem } from './save.js';
+import { createGallery } from './gallery.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -25,6 +33,8 @@ const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r()));
 
 let renderer, scene, camera, world, fx, markers, playerChar, ui, layout, audit;
 let viewerKey, viewerRim, viewerFill, propsSys, landmarkSys = null;
+let worldSim = null, downtown = null, npcAI = null, storySys = null, missionSys = null, economySys = null, saveSys = null, gallerySys = null;
+let envUiBound = false, hudEnvCache = { at: 0, text: '' };
 let maleChar = null, femaleChar = null;
 const chars = {};
 let splashEnded = false, splashStartTime = (typeof performance !== 'undefined' ? performance.now() : 0);
@@ -64,8 +74,8 @@ const state = {
   islandHintShown: false,
   character: 'female', splashDone: false, bootReady: false,
   castCd: { ryan: 0, bradley: 0, emma: 0, lucas: -1 },
-  castNpcs: [], npcLineup: false, pickVehicle: 'supercar', summonedCar: null, vehicleLineup: false,
-  placeModal: null,
+  castNpcs: [], npcLineup: false, pickVehicle: 'supercar', summonedCar: null, ownedSummoned: null, vehicleLineup: false,
+  placeModal: null, loadedSave: false, footT: 0, envRefreshT: 0,
 };
 const castById = (id) => CAST.find((c) => c.id === id);
 function showCast(id, side = 'left', opts = {}) {
@@ -155,6 +165,7 @@ function toggleBgm() {
 // ---------------------------------------------------------------- quality / camera / menu handlers
 const PED_COUNT_BY_QUALITY = { low: 16, medium: 24, high: 32, ultra: 40 };
 function applyPedQuality(qId = state.quality) {
+  if (npcAI) { npcAI.setQuality(qId); state.pedActive = npcAI.activeCount; return; }
   const n = Math.min(state.peds.length, PED_COUNT_BY_QUALITY[qId] || 32);
   state.pedActive = n;
   state.peds.forEach((ped, i) => { ped.active = i < n; ped.model.group.visible = ped.active; });
@@ -165,11 +176,13 @@ function setQuality(qId, silent = false) {
   applyPedQuality(qId);
   try { localStorage.setItem('sunset-vice-quality', qId); } catch (e) {}
   world.applyQuality(qId);
+  if (downtown) downtown.setQuality(qId);
+  if (worldSim) { worldSim.state.dirty = true; }
   if (fx) fx.setQuality(QUALITY_PRESETS[qId]);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, QUALITY_PRESETS[qId].pixelRatio));
   onResize();
   ui.setQualityUI(qId);
-  if (!silent) ui.toast(`그래픽 프리셋: ${qId.toUpperCase()}`, '', 1600);
+  if (!silent) { ui.toast(`그래픽 프리셋: ${qId.toUpperCase()} · NPC ${QUALITY_PRESETS[qId].npcs}명`, '', 1600); if (saveSys) saveSys.requestSave('quality'); }
 }
 function cycleCamera() {
   state.cameraMode = (state.cameraMode + 1) % 3;
@@ -207,6 +220,8 @@ function setCharacter(id, silent = false) {
     refreshHud(0.016, true);
     renderer.render(scene, camera);
   }
+  if (economySys) economySys.applyOutfitToChar(next);
+  if (!silent && saveSys) saveSys.requestSave('character');
   return next;
 }
 function positionTitleCharacter(dt = 0.016) {
@@ -244,9 +259,12 @@ function addCash(amount, reason = '') {
   state.cash += amount;
   ui.setCash(state.cash, true);
   if (ui.isDrawerOpen()) updateGarageUI();
+  if (economySys && ui.isDrawerOpen()) economySys.renderUI();
+  if (saveSys) saveSys.requestSave('cash');
 }
 function pointInDrivable(x, z) {
-  if (x < -267 || x > 190.5) return false;
+  if (x < -267 || x > 331.5) return false;
+  if (x > 191) return Math.abs(z) <= 141.5; // DOWNTOWN DISTRICT extension (x 192..334, z ±144)
   if (Math.abs(z) > 174.5) return false;
   if (Math.abs(z) > 160.5 && x > -191) return false;
   return true;
@@ -306,10 +324,14 @@ function findFreeCarSpotNear(px, pz) {
 }
 function isPlayerSpotFree(x, z) {
   // bounds
-  if (x > 191 || x < -270) return false;
-  if (Math.abs(z) > 175.5) return false;
-  if (Math.abs(z) > 161.2 && x > -191) return false;
-  if (Math.abs(z) > 4.1 && x < -212.2) return false;
+  if (x < -270) return false;
+  if (x > 191) {
+    if (x > 331.5 || Math.abs(z) > 141.5) return false;
+  } else {
+    if (Math.abs(z) > 175.5) return false;
+    if (Math.abs(z) > 161.2 && x > -191) return false;
+    if (Math.abs(z) > 4.1 && x < -212.2) return false;
+  }
   const circ = { shape: 'circle', x, z, r: 0.48 };
   for (const col of layout.colliders) {
     const dx = Math.abs(col.x - x), dz = Math.abs(col.z - z);
@@ -346,10 +368,12 @@ function applyPaint(idx) {
   state.cash -= PRICES.paint;
   state.paintIndex = idx;
   if (state.ownedNeon) state.ownedNeon.model.setPaint(PAINTS[idx].color);
+  if (economySys) economySys.syncPaint('supercar', idx);
   ui.setCash(state.cash, true);
   updateGarageUI();
   audio.uiClick(); audio.money(150);
   ui.toast(`🎨 SUPER CAR 도색 완료 — ${PAINTS[idx].name} (-$${PRICES.paint})`, 'gold', 2600);
+  if (saveSys) saveSys.requestSave('paint');
 }
 function summonSportsCar() {
   const type = state.pickVehicle || 'supercar';
@@ -451,6 +475,9 @@ function busted() {
     finishMission('fail', '🚔 경찰에게 체포되었습니다! 생존 실패');
     return;
   }
+  if (missionSys && missionSys.current && missionSys.currentDef && missionSys.currentDef.failureConditions && missionSys.currentDef.failureConditions.busted) {
+    missionSys.fail('경찰에게 체포됨');
+  }
   const fine = Math.min(state.cash, 300 + state.wanted * 150);
   state.cash -= fine; ui.setCash(state.cash, true);
   if (state.driving) {
@@ -459,14 +486,17 @@ function busted() {
     state.driving = null; state.player.onFoot = true;
     playerChar.setVisible(true); ui.setMode(true);
   }
-  const sx = 26.5, sz = -6.5;
-  Object.assign(state.player, { x: sx, z: sz, y: groundHeight(sx, sz), yOff: 0, vy: 0, grounded: true, vx: 0, vz: 0, speed: 0, yaw: 0 });
-  state.camYaw = 0; state.camSnap = true; state.camPitch = 0.24; state.camOrbit = 0;
+  const spn = economySys ? economySys.getSpawnPoint() : null;
+  const sx = spn ? spn.x : 26.5, sz = spn ? spn.z : -6.5, syaw = spn ? (spn.yaw || 0) : 0;
+  Object.assign(state.player, { x: sx, z: sz, y: groundHeight(sx, sz), yOff: 0, vy: 0, grounded: true, vx: 0, vz: 0, speed: 0, yaw: syaw });
+  if (playerChar) { playerChar.group.position.set(sx, groundHeight(sx, sz), sz); playerChar.group.rotation.set(0, syaw, 0, 'YXZ'); }
+  state.camYaw = syaw; state.camSnap = true; state.camPitch = 0.24; state.camOrbit = 0;
   state.wanted = 0; state.wantedLocked = 0; state.evadeT = 0;
   clearPolice(); ui.setWanted(0, false);
   audio.missionFail();
-  ui.toast(`🚔 체포됨! 벌금 $${fine} · 차고 앞으로 복귀`, 'pink', 3600);
+  ui.toast(`🚔 체포됨! 벌금 $${fine} · ${spn ? '지정된 리스폰 지점' : '차고 앞'}으로 복귀`, 'pink', 3600);
   updateGarageUI();
+  if (saveSys) saveSys.requestSave('busted');
 }
 function updateWantedAndPolice(dt, ctx) {
   const target = state.driving
@@ -621,6 +651,7 @@ function finishMission(result, message) {
     ui.toast(message || '미션을 포기했습니다', '', 2200);
   }
   updateGarageUI();
+  if (saveSys) saveSys.requestSave('mission');
 }
 function abortMission() {
   const M = state.mission;
@@ -640,6 +671,7 @@ function abortMission() {
   ui.setMissionStatus(id, state.missionDone[id] ? '완료 · 다시 도전 가능' : '대기 중 · 마커에서 E', false);
   ui.toast('미션을 포기했습니다', '', 2000);
   updateGarageUI();
+  if (saveSys) saveSys.requestSave('mission');
 }
 function updateMission(dt) {
   const M = state.mission;
@@ -711,6 +743,10 @@ function computeContext() {
       const needsCar = !state.driving && bestM.id !== 'recover';
       return { kind: 'mission', mission: bestM, text: `미션 시작 · ${bestM.name}${needsCar ? ' (차량 필요)' : ''}`, touch: '시작' };
     }
+  }
+  if (missionSys && !state.mission) {
+    const mctx = missionSys.getContext(px, pz, !!state.driving);
+    if (mctx) return mctx;
   }
   if (state.driving) {
     const car = state.driving;
@@ -812,6 +848,7 @@ function interact() {
   const ctx = computeContext();
   if (ctx) {
     if (ctx.kind === 'mission') { tryStartMission(ctx.mission.id); return; }
+    if (ctx.kind === 'mission_action') { if (missionSys && missionSys.tryInteract(ctx)) return; }
     if (ctx.kind === 'car') { startEnterCar(ctx.car); return; }
     if (ctx.kind === 'garage') { ui.openDrawer('garage'); audio.uiClick(); return; }
     if (ctx.kind === 'lucas') { ui.openDrawer('garage'); audio.uiClick(); return; }
@@ -858,6 +895,14 @@ function resolvePlayerStatic() {
 }
 function clampPlayerBounds() {
   const p = state.player;
+  if (p.x > 191) {
+    // DOWNTOWN DISTRICT extension (x 192..334, z ±144), plus the gateway strip at z=0
+    if (p.x > 331.5) p.x = 331.5;
+    if (Math.abs(p.z) > 141.5) {
+      if (Math.abs(p.z) > 7.5) p.z = Math.sign(p.z) * 141.5;
+    }
+    if (p.x > 192.5) { p.z = clamp(p.z, -141.5, 141.5); return; }
+  }
   if (Math.abs(p.z) > 161.2 && p.x > -191) p.x = -191;
   if (p.x > 191) p.x = 191;
   if (Math.abs(p.z) > 175.5) p.z = Math.sign(p.z) * 175.5;
@@ -904,6 +949,14 @@ function updateOnFoot(dt, opt) {
     if (p.speed < 0.06) p.speed = 0;
   }
   p.x += p.vx * dt; p.z += p.vz * dt;
+  if (moving && p.grounded) {
+    state.footT = (state.footT || 0) - dt;
+    if (state.footT <= 0) {
+      state.footT = sprint ? 0.27 : 0.41;
+      const surface = p.x < -212 ? 'sand' : (p.x < -192 ? 'boardwalk' : 'street');
+      audio.footstep(surface);
+    }
+  }
   if (!p.grounded) {
     p.vy -= 23 * dt; p.yOff += p.vy * dt;
     if (p.yOff <= 0) { p.yOff = 0; p.vy = 0; p.grounded = true; }
@@ -1087,8 +1140,11 @@ function stepGame(dt, opt = {}) {
 
   const playerCar = state.driving;
 
-  // AI traffic
+  // AI traffic (traffic density varies with time of day via NPCScheduleManager)
+  const trafficMul = worldSim ? worldSim.trafficMultiplier(worldSim.hourFloat) : 1;
   for (const ai of state.traffic) {
+    if (ai.baseSpeed === undefined) ai.baseSpeed = ai.speed;
+    ai.speed = ai.baseSpeed * (0.55 + 0.45 * trafficMul);
     updateTrafficCar(ai.car, dt, ai);
     if (playerCar && Math.abs(ai.car.x - playerCar.x) < 9 && Math.abs(ai.car.z - playerCar.z) < 9) {
       const hit = collideCars(playerCar, ai.car, { bStatic: true });
@@ -1118,8 +1174,8 @@ function stepGame(dt, opt = {}) {
   // dynamic collisions (after all cars moved)
   resolveDynamicCarCollisions();
 
-  // peds
-  updatePeds(dt);
+  // peds — 100-citizen AI (or legacy fallback)
+  if (npcAI) npcAI.update(dt, state.worldTime); else updatePeds(dt);
   // VANTA cast NPC proximity dialogue + Lucas (24/7) opens the garage/paint menu when approached on foot
   for (const npc of state.castNpcs) {
     if (npc.cd > 0) npc.cd -= dt;
@@ -1143,8 +1199,9 @@ function stepGame(dt, opt = {}) {
     }
   }
 
-  // mission logic
+  // mission logic — free missions + v2 event-driven mission system
   updateMission(dt);
+  if (missionSys) missionSys.update(dt);
 
   // camera orbit decay
   if (state.time - state.lastDragTime > 0.9) state.camOrbit += (0 - state.camOrbit) * Math.min(1, dt * 4);
@@ -1188,7 +1245,12 @@ function applySceneSync(dt) {
 function updateAudioLoops() {
   if (state.mode !== 'play' || state.paused) {
     audio.updateEngine(false, 0, 0, false); audio.updateSkid(0); audio.updateSiren(0, state.worldTime);
+    if (audio.updateAmbience) audio.updateAmbience({ rain: 0, wind: 0.15, sea: 0.25 });
     return;
+  }
+  if (worldSim && audio.updateAmbience) {
+    const w = worldSim.weather;
+    audio.updateAmbience({ rain: w.rain, wind: w.wind, sea: 0.45 });
   }
   if (state.driving) {
     const car = state.driving;
@@ -1349,6 +1411,140 @@ function initPlacesUI() {
   if (tg) tg.addEventListener('click', (e) => { const b = e.target.closest('button[data-pm]'); if (b) { if (audio && audio.uiClick) audio.uiClick(); renderPlaceModal(b.dataset.pm); } });
   window.addEventListener('keydown', (e) => { if (e.code === 'Escape' && state.placeModal) { e.preventDefault(); closePlaceModal(); } });
 }
+// ================================================================ VANTA v2 helpers (economy hooks, outfits, env UI, save)
+function applyOutfitColors(char, def) {
+  const pc = chars[char]; if (!pc || !def) return;
+  const m = pc.mats; const isDef = def.id === 'default';
+  const tint = (mat, hex, origHex, emis) => {
+    if (!mat) return;
+    mat.color.setHex(isDef ? origHex : hex);
+    if (mat.emissive) { mat.emissive.setHex(isDef ? 0x000000 : hex); mat.emissiveIntensity = isDef ? 0 : emis; }
+    mat.needsUpdate = true;
+  };
+  if (char === 'female') {
+    tint(m.leather, def.jacket, 0xffffff, 0.30); tint(m.leatherSolid, def.jacket, 0xf2f2f6, 0.30);
+    tint(m.trim, def.trim, 0xffffff, 0.24); tint(m.tank, def.inner, 0xffffff, 0.18); tint(m.hood, def.inner, 0xffffff, 0.16);
+  } else {
+    tint(m.jacket, def.jacket, 0xffffff, 0.30); tint(m.jacketSolid, def.jacket, 0x262830, 0.30);
+    tint(m.jacketTrim, def.trim, 0xffffff, 0.24); tint(m.pocket, def.jacket, 0x2c2e37, 0.18);
+    tint(m.hoodie, def.inner, 0xffffff, 0.16); tint(m.hoodieRib, def.trim, 0xffffff, 0.16); tint(m.tee, def.inner, 0xece9e3, 0.12);
+  }
+}
+function hookSummonOwned(type, color, hex) {
+  const def = VEHICLE_DEFS[type]; if (!def) return { ok: false, reason: 'unknown_vehicle' };
+  const px = state.driving ? state.driving.x : state.player.x, pz = state.driving ? state.driving.z : state.player.z;
+  const spot = findFreeCarSpotNear(px, pz);
+  if (!spot) return { ok: false, reason: 'no_space' };
+  let car;
+  if (type === 'supercar') {
+    if (state.driving === state.ownedNeon) return { ok: false, reason: 'driving' };
+    car = state.ownedNeon;
+  } else {
+    car = state.vehicles.find((c) => c.id === `owned-${type}`);
+    if (state.driving === car) return { ok: false, reason: 'driving' };
+    if (state.ownedSummoned && state.ownedSummoned !== car && state.ownedSummoned !== state.driving) {
+      scene.remove(state.ownedSummoned.model.group); removeFromVehicles(state.ownedSummoned);
+    }
+    if (!car) car = addCar({ id: `owned-${type}`, type, x: spot.x, z: spot.z, yaw: spot.yaw, owned: true, color, tag: '소유 차고' });
+  }
+  car.x = spot.x; car.z = spot.z; car.yaw = spot.yaw; car.y = groundHeight(spot.x, spot.z);
+  car.vx = 0; car.vz = 0; car.speed = 0; car.lateral = 0; car.steer = 0; car.mode = 'parked'; car.owned = true;
+  if (typeof color === 'number') car.model.setPaint(color);
+  state.ownedSummoned = car; state.camSnap = false;
+  syncCarMesh(car, 0, state.worldTime);
+  return { ok: true, x: +car.x.toFixed(1), z: +car.z.toFixed(1), yaw: car.yaw, type };
+}
+function hookRepaintVehicle(type, idx, color) {
+  const car = type === 'supercar' ? state.ownedNeon : state.vehicles.find((c) => c.id === `owned-${type}`);
+  if (car) car.model.setPaint(color);
+  if (type === 'supercar') { state.paintIndex = idx; if (state.ownedNeon) state.ownedNeon.model.setPaint(color); }
+  updateGarageUI(); if (ui && ui.refreshGarage) ui.refreshGarage();
+}
+function getLandmarkSpotHook(locId) {
+  if (!landmarkSys) return null;
+  const rt = landmarkSys.byId(locId); if (!rt) return null;
+  let yaw = 0;
+  if (rt.rt && rt.rt.face) yaw = Math.atan2(-rt.rt.face.nx, -rt.rt.face.nz);
+  return { x: rt.spot.x, z: rt.spot.z, yaw };
+}
+function travelToSpotHook(locId) {
+  travelToPlace(locId); closePlaceModal();
+}
+
+function refreshEnvPanel(snap) {
+  if (!worldSim) return;
+  const s = snap || worldSim.getSnapshot();
+  const live = $('env-live');
+  if (live) {
+    live.innerHTML = `<b>${s.mode === 'realtime' ? '● 실시간 모드' : '◐ 미리보기 모드'}</b> · ${s.timezone} (UTC${s.tzOffsetMin >= 0 ? '+' : ''}${(s.tzOffsetMin / 60).toFixed(1)}h)<br>` +
+      `<b>${s.gameDate} ${s.clockStr}</b> · ${s.seasonKr} (${s.seasonMonths.join('/')}월) · ${s.temperatureC}°C · 습도 ${s.humidity}% · 강수확률 ${Math.round(s.rainChance * 100)}%<br>` +
+      `${s.weatherIcon} <b>${s.weatherLabel}</b> (${s.weather}) · 눈 ${s.snow}% · 일조 ${s.daylightHours}h · 식생 <span style="color:${s.foliage}">●</span><br>` +
+      `📍 ${s.solar.location.name} (${s.solar.location.lat}°N, ${Math.abs(s.solar.location.lon)}°W) · 일출 <b>${s.solar.sunrise}</b> · 일몰 <b>${s.solar.sunset}</b>`;
+  }
+  const hourEl = $('env-hour'); if (hourEl && document.activeElement !== hourEl) hourEl.value = String(s.hour);
+  const hv = $('env-hour-val'); if (hv) hv.textContent = s.clockStr;
+  const wg = $('env-weather-grid');
+  if (wg) [...wg.children].forEach((b) => b.classList.toggle('active', b.dataset.weather === s.weather));
+  const seg = $('env-season-seg');
+  if (seg) [...seg.children].forEach((b) => b.classList.toggle('active', s.preview.season ? b.dataset.season === s.preview.season : b.dataset.season === 'auto'));
+  const sg = $('env-solar-grid');
+  if (sg) sg.innerHTML = `<div>일출 / 일몰<b>${s.solar.sunrise} / ${s.solar.sunset}</b></div><div>태양 고도 / 방위각<b>${s.solar.elevationDeg}° / ${s.solar.azimuthDeg}°</b></div><div>달 위상 (${s.solar.moonPhaseKr})<b>${s.solar.moonPhaseName} · ${Math.round(s.solar.moonIllumination * 100)}%</b></div><div>별 / 별자리<b>${s.solar.starCount} stars · ${s.solar.constellation}</b></div><div>도시 활성도 / 교통량<b>${s.schedule.activity} · ×${s.schedule.trafficMultiplier}</b></div><div>영업 중 / 휴점<b>${s.schedule.storesOpen.length} / ${s.schedule.storesClosed.length}</b></div>`;
+  const ret = $('env-return'); if (ret) ret.textContent = s.mode === 'realtime' ? '⏱ 실시간 모드 유지 중' : '⏱ 실시간 복귀';
+}
+function bindEnvUI() {
+  if (envUiBound || !worldSim) return; envUiBound = true;
+  const wg = $('env-weather-grid');
+  if (wg) {
+    wg.innerHTML = WEATHER_LIST.map((id) => { const w = WEATHERS[id]; return `<button type="button" class="env-w-btn" data-weather="${id}">${w.icon} ${w.label}<small style="margin-left:auto;font-family:var(--font-mono);font-size:8px;opacity:.55">${id}</small></button>`; }).join('');
+    wg.addEventListener('click', (e) => { const b = e.target.closest('button[data-weather]'); if (!b) return; if (audio) audio.uiClick(); worldSim.setWeather(b.dataset.weather); refreshEnvPanel(); if (saveSys) saveSys.requestSave('weather'); });
+  }
+  const hourEl = $('env-hour');
+  if (hourEl) hourEl.addEventListener('input', () => { worldSim.setHour(Number(hourEl.value), 0); refreshEnvPanel(); if (saveSys) saveSys.requestSave('weather'); });
+  document.querySelectorAll('.env-q').forEach((b) => b.addEventListener('click', () => { if (audio) audio.uiClick(); worldSim.setHour(Number(b.dataset.hour), 0); refreshEnvPanel(); if (saveSys) saveSys.requestSave('weather'); }));
+  const seg = $('env-season-seg');
+  if (seg) seg.addEventListener('click', (e) => { const b = e.target.closest('button[data-season]'); if (!b) return; if (audio) audio.uiClick(); if (b.dataset.season === 'auto') worldSim.setPreview({ season: null }); else worldSim.setSeason(b.dataset.season); refreshEnvPanel(); if (saveSys) saveSys.requestSave('weather'); });
+  const back = () => { if (audio) audio.uiClick(); worldSim.returnToRealtime(); refreshEnvPanel(); ui.toast('⏱ 실시간 모드로 복귀했습니다', '', 1800); if (saveSys) saveSys.requestSave('weather'); };
+  const ret = $('env-return'); if (ret) ret.addEventListener('click', back);
+  const hn = $('env-hour-now'); if (hn) hn.addEventListener('click', back);
+  refreshEnvPanel();
+}
+
+function collectMainSave() {
+  const p = state.player, car = state.driving;
+  return {
+    quality: state.quality, character: state.character, muted: state.muted, bgmOn: state.bgmOn, cash: state.cash, paintIndex: state.paintIndex, cameraMode: state.cameraMode,
+    player: { x: +p.x.toFixed(2), z: +p.z.toFixed(2), yaw: +p.yaw.toFixed(3) },
+    driving: car ? { id: car.id, type: car.type, x: +car.x.toFixed(2), z: +car.z.toFixed(2), yaw: +car.yaw.toFixed(3), color: car.model && car.model.paintMat ? car.model.paintMat.color.getHex() : null, owned: !!car.owned } : null,
+    world: worldSim ? { preview: { ...worldSim.state.preview } } : null,
+  };
+}
+function applyMainSave(core, raw) {
+  if (core.quality && QUALITY_PRESETS[core.quality]) setQuality(core.quality, true);
+  if (core.cash !== null && core.cash !== undefined) { state.cash = core.cash; ui.setCash(state.cash, false); }
+  if (core.muted !== undefined) { state.muted = core.muted; audio.setMuted(state.muted); ui.setMuteUI(state.muted); }
+  if (core.bgmOn !== undefined) { state.bgmOn = core.bgmOn; audio.setBgm(state.bgmOn); ui.setBgmUI(state.bgmOn); }
+  if (core.cameraMode !== null && core.cameraMode !== undefined) state.cameraMode = core.cameraMode;
+  if (core.character) setCharacter(core.character, true);
+  if (core.paintIndex !== null && core.paintIndex !== undefined && PAINTS[core.paintIndex]) {
+    state.paintIndex = core.paintIndex; if (state.ownedNeon) state.ownedNeon.model.setPaint(PAINTS[core.paintIndex].color);
+  }
+  if (core.driving) {
+    let car = state.vehicles.find((c) => c.id === core.driving.id) || (core.driving.type === 'supercar' ? state.ownedNeon : null);
+    if (!car) car = addCar({ id: core.driving.id || `saved-${core.driving.type}`, type: core.driving.type, x: core.driving.x, z: core.driving.z, yaw: core.driving.yaw, owned: core.driving.owned, color: core.driving.color ?? undefined, tag: '저장 차량' });
+    car.x = core.driving.x; car.z = core.driving.z; car.yaw = core.driving.yaw; car.y = groundHeight(car.x, car.z);
+    car.vx = 0; car.vz = 0; car.speed = 0; car.lateral = 0; car.steer = 0; car.mode = 'player';
+    if (core.driving.color !== null && core.driving.color !== undefined) car.model.setPaint(core.driving.color);
+    state.driving = car; state.player.x = car.x; state.player.z = car.z; state.player.y = car.y; state.player.yaw = car.yaw;
+    playerChar.setVisible(false); ui.setMode(false);
+  } else if (core.player) {
+    Object.assign(state.player, { x: core.player.x, z: core.player.z, y: groundHeight(core.player.x, core.player.z), yaw: core.player.yaw, vx: 0, vz: 0, vy: 0, yOff: 0, grounded: true, speed: 0 });
+    state.camYaw = core.player.yaw; state.camSnap = true; state.driving = null;
+    if (playerChar) { playerChar.setVisible(true); playerChar.group.position.set(state.player.x, state.player.y, state.player.z); playerChar.group.rotation.set(0, state.player.yaw, 0, 'YXZ'); }
+    ui.setMode(true);
+  }
+  state.loadedSave = true;
+}
+
 function renderPlaceModal(id) {
   const loc = LOCATIONS.find((l) => l.id === id); if (!loc) return;
   state.placeModal = id;
@@ -1368,6 +1564,30 @@ function renderPlaceModal(id) {
     const opts = pairKey ? LOCATIONS.filter((l) => l.pair === pairKey) : [];
     if (opts.length > 1) tg.innerHTML = opts.map((o) => `<button type="button" data-pm="${o.id}" class="${o.id === id ? 'active' : ''}">${o.id.includes('interior') ? '🪟 내부' : '🏢 외관'} · ${o.num}</button>`).join('');
     else tg.innerHTML = '';
+  }
+  // police station 10-view consistent gallery (v2 asset set)
+  const pg = $('pm-gallery');
+  if (pg) {
+    if (loc.id === 'police') {
+      pg.classList.remove('hidden');
+      const views = [
+        ['01-front', '정면'], ['02-side', '측면'], ['03-rear', '후면'], ['04-entrance', '입구'], ['05-lobby', '로비'],
+        ['06-rooms', '작전실'], ['07-props', '소품'], ['08-night', '야간'], ['09-rain', '비'], ['10-rooftop', '옥상'],
+      ];
+      if (!pg.dataset.bound) {
+        pg.dataset.bound = '1';
+        pg.addEventListener('click', (e) => {
+          const b = e.target.closest('button[data-pview]'); if (!b) return;
+          const im = $('pm-img'); if (im) im.src = `assets/police/${b.dataset.pview}.jpg`;
+          [...pg.children].forEach((c) => c.classList.toggle('active', c === b));
+          const numEl = $('pm-num'); if (numEl) numEl.textContent = String([...pg.children].indexOf(b) + 1).padStart(2, '0');
+          if (audio) audio.uiClick();
+        });
+      }
+      pg.innerHTML = views.map(([f, label], i) => `<button type="button" class="pm-police-view ${i === 0 ? 'active' : ''}" data-pview="${f}"><span>${String(i + 1).padStart(2, '0')}</span>${label}</button>`).join('');
+      if (img) img.src = 'assets/police/01-front.jpg';
+      const num0 = $('pm-num'); if (num0) num0.textContent = '01';
+    } else { pg.classList.add('hidden'); pg.innerHTML = ''; }
   }
   const gm = $('pm-garage'); if (gm) gm.classList.toggle('hidden', !loc.garage);
   const tr = $('pm-travel');
@@ -1435,11 +1655,30 @@ function updateNpcLabels() {
 }
 
 function districtName(x, z) {
+  if (x >= 192) {
+    if (Math.abs(z) < 10) return 'VANTA BOULEVARD';
+    if (z < 0) return 'DOWNTOWN · FINANCIAL DISTRICT';
+    if (x < 260 && z > 58) return 'VANTA CENTRAL PARK';
+    if (x >= 275 && z > 70) return 'NOVA PARKING · MARINA HEIGHTS';
+    return 'DOWNTOWN · RESIDENTIAL';
+  }
   if (x < -192) return z < -60 ? 'NORTH BEACH' : (z > 60 ? 'SOUTH BEACH' : 'OCEAN DRIVE');
   if (x < -90) return 'VICE BEACH';
   if (x < 20) return 'MIDTOWN VICE';
   if (x < 125) return 'DOWNTOWN VICE';
   return 'EAST SIDE';
+}
+function updateHudEnv(force = false) {
+  if (!worldSim) return;
+  const now = performance.now();
+  if (!force && now - hudEnvCache.at < 500) return;
+  hudEnvCache.at = now;
+  const s = worldSim.getSnapshot();
+  const icon = s.lighting.night > 0.6 ? '🌙' : (s.lighting.day > 0.75 ? '☀' : (s.hour < 6 || s.hour >= 19 ? '🌆' : '🌤'));
+  const text = `${icon} ${s.clockStr} · ${s.seasonKr} ${s.temperatureC}°C · ${s.weatherIcon} ${s.weatherLabel}${s.mode === 'preview' ? ' · 미리보기' : ''}`;
+  if (text !== hudEnvCache.text) { hudEnvCache.text = text; const el = $('hud-env'); if (el) el.textContent = text; }
+  const envTab = $('tab-environment');
+  if (envTab && envTab.classList.contains('active') && ui && ui.isDrawerOpen()) refreshEnvPanel(s);
 }
 let lastDistrict = '';
 function refreshHud(dt, force = false) {
@@ -1465,6 +1704,7 @@ function refreshHud(dt, force = false) {
   ui.setWanted(state.wanted, state.evadeT > 0.7 && state.wanted > 0);
   const loc = districtName(px, pz);
   if (loc !== lastDistrict) { lastDistrict = loc; ui.setLocation(loc); }
+  updateHudEnv(force);
 
   // minimap
   const markersInfo = [];
@@ -1500,28 +1740,53 @@ function refreshHud(dt, force = false) {
 // ---------------------------------------------------------------- game start / viewer / title
 function startPlay() {
   ensureAudio(); audio.uiClick();
+  const resumed = state.loadedSave;
   state.mode = 'play'; state.paused = false; state.camSnap = true;
-  ui.hideTitle(); ui.hideViewer(); ui.showHUD(); ui.setMode(true);
-  const sp = WORLD.SPAWN_PLAYER;
-  Object.assign(state.player, { x: sp.x, z: sp.z, y: groundHeight(sp.x, sp.z), yaw: sp.yaw, vx: 0, vz: 0, vy: 0, yOff: 0, grounded: true, speed: 0, onFoot: true });
-  state.camYaw = sp.yaw; state.camPitch = 0.22; state.camOrbit = 0;
-  playerChar.setVisible(true);
-  state.mission = null;
+  ui.hideTitle(); ui.hideViewer(); ui.showHUD();
   markers.setActiveMission(null); markers.setDropEmphasis(false); markers.setTargetVisible(false);
   for (const c of markers.checkpoints) c.group.visible = false;
-  ui.hideObjective();
+  state.mission = null;
+  if (!resumed) {
+    ui.setMode(true);
+    const sp = WORLD.SPAWN_PLAYER;
+    Object.assign(state.player, { x: sp.x, z: sp.z, y: groundHeight(sp.x, sp.z), yaw: sp.yaw, vx: 0, vz: 0, vy: 0, yOff: 0, grounded: true, speed: 0, onFoot: true });
+    state.camYaw = sp.yaw; state.camPitch = 0.22; state.camOrbit = 0;
+    playerChar.setVisible(true);
+    state.driving = null; state.wanted = 0; state.wantedLocked = 0; state.evadeT = 0; state.bustT = 0;
+    clearPolice();
+    ui.setWanted(0, false);
+    ui.hideObjective();
+    ui.toast('🌴 VANTA v2 · NOVA CITY — 차 옆에서 E(또는 탑승 버튼)로 탑승!', 'gold', 3400);
+  } else {
+    ui.setMode(!state.driving);
+    playerChar.setVisible(!state.driving);
+    if (state.driving) {
+      state.driving.mode = 'player'; state.driving.speed = 0; state.driving.vx = 0; state.driving.vz = 0;
+      syncCarMesh(state.driving, 0, state.worldTime);
+      state.player.x = state.driving.x; state.player.z = state.driving.z; state.player.y = state.driving.y;
+      state.camSnap = true;
+    } else {
+      playerChar.group.position.set(state.player.x, state.player.y, state.player.z);
+      playerChar.group.rotation.set(0, state.player.yaw, 0, 'YXZ');
+    }
+    ui.setWanted(state.wanted || 0, false);
+    if (!(missionSys && missionSys.current)) ui.hideObjective();
+    ui.toast(`💾 저장된 게임 이어하기 — ${state.loadedSave ? '마지막 위치 · $' + Math.round(state.cash).toLocaleString('en-US') : ''}`, 'gold', 3000);
+    state.loadedSave = false;
+  }
   ui.setMissionStatus('race', state.missionDone.race ? '완료 · 다시 도전 가능' : '대기 중 · 마커에서 E', false);
   ui.setMissionStatus('survive', state.missionDone.survive ? '완료 · 다시 도전 가능' : '대기 중 · 마커에서 E', false);
   ui.setMissionStatus('recover', state.missionDone.recover ? '완료 · 다시 도전 가능' : '대기 중 · 마커에서 E', false);
   ui.setMissionAbortVisible(false);
-  ui.setWanted(0, false); ui.setCash(state.cash, false);
+  ui.setCash(state.cash, false);
   ui.setCameraLabel(['CHASE', 'FAR', 'CLOSE'][state.cameraMode]);
   updateGarageUI();
+  if (economySys) economySys.renderUI();
   audio.setPaused(false);
-  ui.toast('🌴 SUNSET VICE — 차 옆에서 E(또는 탑승 버튼)로 탑승!', 'gold', 3200);
   refreshHud(0.016, true);
   applySceneSync(0.016);
   updateCamera(0.016, true);
+  if (saveSys) saveSys.markReady();
 }
 function openCharacterViewer(view = 'threequarter') {
   ensureAudio();
@@ -1749,6 +2014,11 @@ function bindInput() {
 
 // ---------------------------------------------------------------- frame loop
 let lastT = 0;
+function tickV2(dt) {
+  if (worldSim) worldSim.update(dt, focusVec);
+  if (downtown) downtown.update(dt, camera, focusVec);
+  if (npcAI) npcAI.updateBubbles();
+}
 function frame(now) {
   const dt = Math.min(0.05, Math.max(0.0001, (now - lastT) / 1000 || 0.016));
   lastT = now;
@@ -1760,14 +2030,16 @@ function frame(now) {
     camera.fov = 46; camera.position.set(-226.0, 4.3, 104.0); camera.lookAt(-246.0, 0.82, 104.0); camera.updateProjectionMatrix();
     for (const car of state.vehicles) { if (car.mode === 'traffic' || car.mode === 'police') syncCarMesh(car, dt, state.worldTime); }
     world.update(dt, state.worldTime, focusVec.set(-246, 0, 104));
+    tickV2(dt);
     renderer.render(scene, camera);
     requestAnimationFrame(frame);
     return;
   }
   if (state.npcLineup) {
-    camera.fov = 42; camera.position.set(-198.0, 1.66, 14.2); camera.lookAt(-204.0, 1.04, 14.2); camera.updateProjectionMatrix();
+    camera.fov = 42; camera.position.set(-198.0, 1.66, 24.2); camera.lookAt(-204.0, 1.04, 24.2); camera.updateProjectionMatrix();
     for (const npc of state.castNpcs) npc.model.update(dt, 0, 0);
-    world.update(dt, state.worldTime, focusVec.set(-200, 0, 14));
+    world.update(dt, state.worldTime, focusVec.set(-200, 0, 24));
+    tickV2(dt);
     updateNpcLabels();
     renderer.render(scene, camera);
     requestAnimationFrame(frame);
@@ -1784,6 +2056,7 @@ function frame(now) {
     refreshHud(dt, false);
     focusVec.set(state.driving ? state.driving.x : state.player.x, 0, state.driving ? state.driving.z : state.player.z);
     world.update(dt, state.worldTime, focusVec);
+    tickV2(dt);
     renderer.render(scene, camera);
   } else if (state.mode === 'viewer') {
     if (state.viewer.spin) {
@@ -1792,6 +2065,7 @@ function frame(now) {
     updateViewerMode(dt);
     focusVec.set(VIEWER.x + 4, 0, VIEWER.z);
     world.update(dt, state.worldTime, focusVec);
+    tickV2(dt);
     renderer.render(scene, camera);
   } else if (state.mode === 'menu') {
     // title scene with the selected character standing on the boardwalk under the sunset
@@ -1799,11 +2073,13 @@ function frame(now) {
     updateTitleCamera(dt);
     focusVec.set(-202, 0, 14);
     world.update(dt, state.worldTime, focusVec);
+    tickV2(dt);
     renderer.render(scene, camera);
   } else {
     updateTitleCamera(dt);
     focusVec.set(-202, 0, 14);
     if (world) world.update(dt, state.worldTime, focusVec);
+    tickV2(dt);
     if (renderer) renderer.render(scene, camera);
   }
   updateNpcLabels();
@@ -1846,6 +2122,13 @@ async function boot() {
     onFullscreen: toggleFullscreen,
     onAbortMission: abortMission,
     onUiSound: () => { ensureAudio(); audio.uiClick(); },
+    onTabChange: (tab) => {
+      if (tab === 'economy' && economySys) economySys.renderUI();
+      if (tab === 'story' && storySys) storySys.renderTab();
+      if (tab === 'environment' && worldSim) refreshEnvPanel();
+      if (tab === 'gallery' && gallerySys) gallerySys.renderGrid();
+      if (tab === 'settings' && saveSys) { const st = $('save-status'); if (st) st.textContent = `💾 저장됨 · ${saveSys.getSnapshot().lastSavedAt ? new Date(saveSys.getSnapshot().lastSavedAt).toLocaleTimeString('ko-KR') : '대기'}`; }
+    },
     onDrawerChange: (open) => {
       if (state.mode === 'play') {
         state.paused = open && !state.debugFrozen;
@@ -1871,6 +2154,8 @@ async function boot() {
   ui.setLoading(36, '선셋 스카이 · 해변 · 다운타운 건설…');
   await nextFrame();
   world = createWorld(renderer, scene, layout, state.quality);
+  downtown = createDowntown(scene, layout, state.quality);
+  worldSim = createWorldSim({ scene, world, renderer, camera, layout, audio, downtown });
   initVehicleAssets({ glowTex: world.glowTex, underTex: world.underTex });
   fx = createFX(scene, { glowTex: world.glowTex, underTex: world.underTex });
   fx.setQuality(QUALITY_PRESETS[state.quality]);
@@ -1879,7 +2164,70 @@ async function boot() {
   landmarkSys = buildLandmarkSystem({ scene, layout, castById });
   initPlacesUI();
 
-  ui.setLoading(66, '차량 · 교통 · 보행자 · 캐릭터 · 거리 소품 배치…');
+  // ---------- VANTA v2 systems (story, economy, missions, gallery, save)
+  const onModalPause = (open) => {
+    if (state.mode !== 'play') return;
+    state.paused = open ? true : (ui.isDrawerOpen() || !!state.placeModal);
+    audio.setPaused(state.paused);
+  };
+  gallerySys = createGallery({ onUiClick: () => { ensureAudio(); audio.uiClick(); } });
+  storySys = createStorySystem({
+    audio,
+    hooks: {
+      ui, audio, save: (reason = 'story') => { if (saveSys) saveSys.requestSave(reason); },
+      onStoryOpen: (open) => { onModalPause(open); if (!open && state.mode === 'play') { state.camSnap = true; state.paused = ui.isDrawerOpen() || !!state.placeModal; audio.setPaused(state.paused); } },
+    },
+  });
+  economySys = createEconomy({
+    state,
+    hooks: {
+      ui, audio, updateGarageUI,
+      save: (reason = 'economy') => { if (saveSys) saveSys.requestSave(reason); },
+      getLandmarkSpot: getLandmarkSpotHook, travelToSpot: travelToSpotHook,
+      applyOutfitColors, summonOwned: hookSummonOwned, repaintVehicle: hookRepaintVehicle,
+      onModalOpen: (open) => onModalPause(open),
+    },
+  });
+  missionSys = createMissionSystem({
+    scene, state,
+    hooks: {
+      ui, audio, save: (reason = 'missions') => { if (saveSys) saveSys.requestSave(reason); },
+      addCash, addAffinity: (k, v) => storySys && storySys.addAffinity(k, v),
+      startChase: (level = 2, duration = 10) => {
+        const lv = clamp(level, 0, 5);
+        state.wanted = lv; state.wantedLocked = lv; state.heat = state.time; state.evadeT = 0; state.bustT = 0; state.policeSpawnCd = 0;
+        ui.setWanted(state.wanted, false); audio.wantedUp();
+        const tx = state.driving ? state.driving.x : state.player.x, tz = state.driving ? state.driving.z : state.player.z;
+        while (state.police.length < Math.min(5, lv)) spawnCop(tx, tz);
+      },
+      stopChase: () => {
+        state.wanted = 0; state.wantedLocked = 0; state.evadeT = 0; state.bustT = 0;
+        clearPolice(); ui.setWanted(0, false);
+      },
+      showCast, onEndingChoice: (ending) => { if (storySys) storySys.applyEnding(ending, { open: true }); },
+      onMissionChapterComplete: (chapter) => { if (storySys) storySys.addFlag(`mission_ch${chapter}`); },
+      getLandmarkSpot: getLandmarkSpotHook,
+    },
+  });
+  const systems = {
+    worldSim,
+    collectSub: () => ({ story: storySys.getSaveData(), missions: missionSys.getSaveData(), economy: economySys.getSaveData() }),
+    restoreSub: (raw) => {
+      if (raw.economy !== undefined) economySys.restoreSaveData(raw.economy);
+      if (raw.story !== undefined) storySys.restoreSaveData(raw.story);
+      if (raw.missions !== undefined) missionSys.restoreSaveData(raw.missions);
+    },
+    persistSub: () => {
+      try {
+        localStorage.setItem('vanta-v2-economy', JSON.stringify(economySys.getSaveData()));
+        localStorage.setItem('vanta-v2-story', JSON.stringify(storySys.getSaveData()));
+        localStorage.setItem('vanta-v2-missions', JSON.stringify(missionSys.getSaveData()));
+      } catch (e) {}
+    },
+  };
+  saveSys = createSaveSystem({ state, systems, hooks: { collectMain: collectMainSave, applyMain: applyMainSave, resetWorld: () => location.reload() } });
+
+  ui.setLoading(66, '차량 · 교통 · 100인 NPC · 캐릭터 · 거리 소품 배치…');
   await nextFrame();
   initEntities();
   bindInput();
@@ -1893,7 +2241,15 @@ async function boot() {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, QUALITY_PRESETS[state.quality].pixelRatio));
   onResize();
   world.applyQuality(state.quality);
+  if (downtown) downtown.setQuality(state.quality);
   ui.setQualityUI(state.quality);
+  bindEnvUI();
+
+  // ---------- load complete autosave (corrupt JSON recovery; offline elapsed; systems restored)
+  let loadInfo = { loaded: false };
+  try { loadInfo = saveSys.loadAndApply(); } catch (e) { console.warn('save load error', e); }
+  window.__vice.loadInfo = loadInfo;
+
   state.mode = 'menu';
   state.bootReady = true;
   ui.hideLoading();
@@ -1901,8 +2257,15 @@ async function boot() {
   ui.setCash(state.cash, false);
   updateGarageUI();
   ui.refreshGarage();
+  if (economySys) economySys.renderUI();
+  if (storySys) storySys.renderTab();
+  if (missionSys) missionSys.renderUI();
+  refreshEnvPanel(); updateHudEnv(true);
   updateTitleCamera(0);
   positionTitleCharacter(0.016);
+  world.update(0.016, state.worldTime, focusVec.set(-202, 0, 14));
+  if (worldSim) worldSim.update(0.016, focusVec);
+  if (downtown) downtown.update(0.016, camera, focusVec);
   renderer.render(scene, camera);
   if (splashEnded) ui.showTitle();
   lastT = performance.now();
@@ -1927,16 +2290,10 @@ function initEntities() {
     state.traffic.push({ car, loop, s: a.s, speed: a.speed, stun: 0 });
   });
 
-  // pedestrians — 40 styled street citizens (LOW 16 / MEDIUM 24 / HIGH 32 / ULTRA 40 active)
-  layout.peds.forEach((def) => {
-    const model = createPedestrian(def.colorIdx);
-    scene.add(model.group);
-    const s0 = def.kind === 'line' ? def.z : def.start;
-    const p0 = samplePedPath(def, s0);
-    model.group.position.set(p0.x, groundHeight(p0.x, p0.z), p0.z);
-    model.group.rotation.y = (def.dir >= 0 ? p0.yaw : p0.yaw + Math.PI);
-    state.peds.push({ def, model, s: s0, dir: def.dir, speed: def.speed, knocked: 0, kvx: 0, kvz: 0, active: true, fleeT: 0, dodgeAmp: 0, fdx: 0, fdz: 0 });
-  });
+  // pedestrians — VANTA v2 100-citizen AI pool (LOW 28 / MEDIUM 50 / HIGH 75 / ULTRA 100 active; 7-state FSM + schedules)
+  npcAI = createNpcAI({ scene, layout, state, createPedestrian, groundHeight, worldSim, audio, ui, camera, renderer });
+  state.peds = npcAI.agents;
+  state.pedActive = npcAI.activeCount;
   applyPedQuality(state.quality);
 
   // player characters (1. 여자 wolf-cut · leather bomber / 2. 남자 MA-1 · hoodie) — only the selected one is active
@@ -1983,7 +2340,7 @@ function initEntities() {
     car.model.group.position.set(car.x, car.y, car.z);
     car.model.group.rotation.y = car.yaw;
   }
-  updatePeds(0.0001);
+  if (!npcAI) updatePeds(0.0001);
 }
 
 // ---------------------------------------------------------------- debug hooks (Playwright / QA)
@@ -2041,6 +2398,7 @@ const debug = {
     focusVec.set(state.driving ? state.driving.x : state.player.x, 0, state.driving ? state.driving.z : state.player.z);
     if (state.mode === 'viewer') focusVec.set(VIEWER.x + 4, 0, VIEWER.z);
     world.update(dt, state.worldTime, focusVec);
+    tickV2(dt);
     renderer.render(scene, camera);
   },
   simulate(seconds, opts = {}) {
@@ -2094,7 +2452,7 @@ const debug = {
   closeViewer() { closeCharacterViewer(); return snapshot(); },
   setForceLandscape(on) { setForceLandscape(!!on); return snapshot(); },
   setQuality(q) { setQuality(q, true); return snapshot(); },
-  skipSplash() { endSplash(true); return snapshot(); },
+  skipSplash() { endSplash(true); const sp = $('splash'); if (sp) sp.classList.add('hidden'); if (state.mode === 'menu' && state.bootReady && ui) ui.showTitle(); return snapshot(); },
   showSplash() {
     const sp = $('splash'); if (!sp) return snapshot();
     splashEnded = false; state.splashDone = false;
@@ -2125,12 +2483,12 @@ const debug = {
       const bn = $('npc-lineup-banner'); if (bn) bn.classList.remove('hidden');
       state.castNpcs.forEach((npc, i) => {
         if (!npc.savedPos) npc.savedPos = { x: npc.group.position.x, y: npc.group.position.y, z: npc.group.position.z, ry: npc.group.rotation.y };
-        npc.group.position.set(-204.15, 0.12, 14.2 + (i - 3) * 1.20);
+        npc.group.position.set(-204.15, 0.12, 24.2 + (i - 3) * 1.20);
         npc.group.rotation.y = Math.PI / 2 - 0.16 + (i % 2 ? 0.04 : -0.02);
         npc.model.update(0.016, 0, 0);
       });
-      camera.fov = 42; camera.position.set(-198.0, 1.66, 14.2); camera.lookAt(-204.0, 1.04, 14.2); camera.updateProjectionMatrix();
-      world.update(0.016, state.worldTime, focusVec.set(-200, 0, 14)); propsSys.update(state.worldTime); updateNpcLabels(); renderer.render(scene, camera);
+      camera.fov = 42; camera.position.set(-198.0, 1.66, 24.2); camera.lookAt(-204.0, 1.04, 24.2); camera.updateProjectionMatrix();
+      world.update(0.016, state.worldTime, focusVec.set(-200, 0, 24)); propsSys.update(state.worldTime); updateNpcLabels(); renderer.render(scene, camera);
       return snapshot();
     }
     const bn = $('npc-lineup-banner'); if (bn) bn.classList.add('hidden');
@@ -2140,7 +2498,7 @@ const debug = {
     state.camSnap = true; applySceneSync(0.016); updateCamera(0.016, true); refreshHud(0.016, true); updateNpcLabels(); renderer.render(scene, camera);
     return snapshot();
   },
-  lineupFrame() { camera.fov = 42; camera.position.set(-198.0, 1.66, 14.2); camera.lookAt(-204.0, 1.04, 14.2); camera.updateProjectionMatrix(); world.update(0.016, state.worldTime, focusVec.set(-200, 0, 14)); propsSys.update(state.worldTime); updateNpcLabels(); renderer.render(scene, camera); return snapshot(); },
+  lineupFrame() { camera.fov = 42; camera.position.set(-198.0, 1.66, 24.2); camera.lookAt(-204.0, 1.04, 24.2); camera.updateProjectionMatrix(); world.update(0.016, state.worldTime, focusVec.set(-200, 0, 24)); propsSys.update(state.worldTime); updateNpcLabels(); renderer.render(scene, camera); return snapshot(); },
   vehiclesLineup(on = true) {
     if (on) {
       if (state.mode !== 'play') startPlay();
@@ -2177,6 +2535,33 @@ const debug = {
     this.teleportCar(cp.x, cp.z, 0, 12);
     return snapshot();
   },
+  // ---------- VANTA v2 debug helpers
+  saveNow(reason = 'debug') { return saveSys ? saveSys.saveNow(reason) : null; },
+  setHour(h, m = 0) { const s = worldSim.setHour(h, m); refreshEnvPanel(s); return s; },
+  setWeather(id) { const r = worldSim.setWeather(id); refreshEnvPanel(); return r; },
+  setPreview(p) { const s = worldSim.setPreview(p); refreshEnvPanel(s); return s; },
+  returnToRealtime() { const s = worldSim.returnToRealtime(); refreshEnvPanel(s); return s; },
+  openTab(tab) {
+    ui.openDrawer(tab);
+    if (tab === 'economy' && economySys) economySys.renderUI();
+    if (tab === 'story' && storySys) storySys.renderTab();
+    if (tab === 'environment') refreshEnvPanel();
+    if (tab === 'gallery' && gallerySys) gallerySys.renderGrid();
+    return snapshot();
+  },
+  v2() {
+    return {
+      worldSim: worldSim ? worldSim.getSnapshot() : null,
+      npcAI: npcAI ? npcAI.getSnapshot() : null,
+      story: storySys ? storySys.getSnapshot() : null,
+      missions: missionSys ? missionSys.getSnapshot() : null,
+      economy: economySys ? economySys.getSnapshot() : null,
+      save: saveSys ? saveSys.getSnapshot() : null,
+      downtown: downtown ? { towers: downtown.towers.length, stats: { ...downtown.stats }, bounds: downtown.bounds } : null,
+      gallery: gallerySys ? gallerySys.getSnapshot() : null,
+    };
+  },
+  setNpcQuality(q) { setQuality(q, true); return npcAI ? npcAI.getSnapshot() : null; },
 };
 
 window.__vice = { state, debug, audio };
@@ -2185,6 +2570,9 @@ Object.defineProperties(window.__vice, {
   layout: { get: () => layout }, audit: { get: () => audit }, camera: { get: () => camera }, renderer: { get: () => renderer },
   scene: { get: () => scene }, world: { get: () => world }, ui: { get: () => ui }, markers: { get: () => markers },
   playerChar: { get: () => playerChar }, fx: { get: () => fx },
+  worldSim: { get: () => worldSim }, downtown: { get: () => downtown }, npcAI: { get: () => npcAI },
+  story: { get: () => storySys }, missions: { get: () => missionSys }, economy: { get: () => economySys },
+  save: { get: () => saveSys }, gallery: { get: () => gallerySys }, chars: { get: () => chars },
 });
 
 // VANTA splash: tap/key anywhere to skip, otherwise auto-dismiss after 2.2 s with a soft fade

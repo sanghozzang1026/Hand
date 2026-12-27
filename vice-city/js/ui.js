@@ -166,6 +166,7 @@ export function createUI(handlers) {
     document.querySelectorAll('.drawer-body .tab').forEach((s) => s.classList.toggle('active', s.id === 'tab-' + tab));
     if (tab === 'map') api.drawBigMap();
     if (tab === 'garage' && handlers.onGarageTab) handlers.onGarageTab();
+    if (handlers.onTabChange) handlers.onTabChange(tab);
   }
   api.openDrawer = (tab) => {
     if (!el.drawer) return;

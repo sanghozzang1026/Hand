@@ -3,6 +3,7 @@
 
 import { WORLD, MISSION_DEFS, AI_LOOP_BLOCKS, NEON_SIGN_WORDS, VEHICLE_DEFS, VEHICLE_LIST } from './config.js';
 import { generateProps } from './props.js';
+import { generateDowntownLayout, DOWNTOWN_BOUNDS } from './downtown_data.js';
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -37,6 +38,8 @@ export function blockSlab(i, j) {
 }
 
 export function groundHeight(x, z) {
+  // Expanded DOWNTOWN DISTRICT (east of the original city): one continuous raised slab at 0.15 m
+  if (x >= DOWNTOWN_BOUNDS.xMin && x <= DOWNTOWN_BOUNDS.xMax && z >= DOWNTOWN_BOUNDS.zMin - 0.5 && z <= DOWNTOWN_BOUNDS.zMax + 0.5) return DOWNTOWN_BOUNDS.slabY;
   // Pier deck first (it juts into the ocean, west of the boardwalk)
   if (x <= WORLD.PIER.x1 && x >= WORLD.PIER.x0 && Math.abs(z) <= WORLD.PIER.z1 + 0.2) return WORLD.PIER.top;
   // Boardwalk deck
@@ -308,10 +311,16 @@ export function buildLayout() {
   const propPack = generateProps({ blocks, buildings, colliders, spawns, zones: uniqueZones, uniqueZones, peds, garage, streetlights });
   const props = propPack.props;
 
+  // --- DOWNTOWN DISTRICT expansion (v2): skyline towers, central park, multi-level parking, commercial/residential zones.
+  // Appended after the legacy prop pack so v1.2 street furniture stays byte-for-byte identical; auditLayout() re-checks everything.
+  const downtown = generateDowntownLayout();
+  colliders.push(...downtown.colliders);
+
   return {
     blocks, buildings, garage, streetlights, boardwalkLamps, palms, benches, lifeguards, pier,
     vehiclesInitial, aiLoops, aiSpawns, peds, zones, uniqueZones, colliders, spawns,
     signs, props, propCounts: propPack.countsByType, propPlaced: propPack.placed, beachLot,
+    downtown,
   };
 }
 
@@ -555,7 +564,10 @@ export function auditLayout(layout) {
     totalChecks: pairsChecked + spawnChecks + spawnPairChecks + zoneChecks,
     minPedClearance: Math.round(minPedClearance * 1000) / 1000,
     minPedAt,
-    buildings: layout.buildings.length,
+    buildings: layout.buildings.length + (layout.downtown ? layout.downtown.towers.length : 0),
+    legacyBuildings: layout.buildings.length,
+    downtownTowers: layout.downtown ? layout.downtown.towers.length : 0,
+    downtownColliders: layout.downtown ? layout.downtown.colliders.length : 0,
     streetlights: layout.streetlights.length + layout.boardwalkLamps.length,
     palms: layout.palms.length,
     benches: layout.benches.length,

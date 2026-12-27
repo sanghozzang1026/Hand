@@ -1,31 +1,132 @@
-# SUNSET VICE · VANTA — 3D Open-World City (v1.2)
+# VANTA v2 — NOVA CITY 3D Open-World City
 
-Miami / LA sunset beach + downtown skyline open-world driving game. Pure HTML/CSS/JS with vendored Three.js r160 — no build step, served as static files from GitHub Pages.
+Miami / LA sunset beach + expanded **NOVA CITY** downtown skyline open-world driving game. Pure HTML/CSS/JS with vendored Three.js r160 — no build step, served as static files from GitHub Pages.
 
 Live: https://sanghozzang1026.github.io/Hand/vice-city/
 
-## Features (v1.2)
-- **VANTA intro splash** (2.2 s full-screen logo zoom/fade, tap/click/key to skip) + title VANTA watermark, watermark-free logo assets (`assets/vanta-logo*.png`, `assets/vanta-emblem*.png`).
-- **Player characters — `1. 여자` (default) / `2. 남자`** toggled on the title screen and in `≡ 메뉴`: live 3D swap in title view, character viewer, and gameplay. Female: wolf-cut, charcoal leather bomber, crop tank, double belts, distressed cargo, combat boots. Male: MA-1 bomber, heather hoodie, washed black denim, off-white low-tops, wristwatch.
-- **VANTA 7-cast** (`assets/vanta-cast-poster.jpg` with the yellow `R*` mark removed; portraits in `assets/cast/`): Daniel "Danny" Miller, Sophia Martinez, Bradley Harris, Victor Moretti, Emma Wilson, Officer Ryan Davis, Lucas Taylor.
-  - All 7 are **real 3D NPCs in the city** (outfits/hair/accessories + colliders + floating name/role labels + proximity dialogue toasts): Danny at the race marker corner, Sophia at the recovery marker corner, Bradley by the garage muscle car, Victor at the downtown survive(★3) corner, Emma on the beach boardwalk, Officer Ryan at the (60,-30) intersection, Lucas at SUNSET GARAGE entrance (approaching opens the garage/paint menu).
-  - Dialogue toast cards (portrait + name + role + quote, ~3.2 s auto-fade) triggered by missions, wanted stars (Ryan), garage/shop open (Lucas), pedestrian proximity (Emma), race collisions/fail (Bradley), mission starts/clears (Danny / Sophia / Victor).
-  - `≡ 메뉴 → 👥 인물` tab with poster + 7 character cards.
-- **Street citizens — 40 styled pedestrians** (LOW 16 / MEDIUM 24 / HIGH 32 / ULTRA 40 active): 16 outfit variants (hoodies, graphic tees, crop tops, varsity & leather jackets, shirts, shorts/denim/cargo, caps, sunglasses), varied hair/skin; limb-swing walk cycle, corner turns, sideways dodge/sprint when a fast car approaches, hits raise wanted ★.
-- **8-vehicle full lineup — all drivable**: SEDAN, SUV, PICKUP, VAN, POLICE, TAXI, MOTORCYCLE (2-wheel bike: banks into turns + seated rider pose), SUPERCAR. Displayed in a row at **VICE BEACH AUTO LOT** (sand lot x=-246, bay markings) and enterable; AI traffic mixes the lineup; garage `≡ 메뉴 → 🔧 차고` has an 8-vehicle picker + summon ($300) and SUPER CAR paint ($250).
-- **Street prop pack** (`js/props.js`, merged static geometry, ~50–60 draw calls saved as 7 buckets): cantilever traffic signals (cycling red/green/yellow), classic lamps with banners/planters, modern LED lamps, hydrants (red/yellow), STOP / ONE WAY / SPEED LIMIT 25·50 / DO NOT ENTER / green street-name blades, blue US mailboxes, PUBLIC PHONE booths, newspaper vending boxes, benches, bike racks, wheeled & round trash bins, dumpsters, striped concrete barricades, cones, red/white bollards, manholes, green utility boxes, oil drums.
-- **14 modern glass-architecture landmarks** (`assets/locations/01-apartment.jpg` … `14-hotel.jpg`, 900 px JPEG q84): apartment, villa, 24/7 convenience (exterior + interior toggle), restaurant, gas station, VCPD police station, hospital, bank, custom auto shop (opens garage), parking garage, office tower, subway station, hotel. Each is mounted as a lit photo facade with concrete/glass frame + sign plaque on a city building; approaching shows `E 입장/보기 · <place>` and opens a photo modal card (with cast quotes & garage shortcut). `≡ 메뉴 → 📍 장소` tab offers thumbnail gallery + **빠른 이동** teleport.
-- **Missions** (3): Checkpoint Race (Danny), Police Chase Survive ★3 (Victor), Sports Car Recovery (Sophia). Wanted ★1–5 police pursuit with BILLBOARD-style red/blue lightbars; evade bonus.
-- **HUD / controls / mobile**: minimal HUD, wanted stars, minimap, speedometer, nitro, touch joystick/buttons, **force-landscape** software rotation (390×844 → 844×390 buffer), quality presets LOW–ULTRA.
-- **Layout audit**: 493,246 checks, **0 overlaps**, 40 pedestrian paths min clearance 0.39 m — see `OVERLAP-AUDIT.md`.
+> v2.0은 v1.2의 해변·보드워크·스카이라인·7인 3D 캐스트·8종 차량·14개 랜드마크·스트릿 소품·자유 미션 3종·`force-landscape` 모바일 회전을 **그대로 보존**한 채, 아래 대규모 모듈을 바로 그 위에 통합한 업그레이드입니다.
 
-## Run locally
-Serve the repository root with any static server and open `/vice-city/`:
+## Features (v2.0)
+
+### 1. Real-Time World Simulation (`js/worldsim.js`)
+- **RealTimeManager / GameClock**: 기기의 현지 날짜·시간대(Asia/Seoul 등) 1:1 연동, 오프라인(앱 종료 중 경과 시간) 보정, 시스템 시간 변경 감지(`systemTimeChanges`).
+- **≡ 메뉴 → 🌦 환경/시간** 테스트 미리보기: 시간 슬라이더(0~23시), 빠른 시간 버튼(06/12/17/22/03시), 날씨 8종 버튼, 계절(자동/봄/여름/가을/겨울), **`⏱ 실시간 복귀`** 버튼.
+- **SeasonManager**: 마이애미 아열대 4계절(봄 3~5, 여름 6~8, 가을 9~11, 겨울 12~2) — 기온·습도·강수확률·일조량·식생 색조 변화, **겨울에도 눈(snow) 0% — 눈 파티클/눈 날씨 없음**.
+- **WeatherManager**: 8종(`CLEAR`, `CLOUDY`, `RAIN`, `HEAVY_RAIN`, `THUNDERSTORM`, `FOG`, `STRONG_WIND`, `TROPICAL_STORM`) — 계절별 확률, 스트릭 비 파티클(최대 1600), 번개 섬광(`#lightning-flash`)·천둥 Web Audio, 강풍 야자수 잎 셰이더 흔들림, 젖은 도로 `roughness`/`metalness` 반영, 안개 밀도, 웅덩이, 폭풍 파도·수면 반사.
+- **SolarSystem**: 마이애미 실제 위도·경도 **25.76°N, 80.19°W** 기반 NOAA 일출·일몰·태양 고도·방위각 계산, **달 위상/조도(Moon Phase)**, 900개 별·계절별 별자리(ORION·LEO·CYGNUS·LYRA·PEGASUS) — 태양 계산은 **30초 주기로만 스로틀링**(매 프레임 재계산 금지).
+- **LightingManager**: 태양/달 방향광·그림자 각도, 헤미스피어/앰비언트 톤, 노출, 야간 건물 창문·가로등 자동 발광.
+- **NPCScheduleManager**: 상점 15곳 영업시간(24/7 상시 + 5-24/9-17/11-23/9-19/8-20/10-22/6-22 등), 시간대별 교통량 배수(새벽 0.52 ~ 저녁 1.28)와 도시 활성도(HIGH/QUIET).
+- **EnvironmentManager**: 젖은 아스팔트 반사, 웅덩이, 안개, 바다 폭풍 파도, 구름/오버캐스트, 스타/달 하늘 셰이더.
+
+### 2. DOWNTOWN DISTRICT 대규모 확장 (`js/downtown_data.js`, `js/downtown.js`)
+- 기존 도시 동쪽 `x 192.6~334, z ±144`에 **DOWNTOWN DISTRICT** 확장: 고층 타워 **29개**(유리 커튼월 `glass`, 곡면 `curved`, 스텝 `stepped`, 주거 `residential`), 상업/주거 4개 블록, **VANTA CENTRAL PARK**(연못·전망대·벤치·나무 16그루), **NOVA MULTI-LEVEL PARKING**(4층 데크·램프), **VANTA BOULEVARD / PARK AVENUE** 도로·광장.
+- 타워는 `InstancedMesh` 크라운/가로등/나무/주차장 기둥과 로우/하이 LOD, `THREE.Frustum` + 거리 컬링으로 렌더링.
+- `auditLayout()` 재실행 결과 **0 overlaps** (총 542,086 검사, 콜라이더 1,009개 = 기존 961 + 다운타운 48).
+
+### 3. 100인 NPC AI 시스템 (`js/npc_ai.js`)
+- 고유 ID·이름·성별(50/50)·직업 20종·역할 6종·스케줄 7프로필을 가진 **시민 NPC 풀 100명** — 품질별 활성 렌더링 `LOW 28 / MEDIUM 50 / HIGH 75 / ULTRA 100`.
+- **7가지 상태 FSM**: `Idle`, `Walking`, `Running`, `Talking`, `Waiting`, `Shopping`, `Reacting` — 7개 showcase keeper로 모든 품질에서 7상태가 상시 실제 활성.
+- 기존 보도·보드워크 40개 경로 + 다운타운 블록 순환 경로 4개, 시간대별 상점/공원/해변 방문, 가까운 NPC끼리 대화(💬 버블), 차량 접근 시 `Reacting → Running` 회피, 거리 기반 시뮬레이션 스로틀(근거리 매 프레임 / 40m+ 8Hz / 85m+ 4Hz).
+- 기존 **7인 주요 캐스트 3D NPC 전원 보존** (대니·소피아·브래들리·빅터·엠마·라이언·루카스).
+
+### 4. 5챕터 메인 스토리 (`js/story_data.js`, `js/story.js`)
+- **세계관**: NOVA CITY (마이애미 해안 대도시) — **VANTA**.
+- 5챕터: `RETURN` → `CONNECTION` → `BETRAYAL` → `THE TRUTH` → `FINAL DECISION`.
+- 데이터 기반 JSON 스타일 구조(`STORY_CHAPTERS`, `SPEAKERS`, `ENDINGS`)로 대사·선택지·조건부 브랜치 추가 용이.
+- **표정 6종 시트 연동**: `assets/cast_sheets/{slug}-expr.jpg` (3×2: 무표정·미소·분노·놀람·결의·걱정)에서 CSS `background-position`으로 실시간 크롭 전환.
+- 선택지·호감도(대니/소피아/브래들리/빅터/라이언)·플래그가 후속 대사(브랜치)와 결말에 실제 반영.
+- **멀티 엔딩 3종**: `정의의 길`(`justice`) / `도시의 지배자`(`rule`) / `그림자 탈출`(`escape`).
+
+### 5. 이벤트 기반 미션 시스템 & 실제 플레이 가능 메인 미션 5개 (`js/missions_data.js`, `js/missions.js`)
+- 8종 유형: `MAIN`, `SUB`, `EXPLORE`, `CHARACTER`, `DRIVE`, `COLLECT`, `RANDOM_EVENT`, `CHOICE`.
+- 10개 필수 필드: `id`, `name`, `description`, `startingNpc`, `startingLocation`, `objectives`, `completionConditions`, `failureConditions`, `rewards`, `nextMissionId`.
+- 수락·진행·목표 갱신·성공·실패·보상(`$` + 호감도)·취소·재시도, **≡ 메뉴 → 📜 미션** 탭, `localStorage` 저장.
+- **메인 미션 5개**: `M1_RETURN` ~ `M5_FINAL` — 이동·대화·운전·수집·10초 추격 생존·최종 선택까지 실제 완료 가능(수집 지점은 랜드마크 출입구 좌표로 접근 가능하게 배치). **사이드 미션 7개** 추가, 기존 자유 미션 3종(레이스/생존/회수) 유지.
+
+### 6. 생활 & 경제 시스템 (`js/economy.js`)
+- 화폐(`$`) ↔ 미션 보상·생존 보너스·벌점/체포 벌금 연동.
+- 상점 4종: `24/7 편의점`(루카스), `의상 샵`, `차량 딜러십/차고`, `부동산 중개` — 중복 구매 차단, 잔액 부족 안내, 손상 데이터 복구.
+- 인벤토리·구매 내역 로그 UI (`≡ 메뉴 → 💼 생활`).
+- **의상 변경**: 1번 여자 / 2번 남자 3D 캐릭터 자켓·트림·이너 색상 즉시 변경·저장.
+- **차량 8종 구매·차고 영구 소유** + 도색 저장 + 호출(소환).
+- **부동산 4종**(아파트·고급 주택·호텔 스위트·오피스 타워) → **실제 사진 기반 내부 탐험 모달(세이프하우스: 사진 전환·핫스팟·3장 썸네일)** + 리스폰/스폰 지정 + 이동.
+
+### 7. 완전 자동 저장 & 이어하기 (`js/save.js`)
+- `localStorage` 자동 저장: 5초 주기 + 상태 변경 시 디바운스 + `visibilitychange`(백그라운드) + `beforeunload`/`pagehide` 즉시 저장.
+- 복원: 위치·방향·탑승 차량/도색·선택 캐릭터·의상·돈·인벤토리·소유 차/부동산·구매 내역·스토리 챕터/선택/호감도/엔딩·활성 미션/목표/수집·그래픽/오디오/날씨 설정·`lastSavedAt` 기준 오프라인 경과 연속 진행.
+- 손상된 JSON `try/catch` 기본값 복구, `≡ 메뉴 → ⚙ 설정 → 🗑 새 게임(초기화)` 확인/취소 버튼.
+
+### 8. 생성 이미지 최적화 통합 (`assets/`)
+- **캐스트 스튜디오 시트 14장** (`assets/cast_sheets/{slug}-turn.jpg` 1024px / `{slug}-expr.jpg` 960px 3×2) → `≡ 메뉴 → 👥 인물` 카드 클릭 모달(턴어라운드/표정 6종) + 스토리 대화창 6표정 크롭 연동.
+- **경찰서 10종 뷰** (`assets/police/01-front.jpg` ~ `10-rooftop.jpg`, 900px) → 경찰서 랜드마크 모달에서 10뷰 탭 갤러리(정면·측면·후면·입구·로비·작전실·소품·야간·비·옥상).
+- **NOVA CITY 아카이브 15장** (`assets/gallery/nova-*.jpg`, 960px) → `≡ 메뉴 → 🌍 갤러리` 카테고리 필터·라이트박스.
+- `assets/` 합계 **7.5MB** (65개 파일, JPEG q82~85 리사이즈).
+- 다크 글래스모피즘 UI 목업 톤 정돈(중앙 시야 깨끗하게 유지, `force-landscape` 대응 CSS 포함).
+
+### 9. 사운드·성능·검증
+- Web Audio: 도시 환경음(바다·바람·먼 도시), 비/천둥, 발소리(모래/보드워크/도로), 차량 엔진·경적·드리프트·사이렌, 대화 블립, UI 클릭, BGM 토글(첫 터치 시 안전 해제).
+- **실측 QA**: `work/vanta_v2_qa.json` (최종 코드 기준), **실측 프로파일링**: `work/vanta_v2_perf.json`.
+- **최종 스크린샷**: `downloads/vanta-v2-*.png` (title, beach-day, downtown-day, night-rain, story, missions, economy, safehouse, env, cast, gallery, police, npcs, mobile).
+
+## QA Summary (v2.0)
+| 항목 | 결과 |
+|---|---|
+| `auditLayout()` | **PASS · 0 overlaps** / 542,086 checks / 1,009 colliders (기존 961 + 다운타운 48) |
+| 실시간 시계·시간대·오프라인 보정 | Asia/Seoul 1:1, `systemTimeChanges` 감지, `advanceOffline(3600)` 반영 |
+| 4계절 / 겨울 눈 | 봄·여름·가을·겨울(12~2월) / 모든 계절 `snow: 0`·눈 날씨 없음 |
+| 날씨 8종 | 전환 OK · 비 파티클 880~1600 · 젖은 도로 roughness 0.9→0.18 · 금속성 0.08→0.70 · 번개 flash true · 바람 0.15→1.28 |
+| 마이애미 태양/달 | 25.76°N 80.19°W · 12:00 고도 40.66°, 방위 173.38° · 일출 07:06 / 일몰 17:39 · 달 Waning Gibbous 83.6% · 별 900개(야간 표시) · 30초 스로틀(재계산 0회/12프레임) |
+| 다운타운 | 타워 29(4스타일) · 파크/주차장/불러바드 · LOD HIGH 24~25 high / LOW 0 high·24 low / 해변에서 29 culled |
+| 100인 NPC AI | pool 100 · 고유 ID 100/이름 100 · 남녀 50/50 · 직업 20/역할 6/스케줄 7 · 품질별 28/50/75/100 · 7 FSM 전부 활성 · 대화 2쌍 · 차량 회피 · 스로틀 근거리 60스텝 vs 원거리 4스텝/1초 |
+| 스토리 | 5챕터 · 표정 6종·셀 0~5 전환·`300% 200%` 크롭 · 호감도 브랜치(4→5 씬) · 엔딩 3종(`정의의 길`/`도시의 지배자`/`그림자 탈출`) |
+| 미션 | 메인 5개(M1~M5) 수락→진행→완료→보상 전부 OK · 사이드 7개 · 8유형/10필드 완비 · 실패→재시도→취소 동작 |
+| 경제 | 상점 4종 · 중복 차단 · 잔액 부족 안내 · 의상 색상 즉시 반영(`0x11b6c8`, `0x1e63d8`) · 차량 구매/도색/소환 · 부동산 구매→세이프하우스 3장 탐험/스폰 지정 |
+| 저장/이어하기 | 새로고침 후 위치·탑승차량·돈 6,432·캐릭터/의상·보유차/부동산·스폰·진행 중 미션/수집·완료 미션·스토리 호감도/엔딩·날씨 프리뷰 유지(오프라인 13.7초 반영) |
+| 손상 JSON 복구 / 새 게임 | `{broken json` → 코드 0오류로 부팅·`recovered:true` · 확인/취소 UI 동작 · 확인 시 저장 초기화 후 $1,200 신규 시작 |
+| 모바일 390×844 | `force-landscape` true · `matrix(0,1,-1,0,390,0)` · 터치 HUD · 콘솔 에러 0 |
+| 콘솔/네트워크 | 에러 0건 · 실패 요청 0건 |
+
+## Measured Performance (`work/vanta_v2_perf.json`)
+Measured in Headless Chromium + **ANGLE SwiftShader (software)** at 1280×720, NOVA CITY 다운타운 광장(262,0) 동쪽 시선, 14:00 겨울 CLEAR, 모드 `play` (모든 v2 시스템 활성). **소프트웨어 렌더러 수치는 실제 iPhone/iPad/데스크톱 GPU FPS를 대표하지 않습니다.**
+
+| Preset | PixelRatio | NPC Active | Draw Calls | Triangles | Geometries / Textures | Frame p50 / p95 (ms) | JS Heap |
+|---|---|---|---|---|---|---|---|
+| LOW | 0.8 | 28 | 545 | 607,854 | 345 / 29 | 49.95 / 483.3 | 99.24 MB |
+| MEDIUM | 1 | 50 | 555 | 608,058 | 345 / 29 | 383.3 / 700.0 | 90.85 MB |
+| HIGH | 1 | 75 | 562 | 608,226 | 345 / 29 | 466.55 / 899.9 | 86.59 MB |
+| ULTRA | 1 | 100 | 764 | 642,750 | 434 / 29 | 516.7 / 950.0 | 87.11 MB |
+
+## Files
+```
+vice-city/
+  index.html, styles.css, manifest.json
+  js/
+    config.js, layout.js, world.js, downtown_data.js, downtown.js,
+    worldsim.js, npc_ai.js, story_data.js, story.js,
+    missions_data.js, missions.js, economy.js, save.js, gallery.js,
+    character.js, cars.js, car_models.js, props.js, markers.js, fx.js,
+    textures.js, audio.js, locations.js, ui.js, main.js
+  assets/
+    cast_sheets/ (14 JPEG) · police/ (10 JPEG) · gallery/ (15 JPEG)
+    cast/ · locations/ (14 JPEG) · vanta-logo/poster/emblem
+  vendor/three.module.min.js
+```
+
+## Run locally & Debug
 `python3 -m http.server 8080` → http://localhost:8080/vice-city/
 
-Debug hooks: `window.__vice.debug` (snapshot, audit, simulate, teleportCar/Player, startMission, setCharacter, npcLineup, vehiclesLineup, placesInfo, travelPlace …).
+Debug hooks: `window.__vice.debug` (`snapshot`, `v2`, `audit`, `simulate`, `frameSync`, `teleportCar/Player`, `startMission`, `setQuality`, `setCharacter`, `npcLineup`, `vehiclesLineup`, `placesInfo`, `travelPlace`, `setHour`, `setWeather`, `setPreview`, `returnToRealtime`, `openTab`, `saveNow` …) and live getters `window.__vice.{worldSim, downtown, npcAI, story, missions, economy, save, gallery}`.
+
+## Known Limitations (honest notes)
+- 3D is **stylized low-poly web geometry** (Three.js r160), not photoreal/AAA assets; character cast is 7 low-poly 3D models.
+- Property interiors (safehouse) and landmark interiors are **photo-modal exploration views** with hotspots/photo switching — not walkable 3D interiors.
+- Performance numbers are from **SwiftShader software rasterization** in headless Chromium; actual device GPU FPS was not measured on a physical iPhone/iPad.
+- Audio is synthesized with Web Audio (procedural wave/noise); automated QA verified API calls/unlock paths but **actual speaker output was not listened to**.
+- Saves live in `localStorage` (browser profile/domain specific); cross-device cloud sync is not included.
+- Real-time clock follows the device's local timezone; Miami solar math uses 25.76°N, 80.19°W and treats local wall clock as Miami EST standard clock for solar position.
+- Static GitHub Pages build: no online multiplayer/backend.
 
 ## Credits
 - Three.js r160 (MIT) — vendored in `vendor/three.module.min.js`.
-- VANTA studio logo & cast poster — supplied design assets (watermark / studio mark removed for the game build).
-- Architecture imagery — supplied 14-image modern glass set, resized/optimized for the web.
+- VANTA studio logo & cast poster, 7-cast studio sheets, police 10-view set, NOVA CITY concept/asset boards — supplied design assets, resized/optimized for the web.
+- Architecture imagery — supplied 14-image modern glass set.

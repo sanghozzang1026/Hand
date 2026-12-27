@@ -10,6 +10,7 @@ export const WORLD = {
   SAND: { x0: -276, x1: -212, z0: -190, z1: 190 },
   PIER: { x0: -336, x1: -212, z0: -4.5, z1: 4.5, top: 0.45 },
   CITY_LIMIT: { xMin: -192, xMax: 192, zMin: -162, zMax: 162 },
+  DOWNTOWN: { xMin: 196, xMax: 336, zMin: -150, zMax: 150, slabY: 0.15, plaza: { x: 282, z: 0 } },
   GARAGE_BLOCK: { i: 3, j: 2 },
   GARAGE_BUILDING: { x: 40.75, z: -5, hw: 6.75, hd: 7, h: 7.5 },
   GARAGE_DROP: { x: 29, z: -6, r: 5.6 },
@@ -21,7 +22,7 @@ export const WORLD = {
   PARK_LANE: 6.2,
   CITY_BOUNDS: {
     // polygon is handled in code; these are rough extents for the minimap
-    xMin: -338, xMax: 192, zMin: -190, zMax: 190,
+    xMin: -338, xMax: 336, zMin: -190, zMax: 190,
   },
 };
 
@@ -86,10 +87,10 @@ export const VEHICLE_DEFS = {
 export const VEHICLE_LIST = ['sedan', 'suv', 'pickup', 'van', 'police', 'taxi', 'moto', 'supercar'];
 
 export const QUALITY_PRESETS = {
-  low: { id: 'low', label: 'LOW', pixelRatio: 0.8, shadows: false, shadowSize: 512, glow: 0.55, particleScale: 0.5, fogNear: 0.0022, water: 0 },
-  medium: { id: 'medium', label: 'MEDIUM', pixelRatio: 1.0, shadows: true, shadowSize: 1024, glow: 0.85, particleScale: 0.75, fogNear: 0.0018, water: 1 },
-  high: { id: 'high', label: 'HIGH', pixelRatio: 1.5, shadows: true, shadowSize: 1536, glow: 1.0, particleScale: 1.0, fogNear: 0.00155, water: 1 },
-  ultra: { id: 'ultra', label: 'ULTRA', pixelRatio: 2.0, shadows: true, shadowSize: 2048, glow: 1.25, particleScale: 1.35, fogNear: 0.00135, water: 2 },
+  low: { id: 'low', label: 'LOW', pixelRatio: 0.8, shadows: false, shadowSize: 512, glow: 0.55, particleScale: 0.5, fogNear: 0.0022, water: 0, npcs: 28, towersHigh: 0 },
+  medium: { id: 'medium', label: 'MEDIUM', pixelRatio: 1.0, shadows: true, shadowSize: 1024, glow: 0.85, particleScale: 0.75, fogNear: 0.0018, water: 1, npcs: 50, towersHigh: 8 },
+  high: { id: 'high', label: 'HIGH', pixelRatio: 1.5, shadows: true, shadowSize: 1536, glow: 1.0, particleScale: 1.0, fogNear: 0.00155, water: 1, npcs: 75, towersHigh: 99 },
+  ultra: { id: 'ultra', label: 'ULTRA', pixelRatio: 2.0, shadows: true, shadowSize: 2048, glow: 1.25, particleScale: 1.35, fogNear: 0.00135, water: 2, npcs: 100, towersHigh: 99 },
 };
 
 export const MISSION_DEFS = {
@@ -155,11 +156,16 @@ export const SAFE_HEADING = (h) => {
 
 // VANTA — AN OPEN WORLD EXPERIENCE cast (7 characters from the studio poster)
 export const CAST = [
-  { id: 'danny',   name: 'Daniel "Danny" Miller', role: 'FRIEND',         quote: "Bro, let's roll.",       img: 'assets/cast/danny.jpg',   color: '#ff7a59', trigger: '체크포인트 레이스 시작 · 클리어' },
-  { id: 'sophia',  name: 'Sophia Martinez',       role: 'KEY ALLY',       quote: "I've got your back.",    img: 'assets/cast/sophia.jpg',  color: '#ff4f8f', trigger: '스포츠카 회수 미션 시작 · 클리어' },
-  { id: 'bradley', name: 'Bradley Harris',        role: 'RIVAL',          quote: "You're finished.",       img: 'assets/cast/bradley.jpg', color: '#ffb347', trigger: '레이스 라이벌 · 충돌 도발' },
-  { id: 'victor',  name: 'Victor Moretti',        role: 'MAIN VILLAIN',   quote: 'This city... is mine.',  img: 'assets/cast/victor.jpg',  color: '#b06bff', trigger: '경찰 추격 생존(★3) 시작 · 클리어' },
-  { id: 'emma',    name: 'Emma Wilson',           role: 'CIVILIAN',       quote: 'Please... help me.',     img: 'assets/cast/emma.jpg',    color: '#ffd166', trigger: '보행자 근접 놀람 · 도움 이벤트' },
-  { id: 'ryan',    name: 'Officer Ryan Davis',    role: 'POLICE OFFICER', quote: 'Stop right there!',      img: 'assets/cast/ryan.jpg',    color: '#4f8dff', trigger: '수배 ★ 상승' },
-  { id: 'lucas',   name: 'Lucas Taylor',          role: 'SHOP EMPLOYEE',  quote: 'Anything else?',         img: 'assets/cast/lucas.jpg',   color: '#42d6a4', trigger: '차고 / 상점 메뉴 오픈' },
+  { id: 'danny',   slug: '01-danny',   name: 'Daniel "Danny" Miller', role: 'FRIEND',         quote: "Bro, let's roll.",       img: 'assets/cast/danny.jpg',   color: '#ff7a59', trigger: '체크포인트 레이스 · 메인 스토리 CH.1' },
+  { id: 'sophia',  slug: '02-sophia',  name: 'Sophia Martinez',       role: 'KEY ALLY',       quote: "I've got your back.",    img: 'assets/cast/sophia.jpg',  color: '#ff4f8f', trigger: '차량 회수 · 메인 스토리 CH.2' },
+  { id: 'bradley', slug: '03-bradley', name: 'Bradley Harris',        role: 'RIVAL',          quote: "You're finished.",       img: 'assets/cast/bradley.jpg', color: '#ffb347', trigger: '레이스 라이벌 · 배신 CH.3' },
+  { id: 'victor',  slug: '04-victor',  name: 'Victor Moretti',        role: 'MAIN VILLAIN',   quote: 'This city... is mine.',  img: 'assets/cast/victor.jpg',  color: '#b06bff', trigger: '경찰 추격 생존 · 최종 결정 CH.5' },
+  { id: 'emma',    slug: '05-emma',    name: 'Emma Wilson',           role: 'CIVILIAN',       quote: 'Please... help me.',     img: 'assets/cast/emma.jpg',    color: '#ffd166', trigger: '보행자 근접 · 도움 이벤트' },
+  { id: 'ryan',    slug: '06-ryan',    name: 'Officer Ryan Davis',    role: 'POLICE OFFICER', quote: 'Stop right there!',      img: 'assets/cast/ryan.jpg',    color: '#4f8dff', trigger: '수배 ★ 상승 · 진실 추적 CH.4' },
+  { id: 'lucas',   slug: '07-lucas',   name: 'Lucas Taylor',          role: 'SHOP EMPLOYEE',  quote: 'Anything else?',         img: 'assets/cast/lucas.jpg',   color: '#42d6a4', trigger: '24/7 상점 · 생활/상점 탭' },
 ];
+
+// 6-expression studio sheet grid order: neutral, smile, angry / surprised, determined, worried
+export const EXPRESSION_KEYS = ['neutral', 'smile', 'angry', 'surprised', 'determined', 'worried'];
+export const EXPRESSIONS = EXPRESSION_KEYS;
+export const EXPRESSION_KR = { neutral: '무표정', smile: '미소', angry: '분노', surprised: '놀람', determined: '결의', worried: '걱정' };
