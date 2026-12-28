@@ -391,24 +391,54 @@ export function makeUnderbodyTexture() {
   return canvasTex(c, { repeat: false, srgb: false });
 }
 
-// volumetric light-cone texture: bright at top (v=1) fading to the ground (v=0)
+// volumetric light-cone texture (v2.6): bright right under the lamp, fading softly to the ground (v=0).
+// v=1 is the lamp head (canvas top row) — a hot core + long exponential falloff, plus faint dusty streaks.
 export function makeConeTexture() {
-  const { c, g } = mk(64, 128);
-  const grd = g.createLinearGradient(0, 0, 0, 128);
-  grd.addColorStop(0, 'rgba(255,255,255,0.85)');
-  grd.addColorStop(0.18, 'rgba(255,255,255,0.42)');
-  grd.addColorStop(0.55, 'rgba(255,255,255,0.14)');
-  grd.addColorStop(1, 'rgba(255,255,255,0)');
-  g.fillStyle = grd; g.fillRect(0, 0, 64, 128);
-  // subtle vertical streaks for dusty rain volume
+  const W = 128, H = 256;
+  const { c, g } = mk(W, H);
+  const grd = g.createLinearGradient(0, 0, 0, H);
+  grd.addColorStop(0.00, 'rgba(255,255,255,0.00)');
+  grd.addColorStop(0.03, 'rgba(255,255,255,0.96)');
+  grd.addColorStop(0.10, 'rgba(255,255,255,0.74)');
+  grd.addColorStop(0.24, 'rgba(255,255,255,0.48)');
+  grd.addColorStop(0.48, 'rgba(255,255,255,0.26)');
+  grd.addColorStop(0.74, 'rgba(255,255,255,0.11)');
+  grd.addColorStop(1.00, 'rgba(255,255,255,0.00)');
+  g.fillStyle = grd; g.fillRect(0, 0, W, H);
+  // soft vertical light shafts (dusty rain volume)
   const rnd = rngFrom(717);
-  for (let i = 0; i < 30; i++) {
-    const x = rnd() * 64, w = 0.8 + rnd() * 2.4;
-    const g2 = g.createLinearGradient(0, 0, 0, 128);
-    g2.addColorStop(0, 'rgba(255,255,255,0)'); g2.addColorStop(0.3, `rgba(255,255,255,${0.05 + rnd() * 0.08})`); g2.addColorStop(1, 'rgba(255,255,255,0)');
-    g.fillStyle = g2; g.fillRect(x, 0, w, 128);
+  for (let i = 0; i < 42; i++) {
+    const x = rnd() * W, w = 1.2 + rnd() * 4.0;
+    const g2 = g.createLinearGradient(0, 0, 0, H);
+    g2.addColorStop(0, 'rgba(255,255,255,0)');
+    g2.addColorStop(0.12, `rgba(255,255,255,${0.06 + rnd() * 0.10})`);
+    g2.addColorStop(0.55, `rgba(255,255,255,${0.02 + rnd() * 0.04})`);
+    g2.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = g2; g.fillRect(x, 0, w, H);
   }
+  // hot halo just under the bulb
+  const halo = g.createRadialGradient(W / 2, 10, 1, W / 2, 10, 60);
+  halo.addColorStop(0, 'rgba(255,255,255,0.55)'); halo.addColorStop(0.45, 'rgba(255,255,255,0.16)'); halo.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = halo; g.fillRect(0, 0, W, 80);
   return canvasTex(c, { repeat: false, srgb: false });
+}
+
+// v2.6 — volumetric cone shading for MeshBasicMaterial (+ onBeforeCompile):
+// keeps the additive texture gradient but multiplies alpha by a view-angle rim fade so the
+// silhouette of the cone melts into the air instead of showing a hard geometric edge.
+export function applyVolumetricConeShader(mat) {
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vConeN;\nvarying vec3 vConeV;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvConeN = normalize(normalMatrix * normal);')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvConeV = normalize(-mvPosition.xyz);');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vConeN;\nvarying vec3 vConeV;')
+      .replace('#include <map_fragment>', `#include <map_fragment>\n  float coneFacing = clamp(abs(dot(normalize(vConeN), normalize(vConeV))), 0.0, 1.0);\n  diffuseColor.a *= pow(coneFacing, 1.05);`);
+  };
+  mat.customProgramCacheKey = () => 'vantaVolCone';
+  mat.needsUpdate = true;
+  return mat;
 }
 
 // elongated wet-road reflection streak (rippled vertical dashes)

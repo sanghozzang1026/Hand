@@ -1,4 +1,4 @@
-# VANTA v2.5 — NOVA CITY 3D Open-World City
+# VANTA v2.6 — NOVA CITY 3D Open-World City
 
 Miami / LA sunset beach + expanded **NOVA CITY** downtown skyline open-world driving game. Pure HTML/CSS/JS with vendored Three.js r160 — no build step, served as static files from GitHub Pages.
 
@@ -6,6 +6,16 @@ Live: https://sanghozzang1026.github.io/Hand/vice-city/
 
 > v2.0은 v1.2의 해변·보드워크·스카이라인·7인 3D 캐스트·8종 차량·14개 랜드마크·스트릿 소품·자유 미션 3종·`force-landscape` 모바일 회전을 **그대로 보존**한 채, 아래 대규모 모듈을 바로 그 위에 통합한 업그레이드입니다.
 
+> **v2.6 캐릭터 리디자인 · 가로등 수정 · 차량 파괴→경찰 다중 추격 핫픽스** — v2.5 기능과 레이아웃(겹침 0건 / 542,086검사)을 그대로 보존한 채:
+> - **캐릭터 얼굴·어깨 전면 리디자인 (`js/character.js`)**: 로우폴리 머리에 붙여 언캐니했던 3D 돌출 눈·코·입술·눈썹 지오메트리를 전부 제거하고, **512×512 절차적 일러스트 얼굴 텍스처**(부드러운 피부 그라데이션, 클린 알몬드 눈매·홍채 방사 섬유·리무벌 링·듀얼 캐치라이트·윗눈꺼풀 그림자·쌍꺼풀 라인, 테이퍼드 눈썹, 페인팅 코 음영·콧방울, 입꼬리·아랫입술 하이라이트, 블러셔, 캐스트별 고유 피부톤/눈색/눈썹/수염/에비에이터 선글라스)를 매끈한 에그형 머리 로프트에 정면 UV 매핑. 주인공 2인 + 7인 캐스트 + 시민 16종 얼굴 모두 개별 512px 맵(캐시 공유).
+> - **볼 어깨 제거**: 마네킹처럼 튀어나오던 델토이드 구를 없애고, 목→어깨→가슴→허리로 이어지는 **하나의 테이퍼드 토르소 로프트 + 납작한 슬리브 헤드**로 연속 실루엣을 재조형(주인공 1·2 포함). 머리카락은 볼륨 덩어리 + 곡면 스트랜드로 다듬고 발밑 소프트 컨택트 섀도 유지.
+> - **캐스트 레퍼런스 일치**: 댄니(웨이브 브라운·`M` 그래픽 티·실버 체인·왼팔 시계·**팔짱 포즈**), 소피아(긴 다크 브라운 웨이브·레드 크롭 탑·로우라이즈 데님·링 귀걸이/팔찌), 브래들리(블랙/화이트 베이스볼 자켓 `A` 레터링·그레이 티·목 타투), 빅터(올백 다크 헤어·짙은 수염·블랙 에비에이터·블랙 수트+그레이 오픈 셔츠), 엠마(긴 금발 웨이브·화이트 크롭 탑·블루 데님), 라이언(숏 다크 헤어·에비에이터·네이비 유니폼+`POLICE` 전술 조끼·배지·무전기), 루카스(`24/7` 네이비 캡·연회색 셔츠·`24/7` 앞치마). 여주인공(울프컷·웨더드 봄버·크롭 탑·2단 체인·카고·더블 벨트/허벅지 스트랩·핑거리스 글러브·시계·부츠·목 타투), 남주인공(애쉬 브라운 웨이브·MA-1·헤더 후드·흰 티·흑청진·왼손 시계·스니커즈) 동일 기준.
+> - **다운타운 가로등 검은 원뿔 버그 수정 (`js/downtown.js`, `js/world.js`, `js/textures.js`)**: 원인은 볼류메트릭 콘이 아니라 가로등 인스턴스 루프에서 streak용 공유 벡터 `s`(1.9,1,9.5)·`q`가 다음 가로등의 `pole`/`bulb` 인스턴스에 그대로 재사용돼 2번째 가로등부터 **기둥이 3m 검은 기둥으로, 전구가 4.6m 크림 원반으로 확대**된 것. 루프마다 스케일/쿼터니언 리셋으로 수정. 추가로 **낮에는 콘·글로우·할로·스트릭 `visible=false`**, 밤/노을/비에만 `AdditiveBlending` + `depthWrite:false` + `DoubleSide` + **뷰각 rim-fade 셰이더(`onBeforeCompile`)** + 수직 그라데이션 캔버스 텍스처(128×256)로 위가 밝고 아래로 부드럽게 사라지는 진짜 반투명 빛기둥 렌더링(다운타운 36개 + 기존 시내 130개).
+> - **차량 파괴 → 즉시 수배·경찰 다수 추격 (`js/props.js`, `js/main.js`, `js/audio.js`)**: 소품은 머지 지오메트리 안의 버텍스 범위를 기록해 두어, 차로 들이받으면 **해당 소품만 분리해 파편 메시로 충격 방향으로 날아가 회전·바운스**(`propsSys.shatter`), 콜라이더 즉시 제거, 스파크·먼지 파티클, Web Audio `smash` 파손음, 카메라 셰이크. **소화전은 물기둥 제트**(Points 70개, 10초)가 분사. 수배는 즉시 ★ 상승(0.28s 쿨다운 + 4초 내 연속 파괴 2개마다 추가 ★ → ★1→★5 빠른 누적), AI 차량 추돌(`trafficCrimeCd` 0.45s)과 보행자 충돌도 즉시 ★ 상승. **★1=2대 / ★2=3대 / ★3=4대 / ★4=5대 / ★5=6대** 경찰차가 수배 상승 순간 시야 밖 뒤쪽·옆 도로에 즉시 스폰되어 사이렌·경광등으로 추격, 거리순으로 **정면 0 / 좌우 ±2.9m / ±5.0m 플랭크 슬롯**을 배정받아 포위, 140m 이상 벌어지면 앞/옆 도로에서 재스폰. ★0 해제 시 전원 디스폰·사이렌 종료.
+> - 캐시버스팅 `styles.css?v=2.6` / `js/main.js?v=2.6`(+주요 모듈 쿼리), 타이틀·매니페스트·토스트 `v2.6`.
+>
+> **v2.6 검증**: `auditLayout()` **0 overlaps / 542,086 checks**, v2.0 회귀 QA **18/18 true**(콘솔·페이지 에러 0), v2.6 전용 테스트 **17/17 true**(`work/vanta_v26_qa.json`: 가로등 인스턴스 단위 스케일·낮 숨김·밤 표시·Additive/rim 셰이더, 512px 얼굴 맵·구 얼굴 파츠 제거·목 타투, 소화전 파괴→★1·경찰 2대·물기둥·콜라이더 −1, 연속 파괴 ★5·경찰 6대, 교통차 추돌 ★2·경찰 3대, ★별 경찰 수 2/3/4/5/6, ★0 해제). 스크린샷: `downloads/vanta-v26-{npcs,title,downtown-day,night-rain,police-chase}.png`.
+>
 > **v2.5 그래픽 대수술** — 위 기능·레이아웃·겹침 0건(`auditLayout()` 542,086검사 그대로)을 **손대지 않고 보존**한 채 렌더링 파이프라인만 전면 교체:
 > - **동적 PMREM 환경 반사**: 하늘 그라데이션·태양 원반·수평선 노을·도시 글로우가 담긴 `scene.environment`를 시간/날씨/계절 변화에 맞춰 **스로틀(≥0.65s, 시그니처 변화 시에만) 재베이킹** → 통유리·차량 페인트·젖은 도로가 실제 하늘을 반사. `ACESFilmicToneMapping` 노출을 일출·낮·골든아워·야간·폭풍에 연동하고, 키 태양광 + 헤미스피어 + 쿨 필 + 반대편 **림라이트**의 4광 구조로 대비 강화.
 > - **하늘·구름**: 도메인 워프 FBM 적운 덱(태양이 닿는 밝은 윗면/그늘진 아랫면·실버라이닝) + 권운 스트레이크 + 수평선 골든 글로우 밴드 + 16장 빌보드 구름 스프라이트 레이어 + 태양/달 글로우 스프라이트.
@@ -127,10 +137,10 @@ vice-city/
 ## Run locally & Debug
 `python3 -m http.server 8080` → http://localhost:8080/vice-city/
 
-Debug hooks: `window.__vice.debug` (`snapshot`, `v2`, `audit`, `simulate`, `frameSync`, `teleportCar/Player`, `startMission`, `setQuality`, `setCharacter`, `npcLineup`, `vehiclesLineup`, `placesInfo`, `travelPlace`, `setHour`, `setWeather`, `setPreview`, `returnToRealtime`, `openTab`, `saveNow` …) and live getters `window.__vice.{worldSim, downtown, npcAI, story, missions, economy, save, gallery}`.
+Debug hooks: `window.__vice.debug` (`snapshot`, `v2`, `audit`, `simulate`, `frameSync`, `teleportCar/Player`, `startMission`, `setQuality`, `setCharacter`, `npcLineup`, `vehiclesLineup`, `placesInfo`, `travelPlace`, `setHour`, `setWeather`, `setPreview`, `returnToRealtime`, `openTab`, `saveNow`, v2.6 `ramProp`·`listProps`·`propStats`·`policeInfo`·`clearDebris` …) and live getters `window.__vice.{worldSim, downtown, npcAI, story, missions, economy, save, gallery}`.
 
 ## Known Limitations (honest notes)
-- 3D is **stylized low-poly web geometry** (Three.js r160), not photoreal/AAA assets; character cast is 7 low-poly 3D models.
+- 3D is **stylized low-poly web geometry** (Three.js r160), not photoreal/AAA assets; characters are clean stylized low-poly models with 512px procedural illustration face textures (no photoreal meta-human likeness).
 - Property interiors (safehouse) and landmark interiors are **photo-modal exploration views** with hotspots/photo switching — not walkable 3D interiors.
 - Performance numbers are from **SwiftShader software rasterization** in headless Chromium; actual device GPU FPS was not measured on a physical iPhone/iPad.
 - Audio is synthesized with Web Audio (procedural wave/noise); automated QA verified API calls/unlock paths but **actual speaker output was not listened to**.

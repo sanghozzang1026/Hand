@@ -4,9 +4,9 @@ import { WORLD, VEHICLE_DEFS, VEHICLE_LIST, QUALITY_PRESETS, MISSION_DEFS, PAINT
 import {
   buildLayout, auditLayout, groundHeight, samplePedPath, spawnVsCollider, circleVsObb, colliderVsCollider, pointToCollider,
 } from './layout.js';
-import { createWorld } from './world.js';
-import { createPlayerCharacter, createFemaleCharacter, createPedestrian, createCastNpc } from './character.js';
-import { createProps } from './props.js';
+import { createWorld } from './world.js?v=2.6';
+import { createPlayerCharacter, createFemaleCharacter, createPedestrian, createCastNpc } from './character.js?v=2.6';
+import { createProps } from './props.js?v=2.6';
 import { LOCATIONS, buildLandmarkSystem } from './locations.js';
 import {
   makeCar, syncCarMesh, stepCarPhysics, collideCars, updateTrafficCar, stepPoliceCar, carCircles, normalizeAngle,
@@ -14,9 +14,9 @@ import {
 import { initVehicleAssets, setVehicleEnv } from './car_models.js';
 import { createMarkerSystem } from './markers.js';
 import { createFX } from './fx.js';
-import { GameAudio } from './audio.js';
+import { GameAudio } from './audio.js?v=2.6';
 import { createUI } from './ui.js';
-import { createDowntown } from './downtown.js';
+import { createDowntown } from './downtown.js?v=2.6';
 import { createWorldSim, WEATHERS, WEATHER_LIST, SEASONS } from './worldsim.js';
 import { createNpcAI } from './npc_ai.js';
 import { createStorySystem } from './story.js';
@@ -60,6 +60,7 @@ const state = {
   time: 0, worldTime: 0, quality: initialQuality,
   cash: PRICES.startCash, wanted: 0, wantedLocked: 0, heat: -99, evadeT: 0, bustT: 0,
   crimeCooldown: 0, lastImpactSfx: -9, shake: 0, policeSpawnCd: 0, copSeq: 0,
+  debris: [], waterJets: [], propCrimeCd: 0, trafficCrimeCd: 0, rampage: 0, lastRampageT: -99, destroyedProps: 0,
   player: {
     x: WORLD.SPAWN_PLAYER.x, z: WORLD.SPAWN_PLAYER.z, y: groundHeight(WORLD.SPAWN_PLAYER.x, WORLD.SPAWN_PLAYER.z),
     yaw: WORLD.SPAWN_PLAYER.yaw, vx: 0, vz: 0, vy: 0, yOff: 0, speed: 0, grounded: true,
@@ -414,28 +415,73 @@ function summonSportsCar() {
   ui.toast(`🚗 ${def.name} 호출 완료! 근처에 도착했습니다 (-$${PRICES.summon})`, 'gold', 2800);
 }
 
-// ---------------------------------------------------------------- wanted & police
-function pickCopSpot(tx, tz) {
-  const spots = [];
-  for (const x of WORLD.XS) for (const z of WORLD.ZS) {
-    const d = Math.hypot(x - tx, z - tz);
-    if (d > 52 && d < 170) spots.push({ x, z, d });
+// ---------------------------------------------------------------- wanted & police (v2.6: multi-unit instant pursuit)
+// ★1 → 2 cruisers, ★2 → 3, ★3 → 4, ★4 → 5, ★5 → 6 — they spawn just out of view (behind / flanking roads) and box the player in.
+const COP_COUNTS = [0, 2, 3, 4, 5, 6];
+function desiredCops(w) { return COP_COUNTS[clamp(Math.round(w || 0), 0, 5)]; }
+// prop collider -> layout prop (built once props exist)
+let colliderProp = new Map();
+function nearestRoadPointClear(x, z, r) {
+  for (const c of layout.colliders) {
+    if (c.kind === 'downtown_tower' || c.kind && (c.hw !== undefined && Math.hypot(c.hw, c.hd) > 6)) continue; // buildings handled by lane sampling below
+    if (Math.abs(x - c.x) > 40 || Math.abs(z - c.z) > 40) continue;
+    if (pointToCollider(x, z, c) < r) return false;
   }
-  spots.sort((a, b) => Math.abs(a.d - 88) - Math.abs(b.d - 88));
-  const chosen = spots.find((s) => !state.police.some((c) => Math.hypot(c.car.x - s.x, c.car.z - s.z) < 20) && Math.hypot(s.x - tx, s.z - tz) > 48);
-  return chosen || spots[0] || { x: WORLD.XS[0], z: WORLD.ZS[0] };
+  return true;
 }
-function spawnCop(tx, tz) {
-  const s = pickCopSpot(tx, tz);
+function copCandidates(tx, tz) {
+  const pts = [];
+  if (tx > 190) {
+    // DOWNTOWN: VANTA BOULEVARD (z=0, x 196..330) & PARK AVENUE (x=262, z -138..138)
+    for (let x = 204; x <= 330; x += 12) pts.push({ x, z: 0 });
+    for (let z = -132; z <= 132; z += 14) pts.push({ x: 262, z });
+  } else {
+    // legacy city grid: roads along every XS (varying z) and every ZS (varying x)
+    for (const x of WORLD.XS) for (let z = -144; z <= 144; z += 16) pts.push({ x: x + 2.8, z });
+    for (const z of WORLD.ZS) for (let x = -174; x <= 174; x += 16) pts.push({ x, z: z + 2.8 });
+  }
+  return pts;
+}
+function pickCopSpot(tx, tz, opts = {}) {
+  const heading = opts.heading;
+  const wantDist = opts.dist || 42;
+  const behind = !!opts.behind, ahead = !!opts.ahead;
+  let best = null, bestScore = 1e9;
+  for (const p of copCandidates(tx, tz)) {
+    const dx = p.x - tx, dz = p.z - tz, d = Math.hypot(dx, dz);
+    if (d < 21 || d > 96) continue;
+    if (state.police.some((c) => Math.hypot(c.car.x - p.x, c.car.z - p.z) < 8.5)) continue;
+    if (!nearestRoadPointClear(p.x, p.z, 2.3)) continue;
+    // also reject spots too close to the player's current view-forward direction when spawning fresh
+    let score = Math.abs(d - wantDist) + Math.random() * 4;
+    if (heading !== undefined && heading !== null) {
+      const fx = Math.sin(heading), fz = Math.cos(heading);
+      const fwd = (dx * fx + dz * fz) / (d || 1);
+      if (behind) score += fwd * 34; else if (ahead) score -= fwd * 34;
+      // slight preference for pure side/behind (out of the windscreen)
+    }
+    if (score < bestScore) { bestScore = score; best = p; }
+  }
+  if (best) return best;
+  // loose fallback: any candidate at all in range
+  let fb = null, fbd = 1e9;
+  for (const p of copCandidates(tx, tz)) {
+    const d = Math.hypot(p.x - tx, p.z - tz);
+    if (d > 14 && d < 140 && d < fbd && !state.police.some((c) => Math.hypot(c.car.x - p.x, c.car.z - p.z) < 6)) { fbd = d; fb = p; }
+  }
+  return fb || { x: tx + 30, z: tz + 0 };
+}
+function spawnCop(tx, tz, opts = {}) {
+  const s = pickCopSpot(tx, tz, opts);
   const yaw = Math.atan2(tx - s.x, tz - s.z);
   const car = addCar({ id: 'cop-' + (++state.copSeq), type: 'police', x: s.x, z: s.z, yaw, isPolice: true, owned: false });
-  car.mode = 'police'; car.siren = true; car.aiMaxSpeed = 22;
-  const cop = { car, stuckT: 0, reverseT: 0, reverseSteer: 1 };
+  car.mode = 'police'; car.siren = true; car.aiMaxSpeed = 24;
+  const cop = { car, stuckT: 0, reverseT: 0, reverseSteer: 1, slotLat: 0, rank: 0 };
   state.police.push(cop);
   return cop;
 }
-function relocateCop(cop, tx, tz) {
-  const s = pickCopSpot(tx, tz);
+function relocateCop(cop, tx, tz, opts = {}) {
+  const s = pickCopSpot(tx, tz, { dist: 52, ...opts });
   const car = cop.car;
   car.x = s.x; car.z = s.z; car.yaw = Math.atan2(tx - s.x, tz - s.z);
   car.vx = 0; car.vz = 0; car.speed = 0; car.lateral = 0; car.y = groundHeight(s.x, s.z);
@@ -468,6 +514,12 @@ function addWanted(n, reason) {
   audio.wantedUp();
   ui.toast(`★ 수배 ${state.wanted} — ${reason}`, 'pink', 2600);
   showCast('ryan', 'right', { duration: 2600 });
+  // v2.6: the moment the heat rises, the full unit pack rolls in right behind / beside the player
+  const target = state.driving ? { x: state.driving.x, z: state.driving.z } : { x: state.player.x, z: state.player.z };
+  const heading = state.driving ? state.driving.yaw : state.player.yaw;
+  const desired = desiredCops(state.wanted);
+  let guard = 0;
+  while (state.police.length < desired && guard++ < 8) spawnCop(target.x, target.z, { heading, behind: true, dist: 40 });
 }
 function busted() {
   state.bustT = 0;
@@ -507,22 +559,36 @@ function updateWantedAndPolice(dt, ctx) {
     state.bustT = 0; state.evadeT = 0;
     return;
   }
-  const desired = Math.min(5, state.wanted);
+  const desired = desiredCops(state.wanted);
+  const headingYaw = state.driving
+    ? (Math.hypot(state.driving.vx, state.driving.vz) > 1.5 ? Math.atan2(state.driving.vx, state.driving.vz) : state.driving.yaw)
+    : state.player.yaw;
   state.policeSpawnCd -= dt;
-  if (state.police.length < desired && state.policeSpawnCd <= 0) {
-    spawnCop(target.x, target.z);
-    state.policeSpawnCd = state.wantedLocked ? 0.45 : 0.7;
+  let added = 0;
+  while (state.police.length < desired && state.policeSpawnCd <= 0 && added < 2) {
+    spawnCop(target.x, target.z, { heading: headingYaw, behind: true, dist: 42 });
+    state.policeSpawnCd = 0.14; added++;
   }
   if (state.police.length > desired) removeFarthestCop(target.x, target.z);
+  // flank slots: nearest cruiser takes the nose, the others split left/right/outer lanes to box the player in
+  const SLOTS = [0, 2.9, -2.9, 5.0, -5.0, 1.4];
+  const sorted = [...state.police].sort((c1, c2) => Math.hypot(c1.car.x - target.x, c1.car.z - target.z) - Math.hypot(c2.car.x - target.x, c2.car.z - target.z));
+  sorted.forEach((cop, rank) => { cop.rank = rank; cop.slotLat = SLOTS[rank % SLOTS.length]; });
+  const fx = Math.sin(headingYaw), fz = Math.cos(headingYaw), px = -fz, pz = fx;
   for (const cop of state.police) {
-    cop.car.aiMaxSpeed = 20.5 + state.wanted * 1.75 + (state.wantedLocked ? 1.6 : 0);
+    cop.car.aiMaxSpeed = 26.5 + state.wanted * 2.9 + (state.wantedLocked ? 2.0 : 0);
     cop.car.siren = true;
-    const hit = stepPoliceCar(cop, dt, target, ctx);
+    const ddx = target.x - cop.car.x, ddz = target.z - cop.car.z, dd = Math.hypot(ddx, ddz);
+    // far → straight intercept; close → swing wide to the assigned flank lane, slightly behind the player's nose
+    const k = clamp((36 - dd) / 18, 0, 1);
+    const lane = cop.slotLat === 0 ? 0 : cop.slotLat;
+    const aim = { x: target.x + px * lane * k - fx * (lane === 0 ? 0 : 1.4 * k), z: target.z + pz * lane * k - fz * (lane === 0 ? 0 : 1.4 * k) };
+    const hit = stepPoliceCar(cop, dt, aim, ctx);
     if (hit && hit.impact > 5) {
       const d = Math.hypot(cop.car.x - state.player.x, cop.car.z - state.player.z);
       if (d < 45) audio.crash(Math.min(0.55, hit.impact / 26));
     }
-    if (Math.hypot(cop.car.x - target.x, cop.car.z - target.z) > 235) relocateCop(cop, target.x, target.z);
+    if (dd > 140) relocateCop(cop, target.x, target.z, { heading: headingYaw, ahead: Math.random() < 0.55, dist: 50 });
   }
   // bust check
   let minD = Infinity;
@@ -531,7 +597,7 @@ function updateWantedAndPolice(dt, ctx) {
   const close = state.driving ? (minD < 3.5 && pSpeed < 3.4) : (minD < 2.9);
   if (close) state.bustT += dt; else state.bustT = Math.max(0, state.bustT - dt * 1.3);
   if (state.bustT > 2.1) { busted(); return; }
-  // evade
+  // evade (★0 release → all cruisers despawn, siren stops)
   if (!state.wantedLocked) {
     const far = minD > 42;
     if (far && state.time - state.heat > 3.5) state.evadeT += dt;
@@ -977,7 +1043,8 @@ function checkPedHits(car) {
         ped.kvx = car.vx * 0.45 + (Math.random() - 0.5) * 2;
         ped.kvz = car.vz * 0.45 + (Math.random() - 0.5) * 2;
         audio.crash(0.42);
-        if (Math.abs(car.speed) > 4.5 && state.crimeCooldown <= 0) { state.crimeCooldown = 1.8; addWanted(1, '보행자 충돌!'); }
+        if (Math.abs(car.speed) > 3.5 && state.crimeCooldown <= 0) { state.crimeCooldown = 0.5; addWanted(1, '보행자 충돌!'); }
+        fx.spawnSmoke(px, groundHeight(px, pz) + 0.4, pz, ped.kvx * 0.5, 1.2, ped.kvz * 0.5, 0.9, 0.8);
         break;
       }
     }
@@ -997,12 +1064,132 @@ function handleImpact(hit, car) {
     const rear = -car.def.length * 0.38;
     fx.spawnSparks(car.x + Math.sin(car.yaw) * rear, car.y + 0.5, car.z + Math.cos(car.yaw) * rear, Math.min(26, Math.round(6 + hit.impact * 0.9)), Math.min(1.5, 0.6 + hit.impact * 0.05));
   }
+  if (handlePropImpact(hit, car)) return;         // smashed street prop: debris flies, its own sound + escalation
   const cid = hit.collider ? hit.collider.id || '' : '';
   const isBound = cid.startsWith('bound-');
   if (hit.impact > 10 && state.crimeCooldown <= 0 && !isBound && state.driving) {
-    state.crimeCooldown = 1.6;
+    state.crimeCooldown = 1.0;
     addWanted(1, '고속 충돌!');
   }
+}
+
+// ---------------------------------------------------------------- v2.6 street destruction: shatter props → flying debris, hydrant water jet, instant heat
+const PROP_SMASH_MIN = {
+  cone: 1.2, trash_round: 2.0, trash_wheel: 2.2, barricade: 2.2, news_box: 2.4, newspaper: 2.4,
+  sign_stop: 2.2, sign_oneway: 2.2, sign_speed: 2.2, sign_dne: 2.2, street_sign: 2.2,
+  bollard: 2.6, hydrant: 2.6, mailbox: 3.0, city_bench: 3.2, bike_rack: 3.2, drum: 2.4, utility_box: 5.0,
+};
+const PROP_DEBRIS_MASS = { cone: 0.35, trash_round: 0.7, trash_wheel: 0.8, news_box: 1.0, newspaper: 1.0, sign_stop: 1.0, sign_oneway: 1.0, sign_speed: 1.0, sign_dne: 1.0, street_sign: 1.0, bollard: 1.6, hydrant: 2.4, mailbox: 2.0, city_bench: 2.8, bike_rack: 2.6, drum: 1.5, utility_box: 3.4 };
+let WATER_TEX = null;
+function getWaterTex() {
+  if (WATER_TEX) return WATER_TEX;
+  const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
+  const gr = g.createRadialGradient(32, 32, 1, 32, 32, 32);
+  gr.addColorStop(0, 'rgba(255,255,255,0.95)'); gr.addColorStop(0.45, 'rgba(210,236,255,0.65)'); gr.addColorStop(1, 'rgba(180,220,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+  WATER_TEX = new THREE.CanvasTexture(c); WATER_TEX.colorSpace = THREE.SRGBColorSpace; WATER_TEX.needsUpdate = true; return WATER_TEX;
+}
+function spawnHydrantJet(prop) {
+  const N = 70;
+  const pos = new Float32Array(N * 3), vel = [];
+  const y0 = (prop.y || 0.15) + 0.34;
+  for (let i = 0; i < N; i++) {
+    pos[i * 3] = prop.x; pos[i * 3 + 1] = y0 + Math.random() * 1.8; pos[i * 3 + 2] = prop.z;
+    vel.push({ vx: (Math.random() - 0.5) * 1.7, vy: 5.6 + Math.random() * 5.2, vz: (Math.random() - 0.5) * 1.7, t: Math.random() });
+  }
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  const mat = new THREE.PointsMaterial({ map: getWaterTex(), color: 0xd7efff, size: 0.40, sizeAttenuation: true, transparent: true, opacity: 0.92, depthWrite: false, toneMapped: false });
+  const pts = new THREE.Points(geo, mat); pts.frustumCulled = false; pts.renderOrder = 5; scene.add(pts);
+  state.waterJets.push({ pts, vel, x: prop.x, y: y0, z: prop.z, t: 0, ttl: 10 });
+  audio.hydrantBurst();
+}
+function updateWaterJets(dt) {
+  for (let i = state.waterJets.length - 1; i >= 0; i--) {
+    const j = state.waterJets[i]; j.t += dt;
+    const arr = j.pts.geometry.attributes.position;
+    for (let k = 0; k < j.vel.length; k++) {
+      const p = j.vel[k]; p.t += dt; p.vy -= 15 * dt;
+      if (p.t > 1.05 || arr.getY(k) < j.y - 0.15) {
+        p.vx = (Math.random() - 0.5) * 1.8; p.vy = 5.4 + Math.random() * 5.4; p.vz = (Math.random() - 0.5) * 1.8; p.t = 0;
+        arr.setXYZ(k, j.x, j.y, j.z);
+      } else arr.setXYZ(k, arr.getX(k) + p.vx * dt, arr.getY(k) + p.vy * dt, arr.getZ(k) + p.vz * dt);
+    }
+    arr.needsUpdate = true;
+    if (j.t > j.ttl - 1.4) j.pts.material.opacity = Math.max(0, 0.92 * (j.ttl - j.t) / 1.4);
+    if (j.t > j.ttl) { scene.remove(j.pts); j.pts.geometry.dispose(); j.pts.material.dispose(); state.waterJets.splice(i, 1); }
+  }
+}
+function handlePropImpact(hit, car) {
+  if (!hit || !hit.collider || car !== state.driving) return false;
+  const prop = colliderProp.get(hit.collider);
+  if (!prop) return false;
+  const kind = prop.type, minImp = PROP_SMASH_MIN[kind];
+  if (minImp === undefined) return false;              // dumpster / phone booth / lamps / signals stay solid
+  if (hit.impact < minImp) return false;
+  if (propsSys.shattered.has(prop.id)) return false;
+  const res = propsSys.shatter(prop.id);
+  if (!res) return false;
+  // remove the collider so the car ploughs through the cleared spot
+  const ci = layout.colliders.indexOf(hit.collider);
+  if (ci >= 0) layout.colliders.splice(ci, 1);
+  scene.add(res.group);
+  const mass = PROP_DEBRIS_MASS[kind] || 1.2;
+  const nx = hit.nx || 0, nz = hit.nz || 0;            // push-out normal (collider → car): debris flies the other way
+  const dx = -nx, dz = -nz, spd = Math.max(3, Math.abs(hit.impact));
+  const kick = (0.55 + 0.75 / mass) * Math.min(1.25, spd / 14);
+  state.debris.push({
+    group: res.group, t: 0, ttl: 16, kind, settled: false,
+    vx: dx * spd * kick + (Math.random() - 0.5) * 1.4, vz: dz * spd * kick + (Math.random() - 0.5) * 1.4,
+    vy: Math.min(8.5, (1.4 + spd * 0.15) / Math.sqrt(mass)) + Math.random() * 1.1,
+    avx: (Math.random() - 0.5) * 10 / Math.sqrt(mass), avy: (Math.random() - 0.5) * 8, avz: (Math.random() - 0.5) * 10 / Math.sqrt(mass),
+  });
+  const py = (prop.y || 0.15);
+  fx.spawnSparks(prop.x + dx * 0.2, py + 0.55, prop.z + dz * 0.2, 18, 1.2);
+  fx.spawnSmoke(prop.x, py + 0.45, prop.z, dx * 1.6, 1.0, dz * 1.6, 1.2, 0.86);
+  fx.spawnSmoke(prop.x + dx * 0.7, py + 0.7, prop.z + dz * 0.7, dx * 2.4, 1.4, dz * 2.4, 0.95, 0.8);
+  if (state.time - state.lastImpactSfx > 0.06) { audio.smash(clamp(0.5 + hit.impact / 20, 0.45, 1)); state.lastImpactSfx = state.time; }
+  state.shake = Math.min(1.35, state.shake + 0.22 + Math.min(0.55, hit.impact * 0.028));
+  state.destroyedProps++;
+  if (kind === 'hydrant') spawnHydrantJet(prop);
+  // instant heat: every hit adds a star (0.28s cooldown so one bumper-crash doesn't chain-fire), every 2nd prop in a 4s streak adds another
+  state.rampage = (state.time - state.lastRampageT < 4.0) ? state.rampage + 1 : 1;
+  state.lastRampageT = state.time;
+  let stars = 0;
+  if (state.propCrimeCd <= 0) { stars += 1; state.propCrimeCd = 0.28; }
+  if (state.rampage % 2 === 0) stars += 1;
+  if (stars > 0) addWanted(Math.min(2, stars), state.rampage >= 3 ? '연속 소품 파괴!' : '소품 파괴!');
+  return true;
+}
+function updateDebris(dt) {
+  state.propCrimeCd = Math.max(0, state.propCrimeCd - dt);
+  state.trafficCrimeCd = Math.max(0, state.trafficCrimeCd - dt);
+  for (let i = state.debris.length - 1; i >= 0; i--) {
+    const d = state.debris[i]; d.t += dt; const g = d.group;
+    if (!d.settled) {
+      d.vy -= 20 * dt;
+      g.position.x += d.vx * dt; g.position.y += d.vy * dt; g.position.z += d.vz * dt;
+      g.rotation.x += d.avx * dt; g.rotation.y += d.avy * dt; g.rotation.z += d.avz * dt;
+      const gy = groundHeight(g.position.x, g.position.z) + 0.07;
+      if (g.position.y <= gy) {
+        g.position.y = gy;
+        if (d.vy < -2.4) {
+          d.vy = -d.vy * 0.36; d.vx *= 0.60; d.vz *= 0.60; d.avx *= 0.55; d.avy *= 0.55; d.avz *= 0.55;
+          if (d.kind === 'hydrant' || d.kind === 'trash_round' || d.kind === 'trash_wheel') audio.smash(0.32);
+        } else { d.settled = true; d.vy = 0; d.vx *= 0.25; d.vz *= 0.25; }
+      }
+    } else {
+      const f = Math.exp(-6 * dt);
+      d.vx *= f; d.vz *= f;
+      g.position.x += d.vx * dt; g.position.z += d.vz * dt;
+      g.rotation.x *= Math.exp(-2.2 * dt); g.rotation.z *= Math.exp(-2.2 * dt);
+    }
+    if (d.t > d.ttl) {
+      const k = Math.max(0, 1 - (d.t - d.ttl) / 0.7);
+      g.scale.setScalar(k);
+      if (k <= 0.02) { scene.remove(g); g.traverse((o) => { if (o.isMesh && o.geometry) o.geometry.dispose(); }); state.debris.splice(i, 1); }
+    }
+  }
+  updateWaterJets(dt);
 }
 function drivePlayer(dt, opt, ctx) {
   const car = state.driving;
@@ -1149,8 +1336,14 @@ function stepGame(dt, opt = {}) {
     if (playerCar && Math.abs(ai.car.x - playerCar.x) < 9 && Math.abs(ai.car.z - playerCar.z) < 9) {
       const hit = collideCars(playerCar, ai.car, { bStatic: true });
       if (hit) {
-        ai.stun = Math.max(ai.stun, 0.85 + Math.min(1.6, hit.impact * 0.075));
+        ai.stun = Math.max(ai.stun, 0.85 + Math.min(2.2, hit.impact * 0.085));
         handleImpact(hit, playerCar);
+        if (hit.impact > 2.4 && state.trafficCrimeCd <= 0) {
+          state.trafficCrimeCd = 0.45;
+          addWanted(1, '차량 추돌!');
+          fx.spawnSparks(ai.car.x + hit.nx * 1.2, ai.car.y + 0.7, ai.car.z + hit.nz * 1.2, 14, 1.0);
+          fx.spawnSmoke(ai.car.x, ai.car.y + 0.8, ai.car.z, -hit.nx * 1.2, 0.8, -hit.nz * 1.2, 0.9, 0.8);
+        }
       }
     }
   }
@@ -1173,6 +1366,9 @@ function stepGame(dt, opt = {}) {
 
   // dynamic collisions (after all cars moved)
   resolveDynamicCarCollisions();
+
+  // v2.6 flying debris, hydrant jets & crime cooldowns
+  updateDebris(dt);
 
   // peds — 100-citizen AI (or legacy fallback)
   if (npcAI) npcAI.update(dt, state.worldTime); else updatePeds(dt);
@@ -2163,6 +2359,8 @@ async function boot() {
   fx.setQuality(QUALITY_PRESETS[state.quality]);
   markers = createMarkerSystem(scene, { poolTex: world.poolTex });
   propsSys = createProps(scene, layout);
+  colliderProp = new Map();
+  for (const pr of (layout.props || [])) if (pr.collider) colliderProp.set(pr.collider, pr);
   landmarkSys = buildLandmarkSystem({ scene, layout, castById });
   initPlacesUI();
 
@@ -2200,7 +2398,8 @@ async function boot() {
         state.wanted = lv; state.wantedLocked = lv; state.heat = state.time; state.evadeT = 0; state.bustT = 0; state.policeSpawnCd = 0;
         ui.setWanted(state.wanted, false); audio.wantedUp();
         const tx = state.driving ? state.driving.x : state.player.x, tz = state.driving ? state.driving.z : state.player.z;
-        while (state.police.length < Math.min(5, lv)) spawnCop(tx, tz);
+        const wantN2 = desiredCops(lv); let g3 = 0;
+        while (state.police.length < wantN2 && g3++ < 8) spawnCop(tx, tz, { behind: true, heading: state.driving ? state.driving.yaw : state.player.yaw, dist: 40 });
       },
       stopChase: () => {
         state.wanted = 0; state.wantedLocked = 0; state.evadeT = 0; state.bustT = 0;
@@ -2420,7 +2619,8 @@ const debug = {
     ui.setWanted(state.wanted, false);
     if (spawnNow) {
       const tx = state.driving ? state.driving.x : state.player.x, tz = state.driving ? state.driving.z : state.player.z;
-      while (state.police.length < Math.min(5, state.wanted)) spawnCop(tx, tz);
+      const wantN = desiredCops(state.wanted); let g2 = 0;
+      while (state.police.length < wantN && g2++ < 8) spawnCop(tx, tz, { behind: true, heading: state.driving ? state.driving.yaw : state.player.yaw, dist: 40 });
     }
     return snapshot();
   },
@@ -2471,6 +2671,51 @@ const debug = {
   summon() { summonSportsCar(); this.frameSync(0.016, true); return snapshot(); },
   cast(id, side = 'left', duration = 3200) { const p = showCast(id, side, { duration }); return p ? p.name : null; },
   wantedUp(n = 1, reason = '수배 상승') { addWanted(n, reason); return snapshot(); },
+  // ---------- v2.6 destruction / pursuit debug helpers
+  propStats() { return { destroyedProps: state.destroyedProps, shattered: propsSys.shattered.size, debris: state.debris.length, waterJets: state.waterJets.length, colliders: layout.colliders.length }; },
+  policeInfo() {
+    const px = state.driving ? state.driving.x : state.player.x, pz = state.driving ? state.driving.z : state.player.z;
+    return { wanted: state.wanted, wantedLocked: state.wantedLocked, count: state.police.length, cops: state.police.map((c) => ({ x: +c.car.x.toFixed(1), z: +c.car.z.toFixed(1), dist: +Math.hypot(c.car.x - px, c.car.z - pz).toFixed(1), speed: +c.car.speed.toFixed(1), slot: c.slotLat, siren: !!c.car.siren, maxSpeed: c.car.aiMaxSpeed })) };
+  },
+  clearDebris() {
+    for (const d of state.debris) { scene.remove(d.group); d.group.traverse((o) => { if (o.isMesh && o.geometry) o.geometry.dispose(); }); }
+    state.debris.length = 0;
+    for (const j of state.waterJets) { scene.remove(j.pts); j.pts.geometry.dispose(); j.pts.material.dispose(); }
+    state.waterJets.length = 0;
+    return true;
+  },
+  listProps(type, max = 8) {
+    const px = state.driving ? state.driving.x : state.player.x, pz = state.driving ? state.driving.z : state.player.z;
+    return (layout.props || []).filter((p) => p.type === type && p.collider && !propsSys.shattered.has(p.id)).map((p) => ({ id: p.id, type: p.type, x: +p.x.toFixed(1), z: +p.z.toFixed(1), d: +Math.hypot(p.x - px, p.z - pz).toFixed(1) })).sort((a, b) => a.d - b.d).slice(0, max);
+  },
+  ramProp(propId, speed = 16) {
+    const car = state.driving; if (!car) return null;
+    const px = car.x, pz = car.z;
+    const cands = (layout.props || []).filter((p) => p.collider && (p.id === propId || p.type === propId) && !propsSys.shattered.has(p.id));
+    cands.sort((a, b) => Math.hypot(a.x - px, a.z - pz) - Math.hypot(b.x - px, b.z - pz));
+    const prop = cands[0]; if (!prop) return null;
+    const clear = (x, z) => {
+      for (const c of layout.colliders) {
+        if (c === prop.collider) continue;
+        if (Math.abs(x - c.x) > 14 || Math.abs(z - c.z) > 14) continue;
+        if (pointToCollider(x, z, c) < 1.6) return false;
+      }
+      return true;
+    };
+    let best = null;
+    for (const [ux, uz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      let ok = true;
+      for (let k = 1; k <= 5; k++) { const t = k / 5; if (!clear(prop.x - ux * 7.5 * t, prop.z - uz * 7.5 * t)) { ok = false; break; } }
+      if (ok) { best = { sx: prop.x - ux * 7.5, sz: prop.z - uz * 7.5, yaw: Math.atan2(ux, uz) }; break; }
+    }
+    if (!best) return null;
+    car.x = best.sx; car.z = best.sz; car.yaw = best.yaw; car.y = groundHeight(best.sx, best.sz);
+    car.vx = Math.sin(best.yaw) * speed; car.vz = Math.cos(best.yaw) * speed; car.speed = speed; car.lateral = 0;
+    state.player.x = car.x; state.player.z = car.z; state.camSnap = true;
+    syncCarMesh(car, 0, state.worldTime);
+    this.simulate(0.42, { drive: { throttle: 1, steer: 0, drift: false, nitro: false, brake: false } });
+    return { prop: { id: prop.id, type: prop.type }, destroyed: propsSys.shattered.has(prop.id), stats: this.propStats(), snap: snapshot() };
+  },
   openPlace(id) { openPlaceModal(id); return snapshot(); },
   closePlace() { closePlaceModal(); return snapshot(); },
   travelPlace(id) { travelToPlace(id); return snapshot(); },

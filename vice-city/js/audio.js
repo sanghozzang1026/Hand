@@ -189,6 +189,20 @@ export class GameAudio {
     this._noise({ dur: 0.16, gain: 0.22 * d, type: 'bandpass', freq: 2400, q: 1.0 });
     this._tone({ type: 'sine', f0: 95, f1: 38, dur: 0.3, gain: 0.34 * d });
   }
+  smash(intensity = 1) {
+    // metal / plastic street prop being wrecked: sharp clang + debris clatter + low thump
+    const d = Math.max(0.3, Math.min(1, intensity));
+    this._noise({ dur: 0.11, gain: 0.26 * d, type: 'bandpass', freq: 3100, freqEnd: 1400, q: 2.2 });
+    this._tone({ type: 'triangle', f0: 1480, f1: 620, dur: 0.16, gain: 0.10 * d });
+    this._tone({ type: 'square', f0: 880, f1: 300, dur: 0.10, gain: 0.06 * d, filter: { type: 'bandpass', freq: 1800 } });
+    this._tone({ type: 'sine', f0: 110, f1: 42, dur: 0.22, gain: 0.30 * d });
+    this._noise({ dur: 0.30, gain: 0.10 * d, type: 'highpass', freq: 2600, delay: 0.06 });
+  }
+  hydrantBurst() {
+    // water jet hiss when a hydrant is sheared off
+    this._noise({ dur: 1.1, gain: 0.12, type: 'bandpass', freq: 2400, freqEnd: 5200, q: 0.7, attack: 0.04 });
+    this._tone({ type: 'sine', f0: 220, f1: 90, dur: 0.25, gain: 0.16 });
+  }
   skim(intensity = 0.5) {
     this._noise({ dur: 0.14, gain: 0.12 * intensity, type: 'bandpass', freq: 1600, q: 1.6 });
   }

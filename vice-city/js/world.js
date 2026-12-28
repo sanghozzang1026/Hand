@@ -5,8 +5,8 @@ import { groundHeight } from './layout.js';
 import {
   makeAsphaltMaps, makeSidewalkMaps, makePlankMaps, makeSandTexture, makeRoofTexture,
   makeGlowTexture, makeLightPoolTexture, makeFacadeTextures, makeSignTexture, makeGarageDoorTexture,
-  makeUnderbodyTexture, makeConeTexture, makeStreakTexture, makeCloudTexture, makeStorefrontTextures,
-} from './textures.js';
+  makeUnderbodyTexture, makeConeTexture, makeStreakTexture, makeCloudTexture, makeStorefrontTextures, applyVolumetricConeShader,
+} from './textures.js?v=2.6';
 
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
@@ -806,8 +806,11 @@ export function createWorld(renderer, scene, layout, qualityId = 'high') {
   // volumetric additive light cones (soft aura at night / rain)
   const coneGeo = new THREE.CylinderGeometry(0.06, 1.0, 1.0, 12, 1, true);
   coneGeo.translate(0, -0.5, 0);
-  const coneMat = new THREE.MeshBasicMaterial({ map: coneTex, color: 0xffffff, transparent: true, opacity: 0.06, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+  // v2.6 volumetric pillar: additive alpha gradient + view-angle rim fade shader (soft silhouette edges)
+  const coneMat = new THREE.MeshBasicMaterial({ map: coneTex, color: 0xffe7c0, transparent: true, opacity: 0.0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+  applyVolumetricConeShader(coneMat);
   const cones = new THREE.InstancedMesh(coneGeo, coneMat, nLights + layout.boardwalkLamps.length);
+  cones.visible = false;
   const pools = new THREE.InstancedMesh(planeXZ.clone(), poolMat, nLights + layout.boardwalkLamps.length);
   const glowPositions = [], glowColors = [];
   const m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), p4 = new THREE.Vector3(), s4 = new THREE.Vector3(), c4 = new THREE.Color();
@@ -1085,12 +1088,15 @@ export function createWorld(renderer, scene, layout, qualityId = 'high') {
     if (storeMat) { storeMat.emissiveIntensity = 0.10 + night * 1.45 + envState.overcast * 0.05; storeMat.envMapIntensity = 0.8 + wet * 0.5; }
     // ---- glow family (lamps, cones, neon halo, ground pools, wet streaks, clouds, sun disc)
     glowMat.size = 6.4;
-    glowMat.opacity = (0.30 + 0.46 * night) * q.glow * envState.glowScale;
-    glowHaloMat.opacity = (0.06 + 0.26 * night) * q.glow * envState.glowScale;
+    const lampVis = night > 0.03 || wet > 0.03;
+    glowMat.opacity = (0.10 + 0.62 * night + 0.08 * wet) * q.glow * envState.glowScale;
+    glowHaloMat.opacity = (0.26 * night + 0.06 * wet) * q.glow * envState.glowScale;
     glowHaloMat.size = 13.5;
+    glowHalo.visible = lampVis && glowHaloMat.opacity > 0.02;
     if (neonGlowMat) neonGlowMat.opacity = (0.16 + night * 0.62 + envState.overcast * 0.06) * q.glow;
-    poolMat.opacity = (0.16 + night * 0.42) * q.glow * (0.8 + wet * 0.35);
-    coneMat.opacity = (0.02 + night * 0.115 + wet * (0.015 + night * 0.045)) * q.glow * envState.glowScale;
+    poolMat.opacity = (0.05 + 0.50 * night) * q.glow * (0.8 + wet * 0.35);
+    coneMat.opacity = (night * 0.30 + wet * (0.05 + night * 0.08)) * q.glow * envState.glowScale;
+    cones.visible = lampVis && coneMat.opacity > 0.008;
     if (streakMat) {
       streakMat.opacity = Math.min(0.85, wet * (0.20 + night * 0.62)) * q.glow;
       streaks.visible = wet > 0.03 && streakMat.opacity > 0.015;

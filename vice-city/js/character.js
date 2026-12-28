@@ -125,6 +125,550 @@ function buildLoft(rings, segs, opts = {}) {
   return g;
 }
 
+
+
+// ============================================================ v2.6 — stylized faces (512² canvas) & clean heads
+// Every character now wears a 512×512 procedural illustration face (no protruding 3D nose/eyes/lips/brows):
+// soft skin gradients, crisp almond eyes with iris + catchlights, tapered brows, painted nose shadow,
+// full lips, blush, optional beard / aviator sunglasses — unique per cast member.
+const FACE_Y_MIN = -0.052, FACE_Y_MAX = 0.232, FACE_SIZE = 512;
+function facePy(y) { return (1 - (y - FACE_Y_MIN) / (FACE_Y_MAX - FACE_Y_MIN)) * FACE_SIZE; }
+function hexRgb(h) { h = String(h).replace('#', ''); if (h.length === 3) h = h.split('').map((c) => c + c).join(''); return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)]; }
+function rgbHex(r, g, b) { const c = (v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0'); return '#' + c(r) + c(g) + c(b); }
+function mixHex(a, b, t) { const A = hexRgb(a), B = hexRgb(b); return rgbHex(A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t, A[2] + (B[2] - A[2]) * t); }
+function rgba(hex, a) { const c = hexRgb(hex); return `rgba(${c[0]},${c[1]},${c[2]},${a})`; }
+function ell(g, x, y, rx, ry, rot = 0) { g.beginPath(); g.ellipse(x, y, Math.max(0.1, rx), Math.max(0.1, ry), rot, 0, Math.PI * 2); }
+function softEll(g, x, y, rx, ry, color, blur = 0, rot = 0) { g.save(); g.shadowColor = color; g.shadowBlur = blur; g.fillStyle = color; ell(g, x, y, rx, ry, rot); g.fill(); g.restore(); }
+// smooth radial-gradient blob (no hard ellipse edge) — used for all skin/plane shading
+function radialBlob(g, x, y, rx, ry, hex, a) { g.save(); g.translate(x, y); g.scale(1, ry / rx); const rg = g.createRadialGradient(0, 0, 0, 0, 0, rx); rg.addColorStop(0, rgba(hex, a)); rg.addColorStop(0.5, rgba(hex, a * 0.42)); rg.addColorStop(1, rgba(hex, 0)); g.fillStyle = rg; g.beginPath(); g.arc(0, 0, rx, 0, Math.PI * 2); g.fill(); g.restore(); }
+
+// ---- single eye (cx, cy on the 512 canvas; dir = +1 viewer-right eye, -1 viewer-left eye)
+function paintEye(g, cx, cy, dir, spec) {
+  const w = (spec.eyeW || 50) * 0.5, h = (spec.eyeH || 22) * 0.5;
+  const tilt = spec.eyeTilt !== undefined ? spec.eyeTilt : 0.12;           // outer corner lift
+  const cxO = cx + dir * w, cyO = cy - tilt * h;                          // outer corner
+  const cxI = cx - dir * w * 0.90, cyI = cy + h * (spec.eyeInnerDrop !== undefined ? spec.eyeInnerDrop : 0.18); // inner corner
+  const lashColor = spec.lashColor || spec.browColor || '#1a1210';
+  // eye socket soft shadow behind the eye
+  radialBlob(g, cx + dir * 2, cy - 5, w * 1.55, h * 2.0, spec.skinShadow, 0.20);
+  // soft eyeshadow above the lid (stronger for the feminine presets)
+  if (spec.shadowTone) radialBlob(g, cx + dir * w * 0.22, cy - h * 1.05, w * 1.25, h * 0.86, spec.shadowTone, spec.shadowAlpha || 0.28);
+  g.save();
+  // eye opening path
+  g.beginPath();
+  g.moveTo(cxI, cyI);
+  g.bezierCurveTo(cx - dir * w * 0.40, cy - h * 1.10, cx + dir * w * 0.38, cy - h * 1.14, cxO, cyO);
+  g.bezierCurveTo(cx + dir * w * 0.46, cy + h * 0.80, cx - dir * w * 0.34, cy + h * 0.95, cxI, cyI);
+  g.closePath();
+  g.save(); g.clip();
+  // sclera with upper lid shadow
+  const sg = g.createLinearGradient(0, cy - h, 0, cy + h);
+  sg.addColorStop(0, '#b9aba4'); sg.addColorStop(0.30, '#f4eee8'); sg.addColorStop(0.70, '#fcf8f3'); sg.addColorStop(1, '#d8ccc3');
+  g.fillStyle = sg; g.fillRect(cx - w - 6, cy - h - 6, w * 2 + 12, h * 2 + 12);
+  // iris (slightly tucked under the upper lid → natural, not staring)
+  const ir = h * (spec.irisScale || 1.10);
+  const ix = cx + dir * w * 0.02, iy = cy - h * 0.02;
+  const ig = g.createRadialGradient(ix, iy - ir * 0.22, ir * 0.10, ix, iy + ir * 0.05, ir);
+  ig.addColorStop(0, spec.irisLight || '#a97b4a');
+  ig.addColorStop(0.46, spec.iris || '#6d4726');
+  ig.addColorStop(0.86, spec.irisDark || '#3a2412');
+  ig.addColorStop(1, '#150d07');
+  g.fillStyle = ig; ell(g, ix, iy, ir, ir); g.fill();
+  g.strokeStyle = rgba(spec.irisDark || '#2a180c', 0.95); g.lineWidth = 2.0; ell(g, ix, iy, ir - 1.0, ir - 1.0); g.stroke();
+  // radial iris fibres
+  g.strokeStyle = rgba(spec.irisLight || '#d0a870', 0.35); g.lineWidth = 1.0;
+  for (let k = 0; k < 16; k++) { const a = k * Math.PI / 8; g.beginPath(); g.moveTo(ix + Math.cos(a) * ir * 0.45, iy + Math.sin(a) * ir * 0.45); g.lineTo(ix + Math.cos(a) * ir * 0.86, iy + Math.sin(a) * ir * 0.86); g.stroke(); }
+  // pupil
+  g.fillStyle = '#080605'; ell(g, ix, iy, ir * 0.44, ir * 0.44); g.fill();
+  // lower bounce light inside the iris
+  g.fillStyle = 'rgba(255,232,196,0.30)'; ell(g, ix, iy + ir * 0.50, ir * 0.58, ir * 0.28); g.fill();
+  // catchlights (consistent key light from upper-left of the image)
+  g.fillStyle = 'rgba(255,255,255,0.97)'; ell(g, ix - ir * 0.36, iy - ir * 0.40, ir * 0.32, ir * 0.28); g.fill();
+  g.fillStyle = 'rgba(255,255,255,0.78)'; ell(g, ix + ir * 0.36, iy + ir * 0.36, ir * 0.14, ir * 0.14); g.fill();
+  // upper-lid cast shadow over the eyeball
+  const us = g.createLinearGradient(0, cy - h * 1.05, 0, cy - h * 0.02);
+  us.addColorStop(0, 'rgba(16,9,7,0.62)'); us.addColorStop(0.55, 'rgba(16,9,7,0.18)'); us.addColorStop(1, 'rgba(16,9,7,0)');
+  g.fillStyle = us; g.fillRect(cx - w - 6, cy - h - 6, w * 2 + 12, h * 1.35);
+  // warm tear-duct pink
+  g.fillStyle = 'rgba(190,110,90,0.22)'; ell(g, cxI, cyI, w * 0.25, h * 0.42); g.fill();
+  g.restore(); // clip
+  // upper lash line (thick, tapered) + outer wing for feminine eyes
+  g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = lashColor;
+  g.lineWidth = (spec.lash || 1.0) * 4.4;
+  g.beginPath(); g.moveTo(cxI, cyI);
+  g.bezierCurveTo(cx - dir * w * 0.40, cy - h * 1.12, cx + dir * w * 0.38, cy - h * 1.18, cxO, cyO);
+  g.stroke();
+  if (spec.wing) { g.fillStyle = lashColor; g.beginPath(); g.moveTo(cxO - dir * 4, cyO - 2); g.quadraticCurveTo(cxO + dir * w * 0.20, cyO - h * 0.16, cxO + dir * w * 0.34, cyO - h * 0.52); g.quadraticCurveTo(cxO + dir * w * 0.12, cyO + h * 0.02, cxO - dir * 2, cyO + 2.4); g.closePath(); g.fill(); }
+  // lower lash line (thin, outer half darker)
+  g.strokeStyle = rgba(lashColor, 0.52); g.lineWidth = 1.6;
+  g.beginPath(); g.moveTo(cxO, cyO); g.bezierCurveTo(cx + dir * w * 0.46, cy + h * 0.84, cx - dir * w * 0.05, cy + h * 1.0, cxI + dir * 3, cyI + 1.5); g.stroke();
+  // eyelid crease (double eyelid line)
+  g.strokeStyle = rgba(spec.skinShadow, 0.72); g.lineWidth = 1.9;
+  g.beginPath(); g.moveTo(cxI + dir * 5, cy - h * 1.36); g.quadraticCurveTo(cx + dir * w * 0.10, cy - h * 2.02, cxO + dir * 2, cyO - h * 0.70); g.stroke();
+  // soft lower-lid puff highlight
+  g.strokeStyle = rgba(spec.skinLight || '#ffffff', 0.34); g.lineWidth = 2.8;
+  g.beginPath(); g.moveTo(cx - dir * w * 0.52, cy + h * 1.32); g.quadraticCurveTo(cx, cy + h * 1.70, cx + dir * w * 0.50, cy + h * 1.22); g.stroke();
+}
+
+function paintBrow(g, cx, cy, dir, spec) {
+  const w = (spec.eyeW || 44) * 0.5;
+  const inner = cx - dir * w * 0.98, outer = cx + dir * w * 1.32;
+  const arch = (spec.browArch !== undefined ? spec.browArch : 0.35) * 12;
+  const lift = (spec.browLift !== undefined ? spec.browLift : 0) * 10;
+  const thick = (spec.browThick || 1.0) * 8.2;
+  const angle = (spec.browAngle !== undefined ? spec.browAngle : 0.10);          // inner low / outer high (+)
+  const yIn = cy + angle * 14, yOut = cy - angle * 10 - lift;
+  g.save();
+  g.globalAlpha = 0.93;
+  g.strokeStyle = spec.browColor; g.fillStyle = spec.browColor; g.lineCap = 'round';
+  // tapered brow: polyline of round strokes with decreasing width
+  const pts = [];
+  for (let i = 0; i <= 12; i++) {
+    const t = i / 12;
+    const x = inner + (outer - inner) * t;
+    const yb = yIn + (yOut - yIn) * t - arch * Math.sin(Math.PI * Math.min(1, t * 1.08)) * (1 - 0.25 * t);
+    pts.push([x, yb]);
+  }
+  for (let i = 0; i < pts.length - 1; i++) {
+    const t = i / (pts.length - 1);
+    const wd = thick * (0.50 + 0.68 * Math.sin(Math.PI * Math.min(1, t * 1.02 + 0.12))) * (1 - 0.82 * Math.pow(t, 2.0));
+    g.lineWidth = Math.max(1.6, wd);
+    g.beginPath(); g.moveTo(pts[i][0], pts[i][1]); g.lineTo(pts[i + 1][0], pts[i + 1][1]); g.stroke();
+  }
+  // brush hair strokes for softness
+  g.globalAlpha = 0.35;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const [x, y] = pts[i];
+    g.lineWidth = 1.2; g.beginPath(); g.moveTo(x - dir * 2, y + thick * 0.32); g.lineTo(x + dir * 3.2, y - thick * 0.22); g.stroke();
+  }
+  g.restore();
+}
+
+function paintNose(g, spec) {
+  const cx = FACE_SIZE / 2;
+  const top = facePy(0.128), tip = facePy(0.066), base = facePy(0.051);
+  const feminine = spec.sex === 'f';
+  const k = feminine ? 0.78 : 1.0;
+  g.save();
+  // bridge side shadow (light comes from viewer-left → shadow on the right flank of the bridge)
+  let gr = g.createLinearGradient(cx + 1, 0, cx + 15 * k, 0);
+  gr.addColorStop(0, rgba(spec.skinShadow, 0)); gr.addColorStop(0.5, rgba(spec.skinShadow, 0.26)); gr.addColorStop(1, rgba(spec.skinShadow, 0));
+  g.fillStyle = gr;
+  g.beginPath(); g.moveTo(cx + 1, top + 8); g.quadraticCurveTo(cx + 13 * k, (top + tip) / 2, cx + 15 * k, tip + 2); g.lineTo(cx + 3, tip + 6); g.closePath(); g.fill();
+  // left flank very soft shadow
+  gr = g.createLinearGradient(cx - 11 * k, 0, cx - 1, 0);
+  gr.addColorStop(0, rgba(spec.skinShadow, 0)); gr.addColorStop(0.85, rgba(spec.skinShadow, 0.16)); gr.addColorStop(1, rgba(spec.skinShadow, 0));
+  g.fillStyle = gr; g.beginPath(); g.moveTo(cx - 1, top + 24); g.quadraticCurveTo(cx - 10 * k, (top + tip) / 2, cx - 11 * k, tip); g.lineTo(cx - 1, tip); g.closePath(); g.fill();
+  g.restore();
+  // bridge highlight (subtle, narrow)
+  radialBlob(g, cx - 1, (top + tip) / 2 + 14, 11, (tip - top) * 0.52, spec.skinLight || '#ffffff', 0.12);
+  // tip highlight + under-tip shadow
+  radialBlob(g, cx - 2, tip - 3, 8 * k, 6 * k, spec.skinLight || '#ffffff', 0.16);
+  radialBlob(g, cx + 1, tip + 11, 19 * k, 8 * k, spec.skinShadow, 0.42);
+  // nostrils (soft strokes)
+  g.save(); g.shadowColor = rgba(spec.skinShadow, 0.9); g.shadowBlur = 2.4; g.fillStyle = rgba(mixHex(spec.skinShadow, '#2a130c', 0.55), 0.86);
+  ell(g, cx - 9.5 * k, base - 1.5, 3.3 * k, 1.7, 0.24); g.fill();
+  ell(g, cx + 9.5 * k, base - 1.5, 3.3 * k, 1.7, -0.24); g.fill();
+  g.restore();
+  // alar wings (soft crescent shadows)
+  g.strokeStyle = rgba(spec.skinShadow, 0.50); g.lineWidth = 1.8; g.lineCap = 'round';
+  g.beginPath(); g.arc(cx - 13 * k, base - 4, 5 * k, Math.PI * 0.35, Math.PI * 1.25); g.stroke();
+  g.beginPath(); g.arc(cx + 13 * k, base - 4, 5 * k, -Math.PI * 0.25, Math.PI * 0.65); g.stroke();
+  // philtrum hint
+  radialBlob(g, cx, base + 13, 6, 12, spec.skinShadow, 0.16);
+}
+
+function paintLips(g, spec) {
+  const cx = FACE_SIZE / 2, my = facePy(0.023);
+  const f = spec.sex === 'f';
+  const mw = (spec.mouthW || (f ? 27 : 30));
+  const up = (spec.lipUp || (f ? 9 : 6.2)), lo = (spec.lipLo || (f ? 12 : 8));
+  const lipA = spec.lipUpper || mixHex(spec.skin, '#7d2f33', f ? 0.62 : 0.50);
+  const lipB = spec.lipLower || mixHex(spec.skin, '#a04a48', f ? 0.74 : 0.58);
+  const smile = spec.smile || 0;
+  // soft shadow under the lower lip
+  radialBlob(g, cx, my + lo + 5, mw * 0.72, 9, spec.skinShadow, 0.42);
+  // upper lip (cupid's bow)
+  g.fillStyle = lipA;
+  g.beginPath();
+  g.moveTo(cx - mw, my + smile * 1.0);
+  g.bezierCurveTo(cx - mw * 0.62, my - up * 0.52, cx - 13, my - up * 1.02, cx - 5, my - up * 0.60);
+  g.quadraticCurveTo(cx, my - up * 0.26, cx + 5, my - up * 0.60);
+  g.bezierCurveTo(cx + 13, my - up * 1.02, cx + mw * 0.62, my - up * 0.52, cx + mw, my + smile * 1.0);
+  g.quadraticCurveTo(cx, my + 2.4, cx - mw, my + smile * 1.0);
+  g.closePath(); g.fill();
+  // lower lip
+  g.fillStyle = lipB;
+  g.beginPath();
+  g.moveTo(cx - mw * 0.95, my + 1.8);
+  g.quadraticCurveTo(cx, my + 2.6, cx + mw * 0.95, my + 1.8);
+  g.bezierCurveTo(cx + mw * 0.66, my + lo * 0.86, cx + mw * 0.28, my + lo * 1.10, cx, my + lo * 1.12);
+  g.bezierCurveTo(cx - mw * 0.28, my + lo * 1.10, cx - mw * 0.66, my + lo * 0.86, cx - mw * 0.95, my + 1.8);
+  g.closePath(); g.fill();
+  // lower-lip gloss highlight
+  radialBlob(g, cx - 2.5, my + lo * 0.56, mw * 0.46, lo * 0.44, '#fff0eb', 0.42);
+  // upper lip subtle sheen
+  radialBlob(g, cx - 9, my - up * 0.56, 10, up * 0.34, '#fff0eb', 0.20);
+  // mouth line
+  g.strokeStyle = spec.mouthLine || rgba(mixHex(spec.skinShadow, '#2a0e10', 0.7), 0.85);
+  g.lineWidth = 2.3; g.lineCap = 'round';
+  g.beginPath(); g.moveTo(cx - mw, my + smile); g.quadraticCurveTo(cx, my + 2.0 + smile * 0.6, cx + mw, my + smile); g.stroke();
+  // corners (tiny dimple shadow)
+  g.fillStyle = rgba(spec.skinShadow, 0.6);
+  ell(g, cx - mw, my + smile, 2.4, 2.0); g.fill(); ell(g, cx + mw, my + smile, 2.4, 2.0); g.fill();
+}
+
+function paintBeard(g, spec) {
+  const b = spec.beard; if (!b) return;
+  const cx = FACE_SIZE / 2, col = b.color || '#241812';
+  const eyeY = facePy(0.091), cheekY = facePy(0.056), chinY = facePy(-0.048), noseBase = facePy(0.052), mouthY = facePy(0.023);
+  g.save();
+  // mask that follows the jaw from sideburn to chin (clipped so the beard never leaks outside the face)
+  g.beginPath();
+  g.moveTo(cx - 102, eyeY + 14);
+  g.quadraticCurveTo(cx - 98, cheekY + 18, cx - 64, chinY - 6);
+  g.lineTo(cx + 64, chinY - 6);
+  g.quadraticCurveTo(cx + 98, cheekY + 18, cx + 102, eyeY + 14);
+  g.closePath();
+  g.clip();
+  // lower-face beard mass: softer on the cheeks, dense on jaw & chin
+  let gr = g.createLinearGradient(0, eyeY + 14, 0, chinY);
+  gr.addColorStop(0, rgba(col, 0.18)); gr.addColorStop(0.30, rgba(col, b.density || 0.55)); gr.addColorStop(0.68, rgba(col, (b.density || 0.55) + 0.24)); gr.addColorStop(1, rgba(col, 0.92));
+  g.fillStyle = gr; g.fillRect(cx - 110, eyeY, 220, chinY - eyeY + 12);
+  // fade the outer edges
+  let hg = g.createLinearGradient(cx - 104, 0, cx - 56, 0);
+  hg.addColorStop(0, rgba(col, 0.92)); hg.addColorStop(1, rgba(col, 0));
+  g.fillStyle = hg; g.fillRect(cx - 110, eyeY, 56, chinY - eyeY + 14);
+  hg = g.createLinearGradient(cx + 104, 0, cx + 56, 0);
+  hg.addColorStop(0, rgba(col, 0.92)); hg.addColorStop(1, rgba(col, 0));
+  g.fillStyle = hg; g.fillRect(cx + 54, eyeY, 56, chinY - eyeY + 14);
+  // mustache (under the nose, above the upper lip)
+  g.fillStyle = rgba(col, 0.95);
+  g.beginPath();
+  g.moveTo(cx, noseBase + 7);
+  g.quadraticCurveTo(cx - 22, noseBase + 3, cx - 40, mouthY - 10);
+  g.quadraticCurveTo(cx - 42, mouthY - 1.5, cx - 25, mouthY - 3.5);
+  g.quadraticCurveTo(cx - 9, mouthY - 6, cx, mouthY - 6.4);
+  g.quadraticCurveTo(cx + 9, mouthY - 6, cx + 25, mouthY - 3.5);
+  g.quadraticCurveTo(cx + 42, mouthY - 1.5, cx + 40, mouthY - 10);
+  g.quadraticCurveTo(cx + 22, noseBase + 3, cx, noseBase + 7);
+  g.closePath(); g.fill();
+  // hair-stroke texture (short beard bristles) + grey flecks; lips stay clean
+  const rnd = (() => { let a = 1234567; return () => { a = (a * 1664525 + 1013904223) >>> 0; return a / 4294967296; }; })();
+  for (let i = 0; i < 1300; i++) {
+    const x = cx + (rnd() - 0.5) * 196, y = eyeY + 10 + rnd() * (chinY - eyeY - 6);
+    if (y > mouthY - 10 && y < mouthY + 12 && Math.abs(x - cx) < 27) continue; // keep the lips clean
+    const edge = Math.max(0, (Math.abs(x - cx) - 58) / 44);
+    if (rnd() < edge * 0.85) continue;
+    g.strokeStyle = rnd() < 0.13 ? rgba('#b7b1a8', 0.32) : rgba(rnd() < 0.5 ? '#0c0705' : (b.hi || '#6a4a34'), 0.28 + rnd() * 0.34);
+    g.lineWidth = 1.0 + rnd() * 1.1;
+    g.beginPath(); g.moveTo(x, y); g.lineTo(x + (rnd() - 0.5) * 3.2, y + 3 + rnd() * 4.2); g.stroke();
+  }
+  g.restore();
+}
+
+// ---- aviator sunglasses painted on the face texture (no boxy 3D geometry)
+function paintSunglasses(g, spec) {
+  const s = spec.sunglasses; if (!s) return;
+  const cx = FACE_SIZE / 2, eyeY = facePy(0.091) - 1;
+  const frame = s.frame || '#1b1c20', lensTop = s.lensTop || '#2a3340', lensBot = s.lensBot || '#07090d';
+  g.save();
+  // soft shadow cast on the cheeks beneath the lenses
+  radialBlob(g, cx - 45, eyeY + 26, 46, 16, '#140c0a', 0.30);
+  radialBlob(g, cx + 45, eyeY + 26, 46, 16, '#140c0a', 0.30);
+  const lensPath = (dir, grow = 0) => {
+    const top = eyeY - 21 - grow, bot = eyeY + 27 + grow, inX = cx + dir * (13 - grow), outX = cx + dir * (85 + grow);
+    g.beginPath();
+    g.moveTo(inX + dir * 3, top + 3);
+    g.quadraticCurveTo(cx + dir * 42, top - 4, outX - dir * 3, top + 1);
+    g.quadraticCurveTo(outX + dir * 4, eyeY + 6, outX - dir * 10, bot - 9);
+    g.quadraticCurveTo(cx + dir * 48, bot + 4, cx + dir * 23, bot - 7);
+    g.quadraticCurveTo(inX + dir * 3, eyeY + 19, inX + dir * 3, top + 3);
+    g.closePath();
+  };
+  for (const dir of [-1, 1]) {
+    const lx = cx + dir * 45, top = eyeY - 21, bot = eyeY + 27;
+    lensPath(dir);
+    const lg = g.createLinearGradient(0, top, 0, bot);
+    lg.addColorStop(0, lensTop); lg.addColorStop(0.45, s.lensMid || '#121822'); lg.addColorStop(1, lensBot);
+    g.fillStyle = lg; g.fill();
+    // reflection streaks
+    g.save(); g.clip();
+    g.fillStyle = 'rgba(150,200,255,0.22)';
+    g.beginPath(); g.moveTo(lx - 26, top - 4); g.lineTo(lx - 8, top - 4); g.lineTo(lx - 30, bot + 4); g.lineTo(lx - 48, bot + 4); g.closePath(); g.fill();
+    g.fillStyle = 'rgba(255,255,255,0.10)';
+    g.beginPath(); g.moveTo(lx + 4, top - 4); g.lineTo(lx + 14, top - 4); g.lineTo(lx - 8, bot + 4); g.lineTo(lx - 18, bot + 4); g.closePath(); g.fill();
+    g.restore();
+    // frame rim
+    g.strokeStyle = frame; g.lineWidth = 4.4; g.lineJoin = 'round';
+    lensPath(dir); g.stroke();
+    // top bar highlight
+    g.strokeStyle = 'rgba(190,195,205,0.5)'; g.lineWidth = 1.4;
+    g.beginPath(); g.moveTo(cx + dir * 18, top + 1); g.quadraticCurveTo(cx + dir * 42, top - 4, cx + dir * 80, top + 1); g.stroke();
+  }
+  // bridge
+  g.strokeStyle = frame; g.lineWidth = 4.6; g.lineCap = 'round';
+  g.beginPath(); g.moveTo(cx - 13, eyeY - 16); g.quadraticCurveTo(cx, eyeY - 21, cx + 13, eyeY - 16); g.stroke();
+  g.lineWidth = 2.8;
+  g.beginPath(); g.moveTo(cx - 13, eyeY - 9); g.quadraticCurveTo(cx, eyeY - 13, cx + 13, eyeY - 9); g.stroke();
+  // short temple arms toward the sides of the head
+  for (const dir of [-1, 1]) {
+    g.strokeStyle = frame; g.lineWidth = 4.6;
+    g.beginPath(); g.moveTo(cx + dir * 84, eyeY - 18); g.lineTo(cx + dir * 116, eyeY - 14); g.stroke();
+  }
+  g.restore();
+}
+
+// ---- the whole 512×512 face
+function paintFaceCanvas(canvas, spec) {
+  const S = FACE_SIZE, cx = S / 2, g = canvas.getContext('2d');
+  const skin = spec.skin;
+  const shadow = spec.skinShadow || mixHex(skin, '#5c3325', 0.5);
+  const light = spec.skinLight || mixHex(skin, '#fff4e6', 0.55);
+  const s2 = { ...spec, skinShadow: shadow, skinLight: light };
+  const eyeY = facePy(0.091), browY = facePy(0.117), cheekY = facePy(0.056), noseBase = facePy(0.052), mouthY = facePy(0.023), jawY = facePy(-0.012), chinY = facePy(-0.05);
+  // 1) base skin
+  g.fillStyle = skin; g.fillRect(0, 0, S, S);
+  // cylindrical side shading (u wraps 360°, the front face is the middle half)
+  let gr = g.createLinearGradient(0, 0, S, 0);
+  gr.addColorStop(0.00, rgba(shadow, 0.90)); gr.addColorStop(0.16, rgba(shadow, 0.32)); gr.addColorStop(0.30, rgba(shadow, 0.08));
+  gr.addColorStop(0.42, rgba(light, 0.08)); gr.addColorStop(0.50, rgba(light, 0.13)); gr.addColorStop(0.58, rgba(light, 0.07));
+  gr.addColorStop(0.70, rgba(shadow, 0.09)); gr.addColorStop(0.84, rgba(shadow, 0.34)); gr.addColorStop(1.00, rgba(shadow, 0.90));
+  g.fillStyle = gr; g.fillRect(0, 0, S, S);
+  // vertical falloff: forehead → cheeks → jaw/under-chin shadow
+  gr = g.createLinearGradient(0, 0, 0, S);
+  gr.addColorStop(0.00, rgba(shadow, 0.36)); gr.addColorStop(0.16, rgba(shadow, 0.08)); gr.addColorStop(0.34, rgba(light, 0.05));
+  gr.addColorStop(0.58, rgba(light, 0.0)); gr.addColorStop(0.80, rgba(shadow, 0.04)); gr.addColorStop(0.92, rgba(shadow, 0.28)); gr.addColorStop(1.00, rgba(shadow, 0.62));
+  g.fillStyle = gr; g.fillRect(0, 0, S, S);
+  // 2) face planes — global smooth gradients only (localised blobs read as patches on a face map)
+  radialBlob(g, cx, facePy(0.150), 118, 74, light, 0.08);
+  radialBlob(g, cx - 96, browY + 16, 46, 86, shadow, 0.12);
+  radialBlob(g, cx + 96, browY + 16, 46, 86, shadow, 0.13);
+  // under-jaw / chin underside shadow
+  gr = g.createLinearGradient(0, chinY - 14, 0, S);
+  gr.addColorStop(0, rgba(shadow, 0.0)); gr.addColorStop(0.5, rgba(shadow, 0.34)); gr.addColorStop(1, rgba(shadow, 0.82));
+  g.fillStyle = gr; g.fillRect(0, chinY - 14, S, S - chinY + 14);
+  // 3) blush (soft, wide, low opacity)
+  const bl = (spec.blush !== undefined ? spec.blush : (spec.sex === 'f' ? 0.24 : 0.12)) * 0.34;
+  if (bl > 0.01) {
+    radialBlob(g, cx - 60, cheekY + 4, 58, 38, '#e0665a', bl);
+    radialBlob(g, cx + 60, cheekY + 4, 58, 38, '#e0665a', bl);
+  }
+  // 4) brows
+  for (const dir of [-1, 1]) paintBrow(g, cx + dir * (spec.eyeDx || 46), browY, dir, s2);
+  // 5) eyes (skipped when sunglasses cover them)
+  if (!spec.sunglasses) { for (const dir of [-1, 1]) paintEye(g, cx + dir * (spec.eyeDx || 46), eyeY, dir, s2); }
+  else { for (const dir of [-1, 1]) radialBlob(g, cx + dir * 46, eyeY, 60, 38, shadow, 0.42); }
+  // 6) beard (under the nose & mouth paint)
+  if (!spec.sunglasses) paintBeard(g, s2);
+  // 7) nose
+  paintNose(g, s2);
+  // 8) lips
+  paintLips(g, s2);
+  // 9) chin cleft hint for men
+  if (spec.chinCleft) radialBlob(g, cx, chinY - 12, 6, 14, shadow, 0.22);
+  // 10) sunglasses on top
+  paintSunglasses(g, s2);
+  // 11) very subtle skin grain (keeps it from looking airbrushed-plastic)
+  const rnd = (() => { let a = 998877; return () => { a = (a * 1664525 + 1013904223) >>> 0; return a / 4294967296; }; })();
+  for (let i = 0; i < 1400; i++) {
+    const x = rnd() * S, y = 80 + rnd() * 420;
+    g.fillStyle = rnd() < 0.5 ? 'rgba(255,255,255,0.03)' : rgba(shadow, 0.045);
+    g.fillRect(x, y, 1.4, 1.4);
+  }
+}
+
+// face texture cache (keyed by spec.id) — the 100-citizen pool shares 16 outfit faces
+const FACE_TEX_CACHE = new Map();
+function getFaceTexture(spec) {
+  const key = spec.id || JSON.stringify([spec.skin, spec.browColor, spec.beard && 1, spec.sunglasses && 1, spec.sex]);
+  let entry = FACE_TEX_CACHE.get(key);
+  if (!entry) {
+    const c = document.createElement('canvas'); c.width = c.height = FACE_SIZE;
+    paintFaceCanvas(c, spec);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.anisotropy = 8; t.needsUpdate = true;
+    entry = { tex: t, canvas: c }; FACE_TEX_CACHE.set(key, entry);
+  }
+  return entry;
+}
+
+// smooth Catmull-Rom interpolation of head profile keys [{y, rx, rz, cz}] (bottom → top)
+function smoothHeadProfile(keys, steps = 1) {
+  const cr = (p0, p1, p2, p3, t) => 0.5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (-p0 + 3 * p1 - 3 * p2 + p3) * t * t * t);
+  const out = [], n = keys.length;
+  for (let i = 0; i < n - 1; i++) {
+    const k0 = keys[Math.max(0, i - 1)], k1 = keys[i], k2 = keys[i + 1], k3 = keys[Math.min(n - 1, i + 2)];
+    const st = (i === 0 || i === n - 2) ? Math.max(1, Math.round(steps * 0.6)) : steps;
+    for (let s = 0; s < st; s++) {
+      const t = s / st;
+      out.push({ y: k1.y + (k2.y - k1.y) * t, rx: Math.max(0.0025, cr(k0.rx, k1.rx, k2.rx, k3.rx, t)), rz: Math.max(0.0025, cr(k0.rz, k1.rz, k2.rz, k3.rz, t)), cz: cr(k0.cz || 0, k1.cz || 0, k2.cz || 0, k3.cz || 0, t) });
+    }
+  }
+  const L = keys[n - 1]; out.push({ y: L.y, rx: Math.max(0.0025, L.rx), rz: Math.max(0.0025, L.rz), cz: L.cz || 0 });
+  return out;
+}
+const MALE_HEAD_KEYS = [
+  { y: -0.052, rx: 0.018, rz: 0.020, cz: 0.020 }, { y: -0.036, rx: 0.041, rz: 0.045, cz: 0.015 },
+  { y: -0.012, rx: 0.056, rz: 0.064, cz: 0.009 }, { y: 0.018, rx: 0.067, rz: 0.077, cz: 0.005 },
+  { y: 0.055, rx: 0.077, rz: 0.089, cz: 0.002 }, { y: 0.092, rx: 0.082, rz: 0.096, cz: 0.000 },
+  { y: 0.130, rx: 0.081, rz: 0.095, cz: -0.002 }, { y: 0.168, rx: 0.071, rz: 0.085, cz: -0.004 },
+  { y: 0.200, rx: 0.051, rz: 0.063, cz: -0.006 }, { y: 0.222, rx: 0.027, rz: 0.033, cz: -0.008 },
+  { y: 0.232, rx: 0.004, rz: 0.005, cz: -0.008 },
+];
+const FEMALE_HEAD_KEYS = [
+  { y: -0.050, rx: 0.015, rz: 0.018, cz: 0.022 }, { y: -0.034, rx: 0.035, rz: 0.040, cz: 0.016 },
+  { y: -0.010, rx: 0.051, rz: 0.059, cz: 0.010 }, { y: 0.019, rx: 0.063, rz: 0.074, cz: 0.005 },
+  { y: 0.055, rx: 0.071, rz: 0.085, cz: 0.002 }, { y: 0.092, rx: 0.075, rz: 0.091, cz: 0.000 },
+  { y: 0.130, rx: 0.074, rz: 0.090, cz: -0.002 }, { y: 0.168, rx: 0.065, rz: 0.081, cz: -0.004 },
+  { y: 0.200, rx: 0.047, rz: 0.059, cz: -0.006 }, { y: 0.221, rx: 0.024, rz: 0.030, cz: -0.008 },
+  { y: 0.230, rx: 0.004, rz: 0.005, cz: -0.008 },
+];
+
+// lofted head geometry with v mapped linearly to the face texture rows (front centre at u = 0.5)
+function buildHeadGeo(keys, segs = 36) {
+  const rings = smoothHeadProfile(keys, 3);
+  const nR = rings.length, row = segs + 1, pos = [], uv = [], idx = [];
+  for (let i = 0; i < nR; i++) {
+    const r = rings[i], v = (r.y - FACE_Y_MIN) / (FACE_Y_MAX - FACE_Y_MIN);
+    for (let k = 0; k <= segs; k++) {
+      const t = k / segs, phi = Math.PI + Math.PI * 2 * t;
+      pos.push((r.cx || 0) + r.rx * Math.sin(phi), r.y, (r.cz || 0) + r.rz * Math.cos(phi));
+      uv.push(t, v);
+    }
+  }
+  for (let i = 0; i < nR - 1; i++) for (let k = 0; k < segs; k++) {
+    const a = i * row + k, b = a + 1, c = a + row, d = c + 1;
+    idx.push(a, b, c, b, d, c);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx); g.computeVertexNormals();
+  // weld seam normals at the back of the head
+  const n = g.attributes.normal;
+  for (let i = 0; i < nR; i++) {
+    const a = i * row, b = i * row + segs;
+    const nx = (n.getX(a) + n.getX(b)) * 0.5, ny = (n.getY(a) + n.getY(b)) * 0.5, nz = (n.getZ(a) + n.getZ(b)) * 0.5;
+    const l = Math.hypot(nx, ny, nz) || 1;
+    n.setXYZ(a, nx / l, ny / l, nz / l); n.setXYZ(b, nx / l, ny / l, nz / l);
+  }
+  return g;
+}
+
+// build a clean head group: textured face mesh + small ears (head-local: eyes y≈0.091, chin y≈-0.05, crown y≈0.232)
+function buildHead(spec, opts = {}) {
+  const group = new THREE.Group();
+  const { tex, canvas } = getFaceTexture(spec);
+  const skinMat = new THREE.MeshStandardMaterial({ map: tex, roughness: opts.roughness !== undefined ? opts.roughness : 0.60, metalness: 0.0, envMapIntensity: 0.38 });
+  const headMesh = new THREE.Mesh(buildHeadGeo(spec.sex === 'f' ? FEMALE_HEAD_KEYS : MALE_HEAD_KEYS, opts.segs || 40), skinMat);
+  group.add(headMesh);
+  // ears: small, tucked against the skull (plain skin tone)
+  const earMat = new THREE.MeshStandardMaterial({ color: spec.skinShadow ? mixHex(spec.skin, spec.skinShadow, 0.16) : mixHex(spec.skin, '#5c3325', 0.10), roughness: 0.66, metalness: 0.0, envMapIntensity: 0.3 });
+  const earX = spec.sex === 'f' ? 0.076 : 0.083;
+  for (const sx of [1, -1]) {
+    add(group, UNIT_SPHERE_LO, earMat, sx * earX, 0.088, -0.012, 0.04, 0, sx * -0.12, 0.012, 0.026, 0.019);
+  }
+  return { group, mesh: headMesh, skinMat, earMat, tex, canvas, spec };
+}
+
+// ---- neck with optional tattooed texture (tattoo on the wearer's right side of the neck)
+function makeNeckMaterial(spec, opts = {}) {
+  if (!opts.tattoo) return new THREE.MeshStandardMaterial({ color: spec.skin, roughness: 0.62, metalness: 0.0, envMapIntensity: 0.35 });
+  const key = 'neck-' + spec.id + (opts.tattoo || '');
+  let t = FACE_TEX_CACHE.get(key);
+  if (!t || !t.neck) {
+    const c = document.createElement('canvas'); c.width = 128; c.height = 64;
+    const g = c.getContext('2d');
+    g.fillStyle = spec.skin; g.fillRect(0, 0, 128, 64);
+    // subtle vertical shading
+    const sh = g.createLinearGradient(0, 0, 128, 0);
+    sh.addColorStop(0, rgba(spec.skinShadow || '#5c3325', 0.5)); sh.addColorStop(0.3, 'rgba(0,0,0,0)'); sh.addColorStop(0.7, 'rgba(0,0,0,0)'); sh.addColorStop(1, rgba(spec.skinShadow || '#5c3325', 0.5));
+    g.fillStyle = sh; g.fillRect(0, 0, 128, 64);
+    // tattoo ink on the wearer's right side (texture u ≈ 0.72–0.95 → canvas x 92–122)
+    const ink = opts.tattoo === 'rose' ? '#3a3d47' : '#2c3038';
+    g.strokeStyle = ink; g.fillStyle = ink; g.lineCap = 'round';
+    if (opts.tattoo === 'rose') {
+      // small script / star motif climbing the side of the neck
+      g.lineWidth = 2.2;
+      g.beginPath(); g.moveTo(100, 12); g.quadraticCurveTo(112, 18, 104, 28); g.quadraticCurveTo(96, 36, 110, 42); g.stroke();
+      g.beginPath(); g.moveTo(106, 18); g.lineTo(116, 24); g.moveTo(98, 32); g.lineTo(108, 36); g.stroke();
+      for (const [tx, ty, tr] of [[108, 46, 3.2], [116, 52, 2.2], [101, 50, 2.0]]) { g.beginPath(); g.arc(tx, ty, tr, 0, Math.PI * 2); g.fill(); }
+    } else {
+      // tribal band / script climbing from the collar up the side of the neck
+      g.lineWidth = 2.6;
+      for (let k = 0; k < 5; k++) { g.beginPath(); g.moveTo(98, 10 + k * 9); g.bezierCurveTo(106, 6 + k * 9, 112, 14 + k * 9, 120, 9 + k * 9); g.stroke(); }
+      g.lineWidth = 3.4; g.beginPath(); g.moveTo(96, 8); g.quadraticCurveTo(110, 30, 118, 56); g.stroke();
+      g.beginPath(); g.moveTo(104, 6); g.quadraticCurveTo(114, 26, 110, 50); g.stroke();
+      g.beginPath(); g.arc(112, 44, 4, 0, Math.PI * 2); g.fill();
+    }
+    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.wrapS = THREE.RepeatWrapping; tex.needsUpdate = true;
+    t = { neck: tex }; FACE_TEX_CACHE.set(key, t);
+  }
+  return new THREE.MeshStandardMaterial({ map: t.neck, roughness: 0.62, metalness: 0.0, envMapIntensity: 0.35 });
+}
+
+// ---- v2.6 cast face specs (matching the VANTA poster: unique brows / eyes / skin / beard / aviators)
+export const HERO_MALE_FACE = {
+  id: 'hero-m', sex: 'm', skin: '#deb08c', skinShadow: '#a36f52', skinLight: '#ffe0c2', blush: 0.10,
+  browColor: '#3a2418', browThick: 1.12, browArch: 0.22, browAngle: 0.10, browLift: -0.1,
+  eyeColor: '#5b4630', iris: '#7a6544', irisLight: '#b89a6a', irisDark: '#3a2c1a', eyeW: 52, eyeH: 23, eyeTilt: 0.08, lash: 0.85, wing: false,
+  smile: 0.0, lipUp: 6.2, lipLo: 8.4, mouthW: 30, lipUpper: '#b0786c', lipLower: '#bd887c', chinCleft: true,
+};
+export const HERO_FEMALE_FACE = {
+  id: 'hero-f', sex: 'f', skin: '#e6b596', skinShadow: '#a9745a', skinLight: '#ffe6cf', blush: 0.30,
+  browColor: '#2a1a12', browThick: 0.66, browArch: 0.88, browAngle: 0.16, browLift: 0.18,
+  iris: '#6a4a2a', irisLight: '#b78b54', irisDark: '#2f1f10', eyeW: 52, eyeH: 24.5, eyeTilt: 0.20, lash: 1.42, wing: true, shadowTone: '#7a4a3a', shadowAlpha: 0.24,
+  smile: -0.2, lipUp: 9.0, lipLo: 12.4, mouthW: 27.5, lipUpper: '#a4565a', lipLower: '#bf6f6e',
+};
+export const CAST_FACES = {
+  danny: {
+    id: 'cast-danny', sex: 'm', skin: '#dba883', skinShadow: '#9c6a4b', skinLight: '#ffd9b4', blush: 0.14,
+    browColor: '#3f2a1c', browThick: 1.18, browArch: 0.36, browAngle: 0.04, browLift: 0.2,
+    iris: '#6f5a36', irisLight: '#b3985f', irisDark: '#33270f', eyeW: 51, eyeH: 22.5, eyeDx: 47, eyeTilt: 0.10, lash: 0.85,
+    smile: 0.6, lipUp: 6.0, lipLo: 8.2, mouthW: 30, lipUpper: '#b27b6d', lipLower: '#c08c7c', chinCleft: true,
+  },
+  sophia: {
+    id: 'cast-sophia', sex: 'f', skin: '#d6a17c', skinShadow: '#96603f', skinLight: '#f7cda6', blush: 0.28,
+    browColor: '#2b1a12', browThick: 0.70, browArch: 0.92, browAngle: 0.22, browLift: 0.22,
+    iris: '#5d3d1f', irisLight: '#a87b46', irisDark: '#2a1a0c', eyeW: 53, eyeH: 25, eyeDx: 47, eyeTilt: 0.24, lash: 1.50, wing: true, shadowTone: '#7a4a3a', shadowAlpha: 0.24,
+    smile: -0.1, lipUp: 9.6, lipLo: 12.8, mouthW: 28, lipUpper: '#9d4a4a', lipLower: '#bd6a64',
+  },
+  bradley: {
+    id: 'cast-bradley', sex: 'm', skin: '#d9a680', skinShadow: '#986547', skinLight: '#fbddb8', blush: 0.12,
+    browColor: '#3b291b', browThick: 1.25, browArch: 0.14, browAngle: 0.18, browLift: -0.25,
+    iris: '#5c4a32', irisLight: '#957c54', irisDark: '#2c2113', eyeW: 50, eyeH: 21.5, eyeDx: 47, eyeTilt: 0.06, lash: 0.88,
+    smile: -0.4, lipUp: 5.8, lipLo: 7.6, mouthW: 30.5, lipUpper: '#a2716a', lipLower: '#af7e74', chinCleft: true,
+  },
+  victor: {
+    id: 'cast-victor', sex: 'm', skin: '#d3a07a', skinShadow: '#8f5e40', skinLight: '#f4d3ad', blush: 0.08,
+    browColor: '#231a15', browThick: 1.35, browArch: 0.10, browAngle: 0.20, browLift: -0.3,
+    iris: '#4a3a28', irisLight: '#8a7050', irisDark: '#261c12', eyeW: 49, eyeH: 21, eyeDx: 47, eyeTilt: 0.05, lash: 0.95,
+    smile: -0.5, lipUp: 5.8, lipLo: 7.6, mouthW: 29.5, lipUpper: '#9c6f66', lipLower: '#aa7c70',
+    beard: { color: '#221813', hi: '#5a4334', density: 0.46 },
+    sunglasses: { frame: '#16171c', lensTop: '#3a4656', lensMid: '#131922', lensBot: '#06080c' },
+  },
+  emma: {
+    id: 'cast-emma', sex: 'f', skin: '#f2c9a8', skinShadow: '#bd8a68', skinLight: '#fff0dc', blush: 0.30,
+    browColor: '#8a6a45', browThick: 0.64, browArch: 0.86, browAngle: 0.14, browLift: 0.24,
+    iris: '#4c86b8', irisLight: '#9fd0f0', irisDark: '#214b70', eyeW: 53, eyeH: 25, eyeDx: 47, eyeTilt: 0.22, lash: 1.46, wing: true, shadowTone: '#7a4a3a', shadowAlpha: 0.24,
+    smile: 0.3, lipUp: 9.2, lipLo: 12.6, mouthW: 27.5, lipUpper: '#bd7476', lipLower: '#d28884',
+  },
+  ryan: {
+    id: 'cast-ryan', sex: 'm', skin: '#d2a07c', skinShadow: '#8e5f42', skinLight: '#f5d5b2', blush: 0.08,
+    browColor: '#231b15', browThick: 1.28, browArch: 0.12, browAngle: 0.16, browLift: -0.22,
+    iris: '#4a3a2a', irisLight: '#8d7552', irisDark: '#271d12', eyeW: 50, eyeH: 21.5, eyeDx: 47, eyeTilt: 0.06, lash: 0.92,
+    smile: -0.3, lipUp: 6.0, lipLo: 7.8, mouthW: 30, lipUpper: '#a0716a', lipLower: '#ad7e74', chinCleft: true,
+    sunglasses: { frame: '#17191f', lensTop: '#333f4e', lensMid: '#0f141c', lensBot: '#05070a' },
+  },
+  lucas: {
+    id: 'cast-lucas', sex: 'm', skin: '#dfad8a', skinShadow: '#9e6c4f', skinLight: '#ffdcbb', blush: 0.16,
+    browColor: '#4c3323', browThick: 1.05, browArch: 0.46, browAngle: 0.02, browLift: 0.15,
+    iris: '#6a4d2e', irisLight: '#a8834f', irisDark: '#33220f', eyeW: 51, eyeH: 23, eyeDx: 47, eyeTilt: 0.12, lash: 0.82,
+    smile: 0.8, lipUp: 6.2, lipLo: 8.2, mouthW: 29.5, lipUpper: '#b37c6e', lipLower: '#c08d7e',
+  },
+};
+
 // ============================================================ Player character
 export function createPlayerCharacter() {
   const T = makeFabricTextures();
@@ -150,16 +694,8 @@ export function createPlayerCharacter() {
     sole: std({ color: 0xdcd7cd, roughness: 0.72 }),
     soleDark: std({ color: 0x85858d, roughness: 0.8 }),
     lace: std({ color: 0xfbf9f4, roughness: 0.88 }),
-    skin: std({ color: 0xdfa987, roughness: 0.64, metalness: 0.0, envMapIntensity: 0.4 }),
-    skinShade: std({ color: 0xcc9474, roughness: 0.7 }),
-    lip: std({ color: 0xb28a7f, roughness: 0.6 }),
-    lipLower: std({ color: 0xba9489, roughness: 0.6 }),
-    mouthLine: std({ color: 0x7c4a43, roughness: 0.75 }),
-    brow: std({ color: 0x3b261a, roughness: 0.75 }),
-    eyeWhite: std({ color: 0xf1ece5, roughness: 0.32 }),
-    iris: std({ color: 0x4a2e1d, roughness: 0.28 }),
-    pupil: std({ color: 0x0c0806, roughness: 0.2 }),
-    catch: new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }),
+    skin: std({ color: 0xdeb08c, roughness: 0.64, metalness: 0.0, envMapIntensity: 0.4 }),
+    skinShade: std({ color: 0xc79371, roughness: 0.7 }),
     watch: std({ color: 0x17181d, roughness: 0.35, metalness: 0.7, envMapIntensity: 1.0 }),
     watchFace: std({ color: 0x0c0e14, roughness: 0.15, metalness: 0.6 }),
     watchMark: new THREE.MeshBasicMaterial({ color: 0xe2e8f4, toneMapped: false }),
@@ -352,10 +888,10 @@ export function createPlayerCharacter() {
   for (const side of [1, -1]) {
     const key = side === 1 ? 'L' : 'R';
     const shoulder = new THREE.Group();
-    shoulder.position.set(side * 0.174, ly(1.492), 0); body.add(shoulder);
-    // upper sleeve — nearly flat top tucked under the jacket shoulder line (no shoulder ball)
-    add(shoulder, new THREE.CylinderGeometry(0.056, 0.052, 0.34, 18), mats.jacketSolid, 0, -0.158, 0);
-    add(shoulder, new THREE.SphereGeometry(0.056, 18, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), mats.jacketSolid, 0, 0.004, 0, 0, 0, 0, 1, 0.22, 1.02);
+    shoulder.position.set(side * 0.178, ly(1.489), 0); body.add(shoulder);
+    // upper sleeve — smooth tapered sleeve head tucked under the jacket shoulder slope (no shoulder ball)
+    add(shoulder, new THREE.CylinderGeometry(0.057, 0.052, 0.34, 20), mats.jacketSolid, 0, -0.160, 0);
+    add(shoulder, UNIT_SPHERE, mats.jacketSolid, -side * 0.004, 0.002, 0, 0, 0, 0, 0.057, 0.030, 0.061);
     // Left upper-arm utility zip pocket (outer side +X)
     if (side === 1) {
       add(shoulder, UNIT_BOX, mats.pocket, 0.056, -0.118, 0.006, 0, 0.10, 0, 0.018, 0.104, 0.074);
@@ -402,58 +938,15 @@ export function createPlayerCharacter() {
     arms[key] = { shoulder, elbow, hand };
   }
 
-  // ---------------- Head (single smooth sculpted head loft + natural features)
+  // ---------------- Head (v2.6: smooth lofted head + 512² stylized face texture — no protruding 3D features)
   const head = new THREE.Group(); head.position.set(0, ly(1.665), 0.008); body.add(head);
-  const headRings = [
-    { y: -0.045, rx: 0.032, rz: 0.032, cz: 0.024 },
-    { y: -0.032, rx: 0.050, rz: 0.052, cz: 0.016 },
-    { y: -0.008, rx: 0.064, rz: 0.069, cz: 0.009 },
-    { y: 0.018, rx: 0.073, rz: 0.080, cz: 0.005 },
-    { y: 0.055, rx: 0.080, rz: 0.091, cz: 0.002 },
-    { y: 0.092, rx: 0.086, rz: 0.100, cz: 0.000 },
-    { y: 0.130, rx: 0.084, rz: 0.098, cz: -0.002 },
-    { y: 0.165, rx: 0.074, rz: 0.088, cz: -0.004 },
-    { y: 0.195, rx: 0.056, rz: 0.068, cz: -0.006 },
-    { y: 0.218, rx: 0.028, rz: 0.034, cz: -0.008 },
-    { y: 0.227, rx: 0.004, rz: 0.006, cz: -0.008 },
-  ];
-  add(head, buildLoft(headRings, 30, { uvU: 1, uvV: 1 }), mats.skin, 0, 0, 0);
-  for (const sx of [1, -1]) {
-    // ears
-    add(head, UNIT_SPHERE, mats.skin, sx * 0.085, 0.088, -0.010, 0.05, 0, sx * -0.12, 0.013, 0.025, 0.019);
-    add(head, UNIT_SPHERE, mats.skinShade, sx * 0.090, 0.088, -0.006, 0, 0, 0, 0.005, 0.014, 0.010);
+  {
+    const hd = buildHead(HERO_MALE_FACE, { segs: 44 });
+    head.add(hd.group);
+    // ear detail: inner ear shadow
+    for (const sx of [1, -1]) add(head, UNIT_SPHERE, hd.earMat, sx * 0.090, 0.088, -0.006, 0, 0, 0, 0.0045, 0.013, 0.009);
+    mats.faceSkin = hd.skinMat; mats.ear = hd.earMat;
   }
-  // brow ridge (subtle)
-  add(head, UNIT_SPHERE, mats.skinShade, 0, 0.122, 0.076, 0, 0, 0, 0.070, 0.008, 0.020);
-  // nose: slim bridge, refined tip, nostril wings
-  add(head, new THREE.CapsuleGeometry(0.0078, 0.030, 4, 10), mats.skin, 0, 0.096, 0.092, -0.18, 0, 0, 1.0, 1.0, 0.95);
-  add(head, UNIT_SPHERE, mats.skin, 0, 0.061, 0.1025, 0, 0, 0, 0.0115, 0.0098, 0.0125);
-  for (const sx of [1, -1]) {
-    add(head, UNIT_SPHERE, mats.skin, sx * 0.0110, 0.0550, 0.0955, 0, 0, 0, 0.0080, 0.0072, 0.0088);
-    add(head, UNIT_SPHERE, mats.mouthLine, sx * 0.0064, 0.0490, 0.1055, 0, 0, 0, 0.0030, 0.0025, 0.0024);
-  }
-  // eyebrows (defined, straight, natural angle)
-  for (const sx of [1, -1]) {
-    add(head, UNIT_BOX, mats.brow, sx * 0.040, 0.1095, 0.0922, 0.12, sx * -0.30, sx * 0.06, 0.047, 0.0062, 0.0085);
-    add(head, UNIT_SPHERE, mats.brow, sx * 0.0170, 0.1068, 0.0962, 0, 0, 0, 0.0080, 0.0052, 0.0065);
-  }
-  // eyes
-  for (const sx of [1, -1]) {
-    add(head, UNIT_SPHERE, mats.eyeWhite, sx * 0.036, 0.0905, 0.0892, 0, 0, 0, 0.0180, 0.0105, 0.0085);
-    add(head, UNIT_SPHERE, mats.iris, sx * 0.036, 0.0905, 0.0952, 0, 0, 0, 0.0080, 0.0080, 0.0038);
-    add(head, UNIT_SPHERE, mats.pupil, sx * 0.036, 0.0905, 0.0982, 0, 0, 0, 0.0037, 0.0037, 0.0018);
-    add(head, UNIT_SPHERE, mats.catch, sx * 0.036 + 0.003, 0.0935, 0.0999, 0, 0, 0, 0.0018, 0.0018, 0.0011);
-    // upper lash line (slightly hooded) + soft lower lid
-    add(head, UNIT_BOX, mats.brow, sx * 0.036, 0.1002, 0.0940, 0.20, 0, sx * 0.06, 0.040, 0.0026, 0.009);
-    add(head, UNIT_BOX, mats.skin, sx * 0.036, 0.1042, 0.0928, 0.22, 0, sx * 0.05, 0.044, 0.0060, 0.011);
-    add(head, UNIT_BOX, mats.skinShade, sx * 0.036, 0.0808, 0.0930, -0.18, 0, 0, 0.034, 0.0026, 0.006);
-  }
-  // lips / mouth (natural, muted)
-  add(head, UNIT_SPHERE, mats.lip, 0, 0.0225, 0.0862, 0, 0, 0, 0.0215, 0.0028, 0.0070);
-  add(head, UNIT_SPHERE, mats.lipLower, 0, 0.0138, 0.0858, 0, 0, 0, 0.0195, 0.0038, 0.0072);
-  add(head, UNIT_BOX, mats.mouthLine, 0, 0.0182, 0.0912, 0, 0, 0, 0.040, 0.0015, 0.0030);
-  for (const sx of [1, -1]) add(head, UNIT_SPHERE, mats.mouthLine, sx * 0.0200, 0.0184, 0.0876, 0, 0, 0, 0.0022, 0.0016, 0.0026);
-  add(head, UNIT_SPHERE, mats.skinShade, 0, 0.000, 0.078, 0, 0, 0, 0.012, 0.0040, 0.006);
 
   // ---------------- Layered wavy chestnut-brown hair (smooth lobes + curved strand tubes)
   const hairRoot = new THREE.Group(); head.add(hairRoot);
@@ -690,17 +1183,8 @@ export function createFemaleCharacter() {
     lace: std({ color: 0x3f3e36, roughness: 0.9 }),
     patch: std({ color: 0x3a3d34, roughness: 0.8 }),
     patchEm: std({ color: 0xb8b29a, roughness: 0.5, metalness: 0.4 }),
-    skin: std({ color: 0xe3ad91, roughness: 0.62, metalness: 0.0, envMapIntensity: 0.4 }),
-    skinShade: std({ color: 0xcf9a7f, roughness: 0.68 }),
-    lip: std({ color: 0xb2706b, roughness: 0.52 }),
-    lipLower: std({ color: 0xc0807a, roughness: 0.52 }),
-    mouthLine: std({ color: 0x703e3b, roughness: 0.75 }),
-    brow: std({ color: 0x281a13, roughness: 0.75 }),
-    lash: std({ color: 0x150f0d, roughness: 0.8 }),
-    eyeWhite: std({ color: 0xf3eee8, roughness: 0.3 }),
-    iris: std({ color: 0x3b2619, roughness: 0.28 }),
-    pupil: std({ color: 0x0b0705, roughness: 0.2 }),
-    catch: new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }),
+    skin: std({ color: 0xe6b596, roughness: 0.62, metalness: 0.0, envMapIntensity: 0.4 }),
+    skinShade: std({ color: 0xc99679, roughness: 0.68 }),
     ink: std({ color: 0x3b3e47, roughness: 0.8, transparent: true, opacity: 0.78 }),
     watch: std({ color: 0x16171c, roughness: 0.35, metalness: 0.7, envMapIntensity: 1.0 }),
     watchFace: std({ color: 0x0b0d13, roughness: 0.15, metalness: 0.6 }),
@@ -873,7 +1357,8 @@ export function createFemaleCharacter() {
   // upper chest / collarbone / neck skin
   add(body, UNIT_SPHERE, mats.skin, 0, ly(1.458), 0.040, 0, 0, 0, 0.072, 0.060, 0.056);
   for (const sx of [1, -1]) add(body, UNIT_SPHERE, mats.skin, sx * 0.052, ly(1.482), 0.052, 0.15, sx * 0.2, sx * -0.18, 0.054, 0.014, 0.018);
-  add(body, new THREE.CylinderGeometry(0.034, 0.040, 0.165, 18), mats.skin, 0, ly(1.535), 0.006);
+  add(body, new THREE.CylinderGeometry(0.034, 0.040, 0.165, 18), makeNeckMaterial(HERO_FEMALE_FACE, { tattoo: 'rose' }), 0, ly(1.535), 0.006);
+  mats.neck = makeNeckMaterial(HERO_FEMALE_FACE, { tattoo: 'rose' });
   // necklace silver chains (2 layers) + pendants
   add(body, new THREE.TorusGeometry(0.061, 0.0038, 6, 26), mats.silver, 0, ly(1.462), 0.010, Math.PI / 2 + 0.60, 0, 0);
   add(body, new THREE.TorusGeometry(0.075, 0.0045, 6, 28), mats.silver, 0, ly(1.468), 0.006, Math.PI / 2 + 0.72, 0, 0);
@@ -960,16 +1445,16 @@ export function createFemaleCharacter() {
     addBeam(body, [sx * 0.036, ly(1.532), 0.104], [sx * 0.042, ly(1.290), 0.118], 0.008, 0.008, mats.cord, new THREE.CylinderGeometry(0.0038, 0.0038, 1, 8));
     add(body, new THREE.CylinderGeometry(0.0055, 0.0055, 0.020, 8), mats.silver, sx * 0.042, ly(1.283), 0.118);
   }
-  // shoulder caps (tucked, low-profile)
-  for (const sx of [1, -1]) add(body, UNIT_SPHERE, mats.leatherSolid, sx * 0.180, ly(1.484), 0, 0, 0, 0, 0.062, 0.034, 0.070);
+  // v2.6: no detached deltoid spheres — the tapered shell slope + flattened sleeve head form one continuous shoulder line
 
   // ---------------- Arms (slightly loose leather sleeves + ribbed cuffs, fingerless gloves, watch)
   const arms = {};
   for (const side of [1, -1]) {
     const key = side === 1 ? 'L' : 'R';
-    const shoulder = new THREE.Group(); shoulder.position.set(side * 0.181, ly(1.492), 0); body.add(shoulder);
-    add(shoulder, new THREE.CylinderGeometry(0.066, 0.058, 0.34, 18), mats.leatherSolid, 0, -0.16, 0);
-    add(shoulder, new THREE.SphereGeometry(0.066, 16, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), mats.leatherSolid, 0, -0.002, 0, 0, 0, 0, 1, 0.42, 1.03);
+    const shoulder = new THREE.Group(); shoulder.position.set(side * 0.178, ly(1.489), 0); body.add(shoulder);
+    add(shoulder, new THREE.CylinderGeometry(0.064, 0.057, 0.34, 20), mats.leatherSolid, 0, -0.162, 0);
+    // smooth flattened sleeve head (blends into the shell shoulder slope — no protruding ball)
+    add(shoulder, UNIT_SPHERE, mats.leatherSolid, -side * 0.006, 0.000, 0, 0, 0, 0, 0.064, 0.034, 0.070);
     // leather fold / wrinkle rings for the slouchy sleeve look
     add(shoulder, new THREE.TorusGeometry(0.061, 0.008, 6, 16), mats.leatherSolid, 0, -0.105, 0, Math.PI / 2 + 0.10, 0, 0);
     add(shoulder, new THREE.TorusGeometry(0.059, 0.008, 6, 16), mats.leatherSolid, 0, -0.245, 0, Math.PI / 2 - 0.08, 0, 0);
@@ -1024,63 +1509,18 @@ export function createFemaleCharacter() {
     arms[key] = { shoulder, elbow, hand };
   }
 
-  // ---------------- Head (slim feminine stylized face)
+  // ---------------- Head (v2.6: slim lofted head + 512² stylized face texture, silver earrings)
   const head = new THREE.Group(); head.position.set(0, ly(1.665), 0.010); body.add(head);
-  const headRings = [
-    { y: -0.042, rx: 0.021, rz: 0.025, cz: 0.028 },
-    { y: -0.028, rx: 0.039, rz: 0.045, cz: 0.017 },
-    { y: -0.006, rx: 0.055, rz: 0.062, cz: 0.010 },
-    { y: 0.019, rx: 0.066, rz: 0.076, cz: 0.005 },
-    { y: 0.055, rx: 0.074, rz: 0.087, cz: 0.002 },
-    { y: 0.092, rx: 0.080, rz: 0.096, cz: 0.000 },
-    { y: 0.130, rx: 0.078, rz: 0.094, cz: -0.002 },
-    { y: 0.165, rx: 0.068, rz: 0.084, cz: -0.004 },
-    { y: 0.195, rx: 0.050, rz: 0.064, cz: -0.006 },
-    { y: 0.218, rx: 0.025, rz: 0.031, cz: -0.008 },
-    { y: 0.226, rx: 0.004, rz: 0.005, cz: -0.008 },
-  ];
-  add(head, buildLoft(headRings, 30, { uvU: 1, uvV: 1 }), mats.skin, 0, 0, 0);
-  // ears + silver earrings (hoop & stud)
-  for (const sx of [1, -1]) {
-    add(head, UNIT_SPHERE, mats.skin, sx * 0.079, 0.086, -0.010, 0.05, 0, sx * -0.12, 0.012, 0.024, 0.018);
-    add(head, UNIT_SPHERE, mats.skinShade, sx * 0.084, 0.086, -0.006, 0, 0, 0, 0.0045, 0.013, 0.009);
-    add(head, new THREE.TorusGeometry(0.0125, 0.0022, 6, 14), mats.silver, sx * 0.082, 0.058, 0.000, 0.0, Math.PI / 2, 0.10);
-    add(head, UNIT_SPHERE, mats.silver, sx * 0.085, 0.094, -0.004, 0, 0, 0, 0.0036, 0.0036, 0.0036);
-    if (sx === 1) add(head, new THREE.TorusGeometry(0.008, 0.0018, 6, 12), mats.silver, 0.083, 0.088, 0.006, 0, Math.PI / 2, 0);
+  {
+    const hd = buildHead(HERO_FEMALE_FACE, { segs: 44 });
+    head.add(hd.group);
+    for (const sx of [1, -1]) {
+      add(head, new THREE.TorusGeometry(0.0125, 0.0022, 6, 14), mats.silver, sx * 0.079, 0.056, 0.004, 0.0, Math.PI / 2, 0.10);
+      add(head, UNIT_SPHERE, mats.silver, sx * 0.082, 0.094, -0.004, 0, 0, 0, 0.0036, 0.0036, 0.0036);
+      if (sx === 1) add(head, new THREE.TorusGeometry(0.008, 0.0018, 6, 12), mats.silver, 0.080, 0.088, 0.008, 0, Math.PI / 2, 0);
+    }
+    mats.faceSkin = hd.skinMat; mats.ear = hd.earMat;
   }
-  // brow ridge subtle
-  add(head, UNIT_SPHERE, mats.skinShade, 0, 0.119, 0.072, 0, 0, 0, 0.062, 0.007, 0.018);
-  // slim feminine nose
-  add(head, new THREE.CapsuleGeometry(0.0068, 0.028, 4, 10), mats.skin, 0, 0.094, 0.090, -0.16, 0, 0, 1.0, 1.0, 0.95);
-  add(head, UNIT_SPHERE, mats.skin, 0, 0.060, 0.1005, 0, 0, 0, 0.0102, 0.0088, 0.0112);
-  for (const sx of [1, -1]) {
-    add(head, UNIT_SPHERE, mats.skin, sx * 0.0096, 0.0550, 0.0940, 0, 0, 0, 0.0070, 0.0062, 0.0080);
-    add(head, UNIT_SPHERE, mats.mouthLine, sx * 0.0056, 0.0492, 0.1025, 0, 0, 0, 0.0026, 0.0022, 0.0022);
-  }
-  // eyebrows (slim, softly arched)
-  for (const sx of [1, -1]) {
-    add(head, UNIT_BOX, mats.brow, sx * 0.029, 0.1085, 0.0940, 0.10, sx * -0.22, sx * 0.16, 0.030, 0.0052, 0.008);
-    add(head, UNIT_BOX, mats.brow, sx * 0.051, 0.1120, 0.0872, 0.10, sx * -0.52, sx * -0.16, 0.026, 0.0044, 0.007);
-    add(head, UNIT_SPHERE, mats.brow, sx * 0.0150, 0.1062, 0.0962, 0, 0, 0, 0.0072, 0.0042, 0.006);
-  }
-  // eyes (almond, defined lashes, dark brown iris)
-  for (const sx of [1, -1]) {
-    add(head, UNIT_SPHERE, mats.eyeWhite, sx * 0.034, 0.0905, 0.0872, 0, 0, 0, 0.0172, 0.0100, 0.0080);
-    add(head, UNIT_SPHERE, mats.iris, sx * 0.034, 0.0905, 0.0932, 0, 0, 0, 0.0080, 0.0080, 0.0036);
-    add(head, UNIT_SPHERE, mats.pupil, sx * 0.034, 0.0905, 0.0960, 0, 0, 0, 0.0037, 0.0037, 0.0018);
-    add(head, UNIT_SPHERE, mats.catch, sx * 0.034 + 0.0030, 0.0936, 0.0977, 0, 0, 0, 0.0018, 0.0018, 0.0011);
-    add(head, UNIT_BOX, mats.lash, sx * 0.034, 0.1000, 0.0922, 0.20, 0, sx * 0.08, 0.040, 0.0032, 0.008);
-    add(head, UNIT_BOX, mats.lash, sx * 0.0545, 0.1010, 0.0872, 0.20, sx * -0.5, sx * -0.10, 0.013, 0.0030, 0.006); // outer lash flick
-    add(head, UNIT_BOX, mats.skin, sx * 0.034, 0.1042, 0.0916, 0.22, 0, sx * 0.05, 0.044, 0.0060, 0.011);
-    add(head, UNIT_BOX, mats.skinShade, sx * 0.034, 0.0806, 0.0912, -0.18, 0, 0, 0.034, 0.0024, 0.005);
-  }
-  // lips (fuller, muted rose-brown)
-  add(head, UNIT_SPHERE, mats.lip, -0.0088, 0.0228, 0.0856, 0, 0, 0.10, 0.0118, 0.0042, 0.0085);
-  add(head, UNIT_SPHERE, mats.lip, 0.0088, 0.0228, 0.0856, 0, 0, -0.10, 0.0118, 0.0042, 0.0085);
-  add(head, UNIT_SPHERE, mats.lipLower, 0, 0.0118, 0.0854, 0, 0, 0, 0.0192, 0.0062, 0.0095);
-  add(head, UNIT_BOX, mats.mouthLine, 0, 0.0178, 0.0908, 0, 0, 0, 0.036, 0.0016, 0.0032);
-  for (const sx of [1, -1]) add(head, UNIT_SPHERE, mats.mouthLine, sx * 0.0182, 0.0182, 0.0872, 0, 0, 0, 0.0024, 0.0018, 0.0028);
-  add(head, UNIT_SPHERE, mats.skinShade, 0, 0.000, 0.076, 0, 0, 0, 0.010, 0.0036, 0.005);
 
   // ---------------- Dark espresso layered wolf-cut
   const hairRoot = new THREE.Group(); head.add(hairRoot);
@@ -1107,13 +1547,9 @@ export function createFemaleCharacter() {
   // curtain bangs, face-framing locks and back wolf layers (wavy strand tubes)
   const fStrands = [
     // left curtain bang sweeping from the part past the cheek to the jaw
-    [[[0.008, 0.202, 0.046], [-0.018, 0.188, 0.078], [-0.048, 0.162, 0.088], [-0.074, 0.128, 0.080], [-0.086, 0.090, 0.062], [-0.084, 0.048, 0.050], [-0.074, 0.012, 0.036]], 0.018, 2],
+    [[[0.008, 0.200, 0.034], [-0.018, 0.188, 0.074], [-0.048, 0.162, 0.088], [-0.074, 0.128, 0.080], [-0.086, 0.090, 0.062], [-0.084, 0.048, 0.050], [-0.074, 0.012, 0.036]], 0.018, 2],
     // right curtain bang
-    [[[0.016, 0.202, 0.046], [0.038, 0.189, 0.076], [0.060, 0.164, 0.086], [0.080, 0.130, 0.078], [0.088, 0.092, 0.060], [0.084, 0.050, 0.048], [0.074, 0.014, 0.034]], 0.017, 1],
-    // wispy forehead pieces (above the brows)
-    [[[0.004, 0.196, 0.060], [-0.008, 0.178, 0.086], [-0.016, 0.155, 0.094], [-0.026, 0.134, 0.090]], 0.010, 3],
-    [[[0.022, 0.195, 0.060], [0.034, 0.177, 0.086], [0.044, 0.156, 0.091], [0.050, 0.138, 0.085]], 0.009, 2],
-    [[[0.000, 0.194, 0.066], [0.010, 0.176, 0.090], [0.004, 0.154, 0.097], [-0.004, 0.136, 0.092]], 0.0075, 2],
+    [[[0.016, 0.200, 0.034], [0.038, 0.189, 0.072], [0.060, 0.164, 0.086], [0.080, 0.130, 0.078], [0.088, 0.092, 0.060], [0.084, 0.050, 0.048], [0.074, 0.014, 0.034]], 0.017, 1],
     // side locks in front of the ears
     [[[-0.074, 0.160, 0.020], [-0.086, 0.118, 0.034], [-0.088, 0.076, 0.032], [-0.080, 0.036, 0.020], [-0.070, 0.004, 0.010]], 0.014, 1],
     [[[0.074, 0.160, 0.020], [0.085, 0.118, 0.033], [0.087, 0.076, 0.031], [0.080, 0.036, 0.019], [0.071, 0.004, 0.009]], 0.0135, 2],
@@ -1212,42 +1648,38 @@ export function createFemaleCharacter() {
   return { group: root, rig: { root, model, body, head, arms, legs, hairRoot }, mats, update, resetPose, setVisible(v) { root.visible = v; } };
 }
 
-// ============================================================ Simple NPC pedestrian (cast-inspired outfits)
+// ============================================================ v2.6 citizens & VANTA cast (textured faces · smooth shoulders · reference outfits)
+// Outfits 0–6 = the 7 VANTA poster cast, 7–15 = street citizens (seeded pool shares these 16 faces).
 const PED_OUTFITS = [
-  // 0 Danny — black printed tee, silver chain, messy curly brown hair
-  { top: 0x1b1c22, bottom: 0x2b2d38, hair: 0x4a2f1f, skin: 0xd9a07c, curly: true, chain: true, print: 0x8b6fe0 },
-  // 1 Sophia — red top, long dark-brown hair
-  { top: 0xb9344c, bottom: 0x262b3d, hair: 0x3b2619, skin: 0xdca384, longHair: true, tank: true },
-  // 2 Bradley — black & cream varsity jacket
-  { top: 0x1b1d24, sleeve: 0xd8d2c4, bottom: 0x24262e, hair: 0x4a3121, skin: 0xdfa886, varsity: true, print: 0xe4e0d6 },
-  // 3 Victor — black suit, white shirt, sunglasses, goatee
-  { top: 0x1b1b20, bottom: 0x16171c, hair: 0x2a1c15, skin: 0xcf9874, suit: true, goatee: true, glass: true },
-  // 4 Emma — white tank top, blue jeans, long blonde hair
-  { top: 0xf0ede6, bottom: 0x3a527a, hair: 0xd6b77a, skin: 0xf0c6a6, longHair: true, tank: true },
-  // 5 Officer Ryan — navy police uniform with black tactical vest & badge, sunglasses
-  { top: 0x1c2638, bottom: 0x151b28, hair: 0x221812, skin: 0xcf9874, vest: true, glass: true, glassY: 0.030, glassW: 0.126, glassH: 0.026, cap: false, capColor: 0x16202f },
-  // 6 Lucas — light shirt + blue 24/7 apron, cap
-  { top: 0xc9ccd2, bottom: 0x23262f, hair: 0x5a3b24, skin: 0xdfa886, apron: true, apronColor: 0x254a7a, cap: true, capColor: 0x1b2740 },
+  { id: 'danny', sex: 'm', garment: 'tee', top: 0x24252b, bottom: 0x2c3244, shoe: 0xdedbd3, hair: 0x4a3020, skin: '#dba883', shortSleeve: true, print: 'M', chain: true, watch: true, build: 'm' },
+  { id: 'sophia', sex: 'f', garment: 'crop', top: 0xa3243a, bottom: 0x2c3856, shoe: 0xf1ede6, hair: 0x33211a, skin: '#d6a17c', build: 'f', cropTop: true, hoops: true, bracelet: true },
+  { id: 'bradley', sex: 'm', garment: 'varsity', top: 0x1b1c23, sleeve: 0xdcd7cb, shirt: 0x8f9199, bottom: 0x22252e, shoe: 0xe9e5dd, hair: 0x4a3121, skin: '#d9a680', build: 'm', print: 'A' },
+  { id: 'victor', sex: 'm', garment: 'suit', top: 0x16171c, shirt: 0x7c7e84, bottom: 0x121317, shoe: 0x131313, hair: 0x1c1614, skin: '#d3a07a', build: 'm' },
+  { id: 'emma', sex: 'f', garment: 'crop', top: 0xece8e1, bottom: 0x3c5b88, shoe: 0xf3f0ea, hair: 0xd8b67a, skin: '#f2c9a8', build: 'f', cropTop: true, necklace: true },
+  { id: 'ryan', sex: 'm', garment: 'police', top: 0x1d2739, bottom: 0x151b28, shoe: 0x111318, hair: 0x201813, skin: '#d2a07c', build: 'm' },
+  { id: 'lucas', sex: 'm', garment: 'apron', top: 0xc7cad0, bottom: 0x23262f, shoe: 0xe4e1da, hair: 0x5a3b24, skin: '#dfad8a', build: 'm', cap: true, capColor: 0x1c3358, apronColor: 0x203e66 },
   // ---- street-citizen variations (Miami / LA styles) ----
-  // 7 teal hoodie + cargo pants
-  { top: 0x1f8f8a, bottom: 0x4a4d3a, hair: 0x6b3f22, skin: 0xc98c66, hoodie: true, print: 0x9be8e0 },
-  // 8 white graphic tee + denim shorts, long blonde ponytail
-  { top: 0xf2efe8, bottom: 0x4566a0, hair: 0xe0c07a, skin: 0xe7b592, longHair: true, shorts: true, print: 0xff5f8f, tank: true },
-  // 9 purple crop top + cargo shorts
-  { top: 0x7b4bd6, bottom: 0x3b3f4a, hair: 0x1c1410, skin: 0x8a5a3c, crop: true, tank: true, shorts: true },
-  // 10 black leather jacket + skinny jeans + sunglasses
-  { top: 0x1c1d22, bottom: 0x2d3242, hair: 0x14100e, skin: 0xe6b896, leather: true, glass: true, print: 0xaab0c0 },
-  // 11 red/white varsity jacket + dark jeans
-  { top: 0x8e1f2a, sleeve: 0xe8e2d6, bottom: 0x262a3a, hair: 0x3c2416, skin: 0xd49a76, varsity: true, print: 0xf2efe8 },
-  // 12 pastel-blue shirt + beige cargo pants
-  { top: 0x7fb2d9, bottom: 0xb0a184, hair: 0x1d1612, skin: 0xb87c58, shirt: true, cap: true, capColor: 0x2a4a72 },
-  // 13 mustard hoodie + black jeans, beanie-like short hair
-  { top: 0xd9a02c, bottom: 0x1e2028, hair: 0xa8542e, skin: 0xf0c6a6, hoodie: true, crop: false, print: 0xffe2a0 },
-  // 14 mint tank + white shorts, dark bun hair
-  { top: 0x62c9a8, bottom: 0xe9e4d8, hair: 0x171310, skin: 0x9a6444, tank: true, shorts: true, glass: true },
-  // 15 coral crop + light denim shorts, curly auburn hair
-  { top: 0xff6a5a, bottom: 0x6f8fbd, hair: 0x8a3f22, skin: 0xdfa886, crop: true, tank: true, shorts: true, curly: true },
+  { id: 'cit-teal', sex: 'm', garment: 'hoodie', top: 0x1f8f8a, bottom: 0x4a4d3a, shoe: 0xf0ece4, hair: 0x6b3f22, skin: '#c98c66', print: 'V', build: 'm', hood: true },
+  { id: 'cit-white', sex: 'f', garment: 'crop', top: 0xf2efe8, bottom: 0x4566a0, shoe: 0xf3f0ea, hair: 0xe0c07a, skin: '#e7b592', build: 'f', cropTop: true, shorts: true, hairStyle: 'pony', print: 'V' },
+  { id: 'cit-purple', sex: 'f', garment: 'crop', top: 0x7b4bd6, bottom: 0x3b3f4a, shoe: 0xece8e0, hair: 0x1c1410, skin: '#8a5a3c', build: 'f', cropTop: true, shorts: true, hairStyle: 'bun' },
+  { id: 'cit-leather', sex: 'm', garment: 'leather', top: 0x1c1d22, bottom: 0x2d3242, shoe: 0x16171c, hair: 0x14100e, skin: '#e6b896', build: 'm', print: 'V' },
+  { id: 'cit-varsity', sex: 'm', garment: 'varsity', top: 0x8e1f2a, sleeve: 0xe8e2d6, shirt: 0x2a2c34, bottom: 0x262a3a, shoe: 0xf0ece4, hair: 0x3c2416, skin: '#d49a76', build: 'm', print: 'A' },
+  { id: 'cit-shirt', sex: 'm', garment: 'shirt', top: 0x7fb2d9, bottom: 0xb0a184, shoe: 0xdcd7cd, hair: 0x1d1612, skin: '#b87c58', build: 'm', cap: true, capColor: 0x2a4a72 },
+  { id: 'cit-mustard', sex: 'f', garment: 'hoodie', top: 0xd9a02c, bottom: 0x1e2028, shoe: 0xf0ece4, hair: 0xa8542e, skin: '#f0c6a6', build: 'f', hood: true, hairStyle: 'short' },
+  { id: 'cit-mint', sex: 'f', garment: 'crop', top: 0x62c9a8, bottom: 0xe9e4d8, shoe: 0xece8e0, hair: 0x171310, skin: '#9a6444', build: 'f', cropTop: true, shorts: true, hairStyle: 'bun' },
+  { id: 'cit-coral', sex: 'f', garment: 'crop', top: 0xff6a5a, bottom: 0x6f8fbd, shoe: 0xf3f0ea, hair: 0x8a3f22, skin: '#dfa886', build: 'f', cropTop: true, shorts: true, hairStyle: 'curly' },
 ];
+const CAST_HAIR = {
+  danny: { style: 'messy', color: 0x4a3020 },
+  sophia: { style: 'longWavy', color: 0x33211a },
+  bradley: { style: 'slickVolume', color: 0x4c3322 },
+  victor: { style: 'slickBack', color: 0x1d1715 },
+  emma: { style: 'longSide', color: 0xd9b87c },
+  ryan: { style: 'crop', color: 0x221a14 },
+  lucas: { style: 'crop', color: 0x5a3b24 },
+};
+const CAST_INDEX = { danny: 0, sophia: 1, bradley: 2, victor: 3, emma: 4, ryan: 5, lucas: 6 };
+
 // soft contact-shadow texture shared by all characters (radial gradient with a tight dark core)
 let SHARED_CONTACT_TEX = null;
 function getContactShadowTex() {
@@ -1255,10 +1687,8 @@ function getContactShadowTex() {
   const c = document.createElement('canvas'); c.width = 128; c.height = 128;
   const g = c.getContext('2d');
   const grd = g.createRadialGradient(64, 64, 3, 64, 64, 64);
-  grd.addColorStop(0, 'rgba(0,0,0,0.80)');
-  grd.addColorStop(0.30, 'rgba(0,0,0,0.56)');
-  grd.addColorStop(0.62, 'rgba(0,0,0,0.24)');
-  grd.addColorStop(1, 'rgba(0,0,0,0)');
+  grd.addColorStop(0, 'rgba(0,0,0,0.80)'); grd.addColorStop(0.30, 'rgba(0,0,0,0.56)');
+  grd.addColorStop(0.62, 'rgba(0,0,0,0.24)'); grd.addColorStop(1, 'rgba(0,0,0,0)');
   g.fillStyle = grd; g.fillRect(0, 0, 128, 128);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.NoColorSpace; t.needsUpdate = true;
@@ -1270,7 +1700,6 @@ function addContactShadow(parent, w = 0.92, d = 0.64, y = 0.018, opacity = 0.62)
   parent.add(m); return m;
 }
 function toneHex(hex, l) { return new THREE.Color(hex).offsetHSL(0, 0, l).getHex(); }
-
 
 // merge several rigid primitives (same material) into ONE BufferGeometry to cut draw calls
 function mergePartsGeo(parts) {
@@ -1298,335 +1727,584 @@ function mergePartsGeo(parts) {
   return geo;
 }
 
-export function createPedestrian(seed = 0) {
-  const box = UNIT_BOX;
-  const o = PED_OUTFITS[((seed % PED_OUTFITS.length) + PED_OUTFITS.length) % PED_OUTFITS.length];
-  const leather = !!o.leather, varsity = !!o.varsity, isSuit = !!o.suit, tankTop = !!o.tank || !!o.crop;
-  const topRough = leather ? 0.34 : isSuit ? 0.50 : varsity ? 0.64 : 0.84;
-  const topMetal = leather ? 0.06 : 0.02;
-  const topEnv = leather ? 1.25 : isSuit ? 0.7 : 0.45;
-  const m = {
-    skin: new THREE.MeshStandardMaterial({ color: o.skin, roughness: 0.56, metalness: 0.0, envMapIntensity: 0.45 }),
-    lip: new THREE.MeshStandardMaterial({ color: toneHex(o.skin, -0.20), roughness: 0.5, metalness: 0.0 }),
-    top: new THREE.MeshStandardMaterial({ color: o.top, roughness: topRough, metalness: topMetal, envMapIntensity: topEnv }),
-    sleeve: new THREE.MeshStandardMaterial({ color: o.sleeve !== undefined ? o.sleeve : o.top, roughness: varsity ? 0.68 : topRough, metalness: varsity ? 0.02 : topMetal, envMapIntensity: topEnv }),
-    bottom: new THREE.MeshStandardMaterial({ color: o.bottom, roughness: 0.86, metalness: 0.02, envMapIntensity: 0.4 }),
-    hair: new THREE.MeshStandardMaterial({ color: o.hair, roughness: 0.50, metalness: 0.05, envMapIntensity: 0.55 }),
-    shoe: new THREE.MeshStandardMaterial({ color: o.vest ? 0x121419 : 0xf2eee6, roughness: 0.56, metalness: 0.04, envMapIntensity: 0.65 }),
-    white: new THREE.MeshStandardMaterial({ color: 0xe9e6e0, roughness: 0.78, metalness: 0.0 }),
-    dark: new THREE.MeshStandardMaterial({ color: 0x111318, roughness: 0.62, metalness: 0.08, envMapIntensity: 0.6 }),
-    glass: new THREE.MeshStandardMaterial({ color: 0x12141c, roughness: 0.10, metalness: 0.65, envMapIntensity: 1.65 }),
-    accent: new THREE.MeshStandardMaterial({ color: o.apronColor || o.capColor || 0x254a7a, roughness: 0.78, metalness: 0.02 }),
-    gold: new THREE.MeshStandardMaterial({ color: 0xd8c06a, roughness: 0.28, metalness: 0.85, envMapIntensity: 1.35 }),
-    silver: new THREE.MeshStandardMaterial({ color: 0xc8ccd6, roughness: 0.2, metalness: 0.9, envMapIntensity: 1.4 }),
-    print: new THREE.MeshStandardMaterial({ color: o.print !== undefined ? o.print : 0x999999, roughness: 0.8 }),
+// ---- chest print / logo textures (graphic tee M logo, A varsity letter, 24/7 apron & cap badge)
+const PRINT_TEX_CACHE = new Map();
+function makePrintTexture(kind, bgHex, fgHex) {
+  const key = kind + '|' + bgHex + '|' + fgHex;
+  let t = PRINT_TEX_CACHE.get(key);
+  if (t) return t;
+  const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+  const g = c.getContext('2d');
+  g.clearRect(0, 0, 256, 256);
+  if (kind === 'M') {
+    // VanTA graphic-tee style block "MV" emblem (dark print with a faint violet edge)
+    g.strokeStyle = fgHex; g.lineWidth = 26; g.lineJoin = 'round'; g.lineCap = 'square';
+    g.beginPath(); g.moveTo(40, 210); g.lineTo(58, 70); g.lineTo(104, 160); g.lineTo(150, 70); g.lineTo(168, 210); g.stroke();
+    g.strokeStyle = 'rgba(255,255,255,0.16)'; g.lineWidth = 4;
+    g.beginPath(); g.moveTo(38, 210); g.lineTo(56, 70); g.lineTo(102, 160); g.lineTo(148, 70); g.lineTo(166, 210); g.stroke();
+    g.fillStyle = 'rgba(240,238,244,0.75)'; g.font = 'bold 30px Arial'; g.textAlign = 'center'; g.fillText('VANTA', 128, 60);
+  } else if (kind === 'A') {
+    g.fillStyle = fgHex; g.strokeStyle = 'rgba(20,20,24,0.9)'; g.lineWidth = 10;
+    g.beginPath(); g.moveTo(128, 34); g.lineTo(226, 226); g.lineTo(172, 226); g.lineTo(128, 128); g.lineTo(84, 226); g.lineTo(30, 226); g.closePath();
+    g.fill(); g.stroke();
+    g.fillStyle = 'rgba(160,40,48,0.9)'; g.beginPath(); g.moveTo(128, 92); g.lineTo(166, 174); g.lineTo(90, 174); g.closePath(); g.fill();
+  } else if (kind === 'V') {
+    g.strokeStyle = fgHex; g.lineWidth = 22; g.lineJoin = 'round'; g.lineCap = 'round';
+    g.beginPath(); g.moveTo(46, 74); g.lineTo(128, 196); g.lineTo(210, 74); g.stroke();
+  } else if (kind === '247') {
+    // 24/7 logo: green 2 · orange 4 · cyan 7 with a slash
+    g.font = '900 128px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillStyle = '#57c785'; g.fillText('2', 62, 140);
+    g.fillStyle = '#e8873a'; g.fillText('4', 126, 140);
+    g.fillStyle = '#4aa8e0'; g.fillText('7', 190, 140);
+    g.strokeStyle = '#ffffff'; g.lineWidth = 10; g.beginPath(); g.moveTo(150, 60); g.lineTo(100, 200); g.stroke();
+  } else if (kind === 'POLICE') {
+    g.fillStyle = fgHex; g.font = '900 64px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('POLICE', 128, 134);
+  } else if (kind === 'badge') {
+    g.fillStyle = '#d9b768'; g.beginPath();
+    for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4 + Math.PI / 8; g.lineTo(128 + Math.cos(a) * 110, 128 + Math.sin(a) * 110); const b = a + Math.PI / 8; g.lineTo(128 + Math.cos(b) * 62, 128 + Math.sin(b) * 62); }
+    g.closePath(); g.fill();
+    g.strokeStyle = '#8a6d2a'; g.lineWidth = 6; g.stroke();
+    g.fillStyle = '#f4dc96'; g.beginPath(); g.arc(128, 128, 40, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#8a6d2a'; g.font = 'bold 26px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('VPD', 128, 130);
+  }
+  t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.needsUpdate = true;
+  PRINT_TEX_CACHE.set(key, t);
+  return t;
+}
+function printDecal(parent, kind, bgHex, fgHex, w, h, y, z, x = 0, rx = 0, ry = 0) {
+  const tex = makePrintTexture(kind, bgHex, fgHex);
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.82, metalness: 0.0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, side: THREE.DoubleSide }));
+  m.position.set(x, y, z); m.rotation.set(rx, ry, 0);
+  parent.add(m); return m;
+}
+
+// ---- v2.6 hair builder (head-local: crown 0.232, eyes 0.091, chin -0.05)
+function buildHair(head, style, color, opts = {}) {
+  const root = new THREE.Group();
+  const base = new THREE.Color(color);
+  const mk = (l, s) => new THREE.MeshStandardMaterial({ color: base.clone().offsetHSL(0, 0, l).multiplyScalar(s), roughness: 0.52, metalness: 0.05, envMapIntensity: 0.62 });
+  const h0 = mk(-0.035, 0.80), h1 = mk(-0.005, 0.94), h2 = mk(0.03, 1.06), h3 = mk(0.07, 1.20);
+  const H = [h0, h1, h2, h3];
+  const S = (x, y, z, sx, sy, sz, c = 1, rx = 0, ry = 0, rz = 0) => add(root, UNIT_SPHERE, H[c], x, y, z, rx, ry, rz, sx, sy, sz);
+  const strand = (pts, r, c = 1) => {
+    const curve = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(p[0], p[1], p[2])));
+    root.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 14, r, 6, false), H[c]));
+    for (const k of [0, pts.length - 1]) add(root, UNIT_SPHERE_LO, H[c], pts[k][0], pts[k][1], pts[k][2], 0, 0, 0, r, r, r);
   };
+  const cap = (sx = 1, sy = 1, sz = 1, y = 0.136, z = -0.016, c = 0) => S(0, y, z, 0.094 * sx, 0.086 * sy, 0.102 * sz, c);
+
+  if (style === 'messy') {          // Danny — wavy tousled brown medium crop
+    cap(1.02, 1.0, 1.03, 0.128, -0.018, 0);
+    S(-0.030, 0.200, 0.030, 0.060, 0.045, 0.062, 2, 0.10, 0.2, 0.2);
+    S(0.040, 0.198, 0.026, 0.056, 0.042, 0.060, 3, 0.12, -0.25, -0.22);
+    S(0.002, 0.214, -0.010, 0.062, 0.040, 0.070, 2, 0, 0, 0);
+    S(-0.062, 0.176, -0.006, 0.040, 0.046, 0.062, 1, 0.1, 0.3, 0.3);
+    S(0.064, 0.176, -0.004, 0.040, 0.046, 0.062, 2, 0.1, -0.3, -0.3);
+    S(0, 0.150, -0.070, 0.078, 0.070, 0.050, 1);
+    // wavy fringe locks sweeping over the forehead + temple curls
+    strand([[0.006, 0.212, 0.040], [-0.020, 0.196, 0.076], [-0.048, 0.172, 0.086], [-0.066, 0.142, 0.078], [-0.074, 0.116, 0.058]], 0.020, 2);
+    strand([[0.016, 0.212, 0.042], [0.040, 0.196, 0.076], [0.062, 0.174, 0.082], [0.078, 0.146, 0.070], [0.084, 0.118, 0.050]], 0.019, 1);
+    strand([[-0.004, 0.206, 0.058], [-0.016, 0.186, 0.090], [-0.030, 0.164, 0.098], [-0.046, 0.146, 0.090]], 0.015, 3);
+    strand([[0.022, 0.204, 0.056], [0.036, 0.184, 0.088], [0.050, 0.164, 0.094], [0.058, 0.148, 0.084]], 0.014, 2);
+    strand([[-0.074, 0.166, 0.026], [-0.086, 0.134, 0.036], [-0.088, 0.100, 0.034], [-0.080, 0.072, 0.022]], 0.018, 3);
+    strand([[0.076, 0.166, 0.026], [0.088, 0.134, 0.036], [0.090, 0.100, 0.032], [0.082, 0.072, 0.020]], 0.017, 1);
+    strand([[-0.040, 0.200, -0.050], [-0.070, 0.166, -0.078], [-0.080, 0.122, -0.084], [-0.068, 0.078, -0.076]], 0.022, 1);
+    strand([[0.040, 0.200, -0.050], [0.070, 0.166, -0.078], [0.080, 0.122, -0.084], [0.068, 0.078, -0.076]], 0.022, 2);
+    strand([[0.004, 0.204, -0.056], [0.000, 0.160, -0.094], [0.008, 0.112, -0.098], [-0.004, 0.068, -0.090]], 0.024, 1);
+  } else if (style === 'slickVolume') {  // Bradley — brushed-back wavy brown with lift
+    cap(1.0, 0.98, 1.0, 0.132, -0.016, 0);
+    S(0.008, 0.206, 0.034, 0.070, 0.046, 0.066, 2, -0.18, 0.1, 0.1);
+    S(-0.036, 0.204, 0.020, 0.050, 0.040, 0.060, 1, -0.15, 0.25, 0.3);
+    S(0.044, 0.202, 0.016, 0.048, 0.040, 0.060, 2, -0.15, -0.25, -0.3);
+    S(0.002, 0.214, -0.024, 0.066, 0.040, 0.070, 1);
+    S(-0.080, 0.140, -0.014, 0.018, 0.044, 0.050, 0);
+    S(0.080, 0.140, -0.014, 0.018, 0.044, 0.050, 1);
+    strand([[-0.010, 0.212, 0.052], [-0.022, 0.210, 0.086], [-0.008, 0.206, 0.108]], 0.017, 3);
+    strand([[0.024, 0.212, 0.050], [0.040, 0.210, 0.082], [0.052, 0.200, 0.100]], 0.016, 2);
+    strand([[-0.046, 0.208, 0.030], [-0.066, 0.204, 0.052], [-0.074, 0.188, 0.070]], 0.018, 1);
+    strand([[0.056, 0.208, 0.026], [0.072, 0.200, 0.046], [0.080, 0.184, 0.062]], 0.017, 2);
+    strand([[-0.080, 0.110, 0.010], [-0.086, 0.076, 0.010], [-0.080, 0.050, 0.004]], 0.012, 0);
+    strand([[0.080, 0.110, 0.010], [0.086, 0.076, 0.010], [0.080, 0.050, 0.004]], 0.012, 1);
+  } else if (style === 'slickBack') {    // Victor — slicked-back dark hair, glossy
+    for (const m of H) { m.roughness = 0.40; m.metalness = 0.10; m.envMapIntensity = 0.85; }
+    cap(0.99, 0.94, 1.0, 0.132, -0.022, 0);
+    S(0, 0.200, -0.014, 0.074, 0.040, 0.082, 1, -0.22, 0, 0);
+    S(0, 0.186, -0.064, 0.070, 0.050, 0.052, 0, -0.35, 0, 0);
+    S(-0.050, 0.190, 0.024, 0.036, 0.026, 0.052, 2, -0.25, 0.2, 0.2);
+    S(0.050, 0.190, 0.024, 0.036, 0.026, 0.052, 1, -0.25, -0.2, -0.2);
+    // sideburns
+    S(-0.083, 0.096, 0.000, 0.010, 0.036, 0.018, 0);
+    S(0.083, 0.096, 0.000, 0.010, 0.036, 0.018, 0);
+    strand([[-0.024, 0.208, 0.044], [-0.030, 0.202, 0.070], [-0.042, 0.188, 0.082]], 0.014, 2);
+    strand([[0.022, 0.208, 0.044], [0.030, 0.202, 0.070], [0.044, 0.188, 0.082]], 0.014, 1);
+  } else if (style === 'crop') {         // Ryan / Lucas — short dark crop
+    cap(0.97, 0.95, 0.99, 0.136, -0.014, 0);
+    S(0.004, 0.200, 0.036, 0.066, 0.032, 0.050, 1, 0.18, 0, 0.1);
+    S(-0.046, 0.188, 0.024, 0.040, 0.028, 0.046, 2, 0.12, 0.2, 0.2);
+    S(0.050, 0.186, 0.022, 0.038, 0.028, 0.046, 1, 0.12, -0.2, -0.2);
+    S(0, 0.146, -0.070, 0.076, 0.062, 0.046, 0);
+    S(-0.082, 0.108, -0.010, 0.014, 0.040, 0.034, 0);
+    S(0.082, 0.108, -0.010, 0.014, 0.040, 0.034, 0);
+    strand([[-0.020, 0.204, 0.050], [-0.030, 0.194, 0.076], [-0.034, 0.180, 0.086]], 0.014, 2);
+    strand([[0.022, 0.204, 0.050], [0.040, 0.194, 0.074], [0.050, 0.180, 0.082]], 0.014, 1);
+    strand([[0.000, 0.204, 0.054], [0.006, 0.192, 0.080], [0.010, 0.178, 0.088]], 0.013, 3);
+  } else if (style === 'longWavy' || style === 'longSide') {   // Sophia / Emma — long glossy waves
+    const part = style === 'longSide' ? 1 : 0;                  // 0 = centre part, 1 = side-swept
+    cap(1.0, 0.98, 1.02, 0.132, -0.016, 0);
+    // smooth crown: one wide flat volume + two side swoops (no lumpy "ears")
+    S(0, 0.204, 0.000, 0.082, 0.036, 0.090, 2, 0.06, 0, 0);
+    S(-0.040, 0.196, 0.018, 0.048, 0.030, 0.070, 1, 0.10, 0.18, 0.20);
+    S(0.042, 0.194, 0.016, 0.046, 0.030, 0.068, 2, 0.10, -0.18, -0.20);
+    S(0, 0.176, -0.062, 0.090, 0.082, 0.058, 0);
+    // long side curtains (temples down to the chest)
+    for (const sx of [1, -1]) {
+      S(sx * 0.084, 0.105, -0.024, 0.034, 0.098, 0.066, sx === 1 ? 2 : 1, 0.05, sx * 0.18, sx * 0.04);
+      S(sx * 0.090, 0.014, -0.034, 0.040, 0.118, 0.062, sx === 1 ? 1 : 2, 0.05, sx * 0.12, 0);
+      S(sx * 0.094, -0.094, -0.044, 0.042, 0.100, 0.052, sx === 1 ? 2 : 1, 0.10, sx * 0.10, sx * -0.04);
+      S(sx * 0.086, -0.176, -0.050, 0.032, 0.072, 0.040, sx === 1 ? 3 : 2, 0.12, sx * 0.08, 0);
+    }
+    // back mass to the shoulder blades
+    S(0, 0.058, -0.084, 0.098, 0.140, 0.044, 0);
+    S(0, -0.072, -0.092, 0.104, 0.148, 0.044, 1);
+    S(0, -0.196, -0.086, 0.088, 0.090, 0.038, 0);
+    // face-framing wave strands emerging from under the hairline
+    const lx = part ? 0.026 : 0.0;   // side part shifts the sweep
+    strand([[0.004 + lx, 0.206, 0.024], [-0.020 + lx * 0.6, 0.196, 0.070], [-0.052 + lx * 0.3, 0.170, 0.086], [-0.080, 0.126, 0.070], [-0.090, 0.070, 0.046], [-0.088, 0.008, 0.036], [-0.082, -0.060, 0.028]], 0.020, 2);
+    strand([[0.020 + lx * 0.4, 0.206, 0.024], [0.042, 0.196, 0.070], [0.068, 0.172, 0.084], [0.088, 0.128, 0.068], [0.094, 0.072, 0.046], [0.090, 0.010, 0.036], [0.084, -0.060, 0.028]], 0.019, 1);
+    strand([[-0.004 + lx, 0.202, 0.030], [-0.014 + lx, 0.184, 0.076], [-0.028, 0.162, 0.090], [-0.040, 0.142, 0.086]], 0.012, 3);
+    strand([[0.018 + lx * 0.5, 0.202, 0.030], [0.034, 0.184, 0.076], [0.048, 0.162, 0.090], [0.056, 0.144, 0.084]], 0.011, 2);
+    // wavy ends flipping out
+    for (const sx of [1, -1]) {
+      strand([[sx * 0.090, -0.130, -0.036], [sx * 0.104, -0.174, -0.030], [sx * 0.090, -0.214, -0.020], [sx * 0.102, -0.244, -0.008]], 0.024, sx === 1 ? 2 : 1);
+      strand([[sx * 0.050, -0.160, -0.090], [sx * 0.064, -0.208, -0.084], [sx * 0.050, -0.248, -0.070]], 0.026, sx === 1 ? 1 : 2);
+    }
+    strand([[0.0, -0.190, -0.088], [-0.006, -0.236, -0.082], [0.004, -0.266, -0.064]], 0.028, 1);
+  } else if (style === 'curly') {        // citizens — curly volume
+    cap(1.03, 1.0, 1.04, 0.132, -0.016, 0);
+    for (const [cx2, cy2, cz2, cs, c] of [[-0.060, 0.186, 0.032, 0.042, 1], [-0.020, 0.208, 0.036, 0.046, 2], [0.026, 0.210, 0.034, 0.046, 1], [0.066, 0.188, 0.026, 0.042, 2], [-0.082, 0.146, -0.004, 0.038, 0], [0.084, 0.146, -0.004, 0.038, 1], [0.000, 0.196, -0.050, 0.056, 0], [-0.060, 0.200, -0.040, 0.044, 2], [0.062, 0.200, -0.040, 0.044, 0]]) S(cx2, cy2, cz2, cs, cs * 0.86, cs, c);
+    strand([[-0.034, 0.190, 0.062], [-0.052, 0.168, 0.080], [-0.060, 0.140, 0.070]], 0.020, 2);
+    strand([[0.036, 0.190, 0.062], [0.054, 0.168, 0.080], [0.062, 0.140, 0.070]], 0.020, 1);
+    strand([[0.000, 0.196, 0.066], [0.008, 0.174, 0.088], [0.002, 0.152, 0.086]], 0.018, 3);
+  } else if (style === 'bun') {           // citizens — hair pulled back into a bun
+    cap(0.99, 0.95, 0.99, 0.134, -0.016, 0);
+    S(0, 0.196, 0.020, 0.060, 0.034, 0.062, 1, 0.15, 0, 0);
+    S(0, 0.168, -0.108, 0.046, 0.046, 0.046, 2);
+    S(-0.082, 0.116, -0.012, 0.016, 0.046, 0.036, 0); S(0.082, 0.116, -0.012, 0.016, 0.046, 0.036, 0);
+    strand([[-0.020, 0.202, 0.050], [-0.034, 0.184, 0.078], [-0.052, 0.162, 0.076]], 0.012, 2);
+    strand([[0.026, 0.202, 0.048], [0.044, 0.184, 0.074], [0.062, 0.162, 0.070]], 0.012, 1);
+  } else if (style === 'pony') {          // citizens — long ponytail
+    cap(0.99, 0.96, 1.0, 0.134, -0.016, 0);
+    S(0, 0.196, 0.022, 0.060, 0.034, 0.062, 1, 0.15, 0, 0);
+    S(0, 0.110, -0.108, 0.036, 0.042, 0.032, 2);
+    S(0, 0.020, -0.136, 0.042, 0.100, 0.036, 1, 0.16, 0, 0);
+    S(0, -0.090, -0.150, 0.034, 0.090, 0.028, 2, 0.10, 0, 0);
+    S(0, -0.176, -0.146, 0.024, 0.060, 0.020, 1, 0.06, 0, 0);
+    for (const sx of [1, -1]) S(sx * 0.082, 0.118, -0.014, 0.016, 0.044, 0.036, 0);
+    strand([[-0.020, 0.202, 0.052], [-0.036, 0.184, 0.078], [-0.054, 0.164, 0.074]], 0.013, 2);
+    strand([[0.026, 0.202, 0.050], [0.046, 0.182, 0.074], [0.062, 0.158, 0.070]], 0.013, 1);
+  } else {                                // short (default)
+    cap(0.98, 0.95, 0.99, 0.136, -0.016, 0);
+    S(0.004, 0.200, 0.030, 0.064, 0.032, 0.058, 1, 0.15, 0, 0.08);
+    S(-0.044, 0.188, 0.024, 0.040, 0.028, 0.048, 2, 0.12, 0.2, 0.2);
+    S(0.048, 0.186, 0.024, 0.040, 0.028, 0.048, 1, 0.12, -0.2, -0.2);
+    S(0, 0.148, -0.068, 0.078, 0.064, 0.046, 0);
+    S(-0.082, 0.108, -0.010, 0.014, 0.040, 0.034, 0); S(0.082, 0.108, -0.010, 0.014, 0.040, 0.034, 0);
+    strand([[-0.020, 0.204, 0.050], [-0.030, 0.192, 0.076], [-0.036, 0.178, 0.084]], 0.013, 2);
+    strand([[0.024, 0.204, 0.050], [0.040, 0.192, 0.074], [0.050, 0.178, 0.080]], 0.013, 1);
+  }
+  head.add(root);
+  return root;
+}
+
+// ---- VANTA 24/7 cap (Lucas & citizen caps)
+function buildCap(head, colorHex) {
+  const g = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.78, metalness: 0.02 });
+  const dark = new THREE.MeshStandardMaterial({ color: toneHex(colorHex, -0.05), roughness: 0.82 });
+  // crown dome
+  add(g, new THREE.SphereGeometry(1, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.52), mat, 0, 0.176, -0.006, 0, 0, 0, 0.094, 0.078, 0.102);
+  // brim
+  add(g, new THREE.CylinderGeometry(0.090, 0.094, 0.016, 20, 1, false, -1.15, 2.3), mat, 0, 0.186, 0.028, -0.16, 0, 0);
+  add(g, UNIT_BOX, dark, 0, 0.176, 0.112, -0.12, 0, 0, 0.150, 0.012, 0.074);
+  // button
+  add(g, UNIT_SPHERE_LO, mat, 0, 0.254, -0.006, 0, 0, 0, 0.014, 0.010, 0.014);
+  // 24/7 front logo
+  const logo = printDecal(g, '247', '#000000', '#ffffff', 0.098, 0.044, 0.214, 0.092, 0, -0.30, 0);
+  logo.material.emissive = new THREE.Color(0x111111);
+  head.add(g);
+  return g;
+}
+
+// ---- main humanoid builder: smooth tapered body + continuous shoulder line + textured head + hair
+const matsHead = {};
+export function createCitizen(outfitOrSeed = 0) {
+  const o = typeof outfitOrSeed === 'object' ? outfitOrSeed : PED_OUTFITS[((outfitOrSeed % PED_OUTFITS.length) + PED_OUTFITS.length) % PED_OUTFITS.length];
+  const isF = o.sex === 'f', isCast = !!o.id && CAST_FACES[o.id];
+  const castId = isCast ? o.id : null;
+  const faceSpec = isCast ? CAST_FACES[o.id] : {
+    id: 'cit-' + o.id, sex: isF ? 'f' : 'm', skin: o.skin || '#dda784', blush: isF ? 0.24 : 0.12,
+    browColor: o.hair !== undefined ? '#' + new THREE.Color(o.hair).multiplyScalar(0.55).getHexString() : '#33241a',
+    browThick: isF ? 0.68 : 1.05, browArch: isF ? 0.86 : 0.34, browAngle: isF ? 0.16 : 0.08,
+    iris: o.iris || '#5f4528', irisLight: o.irisLight || '#a5814f', irisDark: '#2c1d0e',
+    eyeW: isF ? 52 : 50, eyeH: isF ? 24.5 : 22.5, eyeTilt: isF ? 0.2 : 0.1, lash: isF ? 1.38 : 0.86, wing: isF,
+    shadowTone: isF ? '#7a4a3a' : undefined, shadowAlpha: 0.22,
+    smile: isF ? 0.2 : 0.3, lipUp: isF ? 8.8 : 6.0, lipLo: isF ? 12 : 8, mouthW: isF ? 27.5 : 29.5,
+    lipUpper: isF ? '#a85a5a' : '#a8756b', lipLower: isF ? '#c07472' : '#b58278',
+  };
+  const skinColor = faceSpec.skin;
+  const skinStd = new THREE.MeshStandardMaterial({ color: skinColor, roughness: 0.60, metalness: 0.0, envMapIntensity: 0.4 });
+  const mat = (color, op = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.82, metalness: 0.02, envMapIntensity: 0.45, ...op });
+  const topMat = mat(o.top, { roughness: o.garment === 'leather' ? 0.36 : o.garment === 'suit' ? 0.55 : 0.86, metalness: o.garment === 'leather' ? 0.08 : 0.02, envMapIntensity: o.garment === 'leather' ? 1.1 : 0.45 });
+  const sleeveMat = mat(o.sleeve !== undefined ? o.sleeve : o.top, { roughness: o.garment === 'leather' ? 0.36 : 0.84 });
+  const bottomMat = mat(o.bottom, { roughness: 0.90 });
+  const bottomDark = mat(toneHex(o.bottom, -0.05), { roughness: 0.90 });
+  const shoeMat = mat(o.shoe, { roughness: 0.62 });
+  const shoeSole = mat(toneHex(o.shoe, 0.12), { roughness: 0.72 });
+  const darkMat = mat(0x111318, { roughness: 0.62, metalness: 0.06 });
+  const silverMat = mat(0xd2d7e2, { roughness: 0.22, metalness: 0.92, envMapIntensity: 1.35 });
+  const goldMat = mat(0xd8bd6a, { roughness: 0.28, metalness: 0.86, envMapIntensity: 1.3 });
+  const shirtMat = o.shirt !== undefined ? mat(o.shirt, { roughness: 0.84 }) : mat(0xe8e5df, { roughness: 0.86 });
+
   const root = new THREE.Group();
   const model = new THREE.Group(); root.add(model);
+  const hipY = 0.9;
+  const buildF = isF;
+  const hipX = buildF ? 0.084 : 0.089;
+  const thighR = buildF ? [0.078, 0.062] : [0.088, 0.072];
+  const calfR = buildF ? [0.060, 0.050] : [0.070, 0.058];
+  const legTopMat = o.shorts ? skinStd : bottomMat;
+  const legLowMat = o.shorts ? skinStd : bottomMat;
 
-  // ---------------- legs (hip y=0.9) — tapered thigh/knee/calf, ankle, sneaker flush with the ground (y=0)
-  const hipX = 0.088, hipY = 0.9;
+  // ---------------- legs (hip y=0.9) + shoes
   const legs = {};
   for (const side of [1, -1]) {
     const key = side === 1 ? 'L' : 'R';
     const hip = new THREE.Group(); hip.position.set(hipX * side, hipY, 0); model.add(hip);
     if (o.shorts) {
       add(hip, mergePartsGeo([
-        { geo: new THREE.CylinderGeometry(0.087, 0.080, 0.30, 12), p: [0, -0.15, 0] },
-        { geo: UNIT_SPHERE_LO, p: [0, -0.295, 0], s: [0.080, 0.055, 0.080] },
-      ]), m.bottom, 0, 0, 0);
+        { geo: new THREE.CylinderGeometry(thighR[0] + 0.008, thighR[0] + 0.004, 0.30, 14), p: [0, -0.15, 0] },
+        { geo: UNIT_SPHERE_LO, p: [0, -0.292, 0], s: [thighR[0] + 0.002, 0.055, thighR[0] + 0.002] },
+      ]), bottomMat, 0, 0, 0);
       add(hip, mergePartsGeo([
-        { geo: new THREE.CylinderGeometry(0.061, 0.047, 0.44, 12), p: [0, -0.535, 0] },
-        { geo: UNIT_SPHERE_LO, p: [0, -0.325, 0], s: [0.061, 0.055, 0.061] },
-      ]), m.skin, 0, 0, 0);
+        { geo: new THREE.CylinderGeometry(thighR[1], calfR[0], 0.30, 14), p: [0, -0.40, 0] },
+        { geo: UNIT_SPHERE_LO, p: [0, -0.395, 0], s: [thighR[1], calfR[0] + 0.004, thighR[1]] },
+        { geo: new THREE.CylinderGeometry(calfR[0], calfR[1], 0.24, 14), p: [0, -0.62, 0] },
+      ]), skinStd, 0, 0, 0);
     } else {
       add(hip, mergePartsGeo([
-        { geo: new THREE.CylinderGeometry(0.090, 0.076, 0.39, 12), p: [0, -0.195, 0] },
-        { geo: UNIT_SPHERE_LO, p: [0, -0.39, 0], s: [0.077, 0.068, 0.077] },
-        { geo: new THREE.CylinderGeometry(0.075, 0.063, 0.37, 12), p: [0, -0.575, 0] },
-        { geo: new THREE.CylinderGeometry(0.063, 0.066, 0.05, 12), p: [0, -0.775, 0] },
-      ]), m.bottom, 0, 0, 0);
+        { geo: new THREE.CylinderGeometry(thighR[0], thighR[1], 0.39, 16), p: [0, -0.195, 0] },
+        { geo: UNIT_SPHERE_LO, p: [0, -0.39, 0], s: [thighR[1] + 0.004, 0.068, thighR[1] + 0.004] },
+        { geo: new THREE.CylinderGeometry(thighR[1] + 0.002, calfR[0], 0.30, 16), p: [0, -0.52, 0] },
+        { geo: new THREE.CylinderGeometry(calfR[0], calfR[1] + 0.008, 0.16, 16), p: [0, -0.72, 0] },
+        { geo: new THREE.CylinderGeometry(calfR[1] + 0.012, calfR[1] + 0.016, 0.034, 16), p: [0, -0.795, 0] },
+      ]), bottomMat, 0, 0, 0);
+      // knee crease / cargo pocket hint on jeans
+      if (o.garment === 'crop' || o.garment === 'tee' || o.garment === 'varsity' || o.garment === 'apron') {
+        add(hip, UNIT_BOX, bottomDark, side * 0.058, -0.20, 0.012, 0, 0.05, side * -0.04, 0.016, 0.12, 0.10);
+        add(hip, UNIT_BOX, bottomDark, side * 0.060, -0.132, 0.012, 0, 0.05, side * -0.04, 0.018, 0.032, 0.105);
+      }
     }
-    // ankle + low-top sneaker (batched per material: 4 meshes per foot instead of 12)
-    add(hip, mergePartsGeo([
-      { geo: new THREE.CylinderGeometry(0.038, 0.044, 0.065, 8), p: [0, -0.812, 0] },
-      { geo: UNIT_SPHERE_LO, p: [0, -0.852, 0.165], s: [0.047, 0.031, 0.050] },
-    ]), m.skin, 0, 0, 0);
-    add(hip, mergePartsGeo([
-      { geo: box, p: [0, -0.848, 0.052], s: [0.098, 0.070, 0.235] },
-      { geo: box, p: [0, -0.848, -0.040], s: [0.094, 0.078, 0.070] },
-    ]), m.shoe, 0, 0, 0);
-    add(hip, mergePartsGeo([
-      { geo: box, p: [0, -0.884, 0.055], s: [0.104, 0.026, 0.250] },
-      { geo: box, p: [0, -0.808, 0.034], r: [0.2, 0, 0], s: [0.060, 0.007, 0.014] },
-      { geo: box, p: [0, -0.808, 0.064], r: [0.2, 0, 0], s: [0.060, 0.007, 0.014] },
-    ]), m.white, 0, 0, 0);
-    add(hip, box, m.dark, 0, -0.895, 0.055, 0, 0, 0, 0.106, 0.010, 0.254);
+    // ankle + sneaker/boot (sole bottom at y = 0)
+    const legY = -0.812;
+    if (o.garment === 'police' || o.garment === 'suit' || o.garment === 'leather') {
+      // boot / dress shoe
+      add(hip, mergePartsGeo([
+        { geo: new THREE.CylinderGeometry(0.052, 0.058, 0.11, 14), p: [0, legY + 0.02, -0.01] },
+        { geo: UNIT_SPHERE_LO, p: [0, -0.856, 0.145], s: [0.050, 0.036, 0.066] },
+      ]), mat(o.garment === 'suit' ? 0x131313 : 0x18191e, { roughness: 0.42, metalness: 0.12 }), 0, 0, 0);
+      add(hip, mergePartsGeo([
+        { geo: UNIT_BOX, p: [0, -0.862, 0.045], s: [0.104, 0.070, 0.232] },
+        { geo: UNIT_BOX, p: [0, -0.858, -0.048], s: [0.098, 0.080, 0.070] },
+      ]), mat(0x14151a, { roughness: 0.5 }), 0, 0, 0);
+    } else {
+      add(hip, mergePartsGeo([
+        { geo: new THREE.CylinderGeometry(0.038, 0.044, 0.06, 10), p: [0, legY, 0] },
+        { geo: UNIT_SPHERE_LO, p: [0, -0.845, 0.162], s: [0.048, 0.032, 0.052] },
+      ]), skinStd, 0, 0, 0);
+      add(hip, mergePartsGeo([
+        { geo: UNIT_BOX, p: [0, -0.850, 0.050], s: [0.098, 0.066, 0.232] },
+        { geo: UNIT_BOX, p: [0, -0.850, -0.042], s: [0.094, 0.078, 0.068] },
+      ]), shoeMat, 0, 0, 0);
+      add(hip, mergePartsGeo([
+        { geo: UNIT_BOX, p: [0, -0.884, 0.054], s: [0.104, 0.026, 0.248] },
+        { geo: UNIT_BOX, p: [0, -0.806, 0.034], r: [0.2, 0, 0], s: [0.058, 0.007, 0.014] },
+        { geo: UNIT_BOX, p: [0, -0.806, 0.062], r: [0.2, 0, 0], s: [0.058, 0.007, 0.014] },
+        { geo: UNIT_BOX, p: [0, -0.806, 0.090], r: [0.2, 0, 0], s: [0.054, 0.007, 0.014] },
+      ]), shoeSole, 0, 0, 0);
+    }
     legs[key] = hip;
   }
-  // pelvis / waist core — bridges thighs to torso so the midriff never opens a hole (cast/NPC fix)
-  add(model, new THREE.CylinderGeometry(0.143, 0.151, 0.17, 16, 1, false), m.bottom, 0, 0.805, 0, 0, 0, 0, 1.03, 1, 0.68);
-  add(model, new THREE.SphereGeometry(0.144, 16, 10), m.bottom, 0, 0.740, 0, 0, 0, 0, 1.03, 0.74, 0.68);
-  const waistMat = tankTop ? m.skin : m.top;
-  add(model, new THREE.CylinderGeometry(0.128, 0.138, 0.15, 16, 1, false), waistMat, 0, 0.905, 0, 0, 0, 0, 1.06, 1, 0.68);
+  // pelvis / hip block (smooth loft, bridges thighs to torso)
+  const pelvisMat = o.cropTop ? bottomMat : bottomMat;
+  const pelvisRings = buildF
+    ? [{ y: 0.735, rx: 0.132, rz: 0.084 }, { y: 0.800, rx: 0.146, rz: 0.092 }, { y: 0.870, rx: 0.148, rz: 0.094 }, { y: 0.930, rx: 0.140, rz: 0.090 }, { y: 0.965, rx: 0.132, rz: 0.086 }]
+    : [{ y: 0.735, rx: 0.140, rz: 0.090 }, { y: 0.800, rx: 0.152, rz: 0.096 }, { y: 0.870, rx: 0.154, rz: 0.098 }, { y: 0.930, rx: 0.148, rz: 0.095 }, { y: 0.965, rx: 0.140, rz: 0.090 }];
+  add(model, buildLoft(pelvisRings, 22), pelvisMat, 0, 0, 0);
+  // belt / waistband (visible on low-rise jeans & tucked shirts)
+  if (o.cropTop || o.garment === 'police' || o.garment === 'varsity') {
+    add(model, new THREE.CylinderGeometry(buildF ? 0.140 : 0.146, buildF ? 0.144 : 0.150, 0.038, 22, 1, true), mat(0x16171c, { roughness: 0.55 }), 0, 0.936, 0, 0, 0, 0, 1, 1, 0.64);
+    add(model, UNIT_BOX, silverMat, 0, 0.936, buildF ? 0.090 : 0.094, 0, 0, 0, 0.036, 0.028, 0.010);
+    if (o.garment === 'police') { // duty belt pouches
+      for (const sx of [1, -1]) add(model, UNIT_BOX, darkMat, sx * 0.105, 0.930, 0.062, 0, sx * 0.5, 0, 0.050, 0.062, 0.034);
+    }
+  }
 
-  // ---------------- torso (lofted: waist → chest → shoulders → neck base)
+  // ---------------- torso: one continuous tapered loft (waist → chest → shoulder → neck base)
   const body = new THREE.Group(); body.position.set(0, hipY, 0); model.add(body);
-  const TR = (y, rx, rz) => ({ y, rx, rz });
-  const torsoAll = [TR(-0.07, 0.132, 0.094), TR(0.03, 0.128, 0.090), TR(0.12, 0.140, 0.098), TR(0.25, 0.164, 0.109), TR(0.36, 0.184, 0.116), TR(0.45, 0.182, 0.112), TR(0.512, 0.126, 0.092), TR(0.548, 0.072, 0.066)];
-  if (tankTop) {
-    add(body, buildLoft([TR(-0.07, 0.132, 0.094), TR(0.03, 0.128, 0.090), TR(0.12, 0.140, 0.098), TR(0.24, 0.162, 0.108)], 20, { uvU: 2, uvV: 1.4 }), m.skin, 0, 0, 0);
-    add(body, buildLoft([TR(0.225, 0.158, 0.106), TR(0.36, 0.185, 0.117), TR(0.435, 0.184, 0.113)], 20, { uvU: 2, uvV: 1.4 }), m.top, 0, 0, 0);
-    add(body, buildLoft([TR(0.42, 0.184, 0.113), TR(0.512, 0.126, 0.092), TR(0.548, 0.072, 0.066)], 20, { uvU: 2, uvV: 1 }), m.skin, 0, 0, 0);
+  const TR = (y, rx, rz, cz) => ({ y, rx, rz, cz: cz || 0 });
+  const shW = buildF ? 0.176 : 0.196, chR = buildF ? 0.162 : 0.178, waR = buildF ? 0.116 : 0.130;
+  const torsoRings = buildF ? [
+    TR(-0.085, 0.130, 0.086), TR(-0.010, 0.118, 0.080), TR(0.060, 0.116, 0.078), TR(0.140, 0.128, 0.086),
+    TR(0.230, 0.150, 0.098, 0.004), TR(0.320, chR, 0.108, 0.006), TR(0.395, shW, 0.102, 0.002),
+    TR(0.440, shW + 0.008, 0.096), TR(0.475, shW - 0.022, 0.090), TR(0.505, 0.112, 0.078), TR(0.530, 0.078, 0.066), TR(0.552, 0.058, 0.056),
+  ] : [
+    TR(-0.085, 0.140, 0.092), TR(-0.010, 0.130, 0.088), TR(0.060, 0.128, 0.086), TR(0.140, 0.140, 0.094),
+    TR(0.240, 0.160, 0.104), TR(0.330, chR, 0.112, 0.004), TR(0.400, shW, 0.110, 0.002),
+    TR(0.445, shW + 0.006, 0.104), TR(0.480, shW - 0.024, 0.096), TR(0.510, 0.118, 0.082), TR(0.534, 0.082, 0.068), TR(0.556, 0.060, 0.058),
+  ];
+  const skinTorso = buildLoft(torsoRings, 26, { uvU: 2, uvV: 2 });
+  const garment = o.garment;
+
+  if (garment === 'crop') {
+    // bare midriff & shoulders: whole torso in skin, then the crop top shell + straps
+    add(body, skinTorso, skinStd, 0, 0, 0);
+    const topRings = buildF ? [
+      TR(0.235, 0.156, 0.104, 0.004), TR(0.275, 0.166, 0.112, 0.006), TR(0.330, 0.168, 0.113, 0.006), TR(0.385, 0.172, 0.110, 0.004), TR(0.425, 0.176, 0.104, 0.002),
+    ] : [];
+    add(body, buildLoft(topRings, 28, { uvU: 2, uvV: 1.2 }), topMat, 0, 0, 0);
+    // scoop neckline & straps
+    if (o.cropTop) {
+      for (const sx of [1, -1]) {
+        addBeam(body, [sx * 0.052, 0.420, 0.092], [sx * 0.088, 0.492, 0.020], 0.030, 0.010, topMat);
+        addBeam(body, [sx * 0.088, 0.492, 0.020], [sx * 0.078, 0.482, -0.058], 0.028, 0.010, topMat);
+      }
+      if (o.id === 'emma') { // tank: broader straps & higher neckline panel
+        add(body, buildLoft([TR(0.360, 0.164, 0.112, 0.004), TR(0.420, 0.170, 0.108, 0.003), TR(0.450, 0.150, 0.096, 0.002)], 26, { uvU: 2, uvV: 1 }), topMat, 0, 0, 0);
+      }
+      if (o.id === 'sophia') { // bra-style top: slim halter & underbust band
+        add(body, new THREE.TorusGeometry(0.150, 0.006, 6, 26), topMat, 0, 0.250, 0.004, Math.PI / 2, 0, 0, 1, 1, 0.70);
+      }
+    }
   } else {
-    add(body, buildLoft(torsoAll, 22, { uvU: 2, uvV: 2.2 }), m.top, 0, 0, 0);
+    add(body, skinTorso, skinStd, 0, 0, 0);  // skin under-layer (shows at open collars / hem)
   }
 
-  // ---- outfit details (on the new torso)
-  if (o.print !== undefined) {
-    add(body, box, m.print, o.varsity ? -0.085 : 0, o.varsity ? 0.34 : 0.30, 0.106, 0, 0, 0, o.varsity ? 0.07 : 0.16, o.varsity ? 0.09 : 0.12, 0.012);
-    if (o.varsity) add(body, box, m.top, -0.085, 0.34, 0.114, 0, 0, 0, 0.035, 0.045, 0.012);
-  }
-  if (o.chain) add(body, new THREE.TorusGeometry(0.085, 0.007, 6, 18), m.silver, 0, 0.455, 0.024, Math.PI / 2 + 0.55, 0, 0);
-  if (o.varsity) {
-    for (const sx of [1, -1]) add(body, new THREE.CylinderGeometry(0.070, 0.074, 0.10, 10, 1, true), m.top, sx * 0.145, 0.105, 0, 0, 0, 0);
-    // ribbed collar + zip line
-    add(body, box, m.white, 0, 0.512, 0.03, 0, 0, 0, 0.20, 0.05, 0.12);
-    add(body, box, m.dark, 0, 0.30, 0.106, 0, 0, 0, 0.012, 0.40, 0.012);
-  }
-  if (o.suit) {
-    add(body, box, m.white, 0, 0.415, 0.092, 0, 0, 0, 0.10, 0.19, 0.034);
-    for (const sx of [1, -1]) add(body, box, m.dark, sx * 0.062, 0.385, 0.108, 0, 0, sx * 0.30, 0.050, 0.27, 0.022);
-    add(body, box, m.dark, 0, 0.50, 0.0, 0, 0, 0, 0.24, 0.06, 0.17); // suit collar
-  }
-  if (o.vest) {
-    // black tactical vest over navy shirt + POLICE patch + gold badge
-    add(body, box, m.dark, 0, 0.27, 0.0, 0, 0, 0, 0.345, 0.38, 0.225);
-    for (let k = 0; k < 3; k++) add(body, box, new THREE.MeshStandardMaterial({ color: 0x1c1e24, roughness: 0.76, metalness: 0.06 }), -0.09 + k * 0.09, 0.18, 0.122, 0, 0, 0, 0.078, 0.11, 0.03);
-    add(body, box, m.white, -0.10, 0.34, 0.118, 0, 0, 0, 0.10, 0.036, 0.012);
-    add(body, box, m.dark, -0.10, 0.34, 0.126, 0, 0, 0, 0.03, 0.018, 0.010);
-    add(body, UNIT_SPHERE_LO, m.gold, 0.085, 0.42, 0.112, 0, 0, 0, 0.034, 0.040, 0.012);
-    add(body, box, m.silver, 0, 0.26, 0.115, 0, 0, 0, 0.24, 0.02, 0.01);
-  }
-  if (o.apron) {
-    add(body, box, m.accent, 0, 0.20, 0.096, 0, 0, 0, 0.235, 0.42, 0.03);
-    for (const sx of [1, -1]) addBeam(body, [sx * 0.085, 0.41, 0.098], [sx * 0.11, 0.52, 0.015], 0.024, 0.012, m.accent);
-    add(body, box, new THREE.MeshStandardMaterial({ color: 0x49b36d, roughness: 0.7 }), 0.04, 0.32, 0.115, 0, 0, 0.12, 0.095, 0.045, 0.01);
-    add(body, box, new THREE.MeshStandardMaterial({ color: 0xe07a3a, roughness: 0.7 }), -0.025, 0.32, 0.117, 0, 0, 0.12, 0.035, 0.040, 0.01);
-    add(body, box, m.white, 0, 0.40, 0.100, 0, 0, 0, 0.085, 0.075, 0.02);
-  }
-  if (o.hoodie) {
-    add(body, UNIT_SPHERE_LO, m.top, 0, 0.49, -0.092, 0.18, 0, 0, 0.115, 0.075, 0.075);
-    add(body, box, new THREE.MeshStandardMaterial({ color: (o.top & 0xfefefe) >> 1, roughness: 0.84 }), 0, 0.14, 0.108, 0, 0, 0, 0.20, 0.14, 0.03);
-    for (const sx of [1, -1]) add(body, box, m.white, sx * 0.035, 0.385, 0.104, 0, 0, sx * 0.10, 0.012, 0.16, 0.012);
-  }
-  if (o.leather) {
-    add(body, box, m.silver, 0.02, 0.28, 0.105, 0, 0, 0.05, 0.014, 0.44, 0.012);
-    add(body, box, m.dark, 0, 0.445, 0.0, 0, 0, 0, 0.30, 0.085, 0.24);
-    for (const sx of [1, -1]) add(body, box, m.print, sx * 0.14, 0.475, 0.02, 0, 0, sx * 0.18, 0.09, 0.022, 0.05);
-    add(body, box, m.silver, -0.075, 0.34, 0.108, 0, 0, -0.55, 0.02, 0.09, 0.012);
-  }
-  if (o.shirt) {
-    add(body, box, m.white, 0, 0.455, 0.04, 0, 0, 0, 0.15, 0.075, 0.14);
-    add(body, box, m.silver, 0, 0.30, 0.110, 0, 0, 0, 0.014, 0.36, 0.01);
-    for (const y of [0.20, 0.30, 0.40]) add(body, UNIT_SPHERE_LO, m.dark, 0, y, 0.112, 0, 0, 0, 0.011, 0.011, 0.008);
+  if (garment === 'tee' || garment === 'hoodie' || garment === 'shirt' || garment === 'leather') {
+    // main garment shell: slightly oversized over the torso loft
+    const gR = torsoRings.map((r) => ({ ...r, rx: r.rx + (r.y < 0.48 ? 0.012 : 0.006), rz: r.rz + (r.y < 0.48 ? 0.010 : 0.005) }));
+    // hem hangs below the waist for untucked tees/hoodies
+    gR[0] = { ...gR[0], y: -0.115 - (garment === 'tee' ? 0.035 : 0.0) };
+    add(body, buildLoft(gR, 26, { uvU: 2, uvV: 2 }), topMat, 0, 0, 0);
+    if (garment === 'tee' && o.print) printDecal(body, o.print, '#' + new THREE.Color(o.top).getHexString(), '#8f7bd8', 0.17, 0.19, 0.300, 0.119, 0, -0.05, 0);
+    if (garment === 'hoodie') {
+      add(body, UNIT_SPHERE_LO, topMat, 0, 0.500, -0.090, 0.20, 0, 0, 0.106, 0.070, 0.070);
+      add(body, buildLoft([TR(0.470, 0.108, 0.086), TR(0.520, 0.094, 0.076), TR(0.560, 0.082, 0.068)], 20, { open: true, gap: 0.9, uvU: 2 }), topMat, 0, 0, 0);
+      add(body, UNIT_BOX, mat(toneHex(o.top, 0.05)), 0, 0.170, 0.113, 0, 0, 0, 0.150, 0.110, 0.020); // kangaroo pocket
+      for (const sx of [1, -1]) addBeam(body, [sx * 0.030, 0.500, 0.092], [sx * 0.036, 0.360, 0.118], 0.008, 0.008, mat(0xe6e2dc), new THREE.CylinderGeometry(0.004, 0.004, 1, 6));
+    }
+    if (garment === 'shirt') {
+      // collar + button placket
+      for (const sx of [1, -1]) add(body, UNIT_BOX, mat(toneHex(o.top, 0.12)), sx * 0.040, 0.512, 0.050, 0.15, sx * 0.5, sx * -0.35, 0.050, 0.022, 0.052);
+      add(body, UNIT_BOX, mat(toneHex(o.top, 0.10)), 0, 0.290, 0.113, 0, 0, 0, 0.016, 0.42, 0.008);
+      for (const yy of [0.20, 0.28, 0.36, 0.44]) add(body, UNIT_SPHERE_LO, mat(0x22242a), 0, yy, 0.118, 0, 0, 0, 0.008, 0.008, 0.006);
+    }
+    if (garment === 'leather') {
+      add(body, buildLoft([TR(0.440, 0.208, 0.112), TR(0.482, 0.194, 0.104), TR(0.515, 0.130, 0.088), TR(0.545, 0.088, 0.072)], 22, { open: true, gap: 0.32, uvU: 2 }), topMat, 0, 0, 0);
+      add(body, UNIT_BOX, silverMat, 0, 0.27, 0.120, 0, 0, 0, 0.012, 0.46, 0.008);
+      for (const sx of [1, -1]) add(body, UNIT_BOX, darkMat, sx * 0.062, 0.400, 0.114, 0, 0, sx * 0.35, 0.052, 0.15, 0.012);
+    }
+  } else if (garment === 'varsity') {
+    // varsity jacket: dark body shell, cream sleeves, striped ribbed collar/hem, snaps, letter patch
+    const gR = torsoRings.map((r) => ({ ...r, rx: r.rx + 0.014, rz: r.rz + 0.011 }));
+    gR[0] = { ...gR[0], y: -0.095 };
+    add(body, buildLoft(gR, 28, { uvU: 2, uvV: 2 }), topMat, 0, 0, 0);
+    add(body, new THREE.CylinderGeometry(0.196, 0.200, 0.052, 24, 1, true), mat(0x1a1b21, { roughness: 0.88 }), 0, 0.012, 0, 0, 0, 0, 1, 1, 0.54); // ribbed hem
+    add(body, UNIT_BOX, mat(0xdcd7cb), 0, 0.012, 0.108, 0, 0, 0, 0.10, 0.020, 0.012); // hem stripe
+    add(body, buildLoft([TR(0.486, 0.150, 0.096), TR(0.520, 0.116, 0.084), TR(0.545, 0.090, 0.072)], 22, { open: true, gap: 0.34 }), mat(0xe4dfd4, { roughness: 0.86 }), 0, 0, 0); // striped collar
+    for (const sx of [1, -1]) add(body, UNIT_BOX, mat(0x1c1d23), sx * 0.075, 0.520, 0.070, 0.1, sx * 0.4, sx * -0.2, 0.030, 0.022, 0.060);
+    // grey tee under the open collar
+    add(body, buildLoft([TR(0.430, 0.080, 0.060), TR(0.500, 0.072, 0.054)], 18), shirtMat, 0, 0, 0.020);
+    // letter patch on the left chest
+    printDecal(body, o.print || 'A', '#' + new THREE.Color(o.top).getHexString(), '#e9e4d8', 0.086, 0.105, 0.345, 0.115, 0.094, 0, 0.34);
+    printDecal(body, o.print || 'A', '#' + new THREE.Color(o.top).getHexString(), '#e9e4d8', 0.19, 0.21, 0.330, -0.128, 0, 0, Math.PI); // big back letter
+    add(body, UNIT_BOX, mat(0xdad5c9), 0, 0.300, 0.126, 0, 0, 0, 0.012, 0.42, 0.008); // snap placket
+    for (const yy of [0.16, 0.25, 0.34, 0.43]) add(body, UNIT_SPHERE_LO, silverMat, 0, yy, 0.130, 0, 0, 0, 0.008, 0.008, 0.005);
+  } else if (garment === 'suit') {
+    // suit jacket + wide open grey shirt collar
+    const gR = torsoRings.map((r) => ({ ...r, rx: r.rx + 0.012, rz: r.rz + 0.011 }));
+    gR[0] = { ...gR[0], y: -0.10 };
+    add(body, buildLoft(gR.slice(0, gR.length - 1), 28, { uvU: 2, uvV: 2 }), topMat, 0, 0, 0);
+    // shirt front V (grey) + open collar wings
+    add(body, buildLoft([TR(0.300, 0.060, 0.086), TR(0.400, 0.070, 0.094), TR(0.480, 0.078, 0.086), TR(0.520, 0.070, 0.072)], 18), shirtMat, 0, 0, 0);
+    for (const sx of [1, -1]) {
+      add(body, UNIT_BOX, shirtMat, sx * 0.050, 0.505, 0.052, 0.18, sx * 0.55, sx * -0.42, 0.060, 0.028, 0.060); // collar wing
+      // lapel
+      addBeam(body, [sx * 0.095, 0.500, 0.070], [sx * 0.028, 0.360, 0.118], 0.056, 0.018, mat(toneHex(o.top, -0.03)));
+      addBeam(body, [sx * 0.028, 0.360, 0.118], [sx * 0.010, 0.120, 0.116], 0.030, 0.014, mat(toneHex(o.top, -0.03)));
+    }
+    for (const yy of [0.20, 0.32]) add(body, UNIT_SPHERE_LO, mat(0x2a2b30), -0.006, yy, 0.122, 0, 0, 0, 0.010, 0.010, 0.006);
+    add(body, UNIT_SPHERE_LO, silverMat, -0.028, 0.470, 0.104, 0, 0, 0, 0.006, 0.006, 0.004); // lapel pin
+  } else if (garment === 'police') {
+    // navy uniform + black tactical vest, POLICE patch, gold badge, radio
+    add(body, buildLoft(torsoRings.map((r) => ({ ...r, rx: r.rx + 0.006, rz: r.rz + 0.005 })), 26, { uvU: 2, uvV: 2 }), topMat, 0, 0, 0);
+    add(body, buildLoft([TR(0.490, 0.130, 0.092), TR(0.528, 0.098, 0.080), TR(0.552, 0.078, 0.068)], 22), topMat, 0, 0, 0); // collar
+    // vest shell (rounded box via loft)
+    const vestRings = [TR(0.150, 0.166, 0.118), TR(0.260, 0.180, 0.126), TR(0.370, 0.186, 0.126), TR(0.445, 0.180, 0.118), TR(0.468, 0.150, 0.100)];
+    add(body, buildLoft(vestRings, 26, { uvU: 2, uvV: 1.6 }), mat(0x101215, { roughness: 0.72, metalness: 0.05 }), 0, 0, 0);
+    // pouches
+    for (let k = 0; k < 3; k++) add(body, UNIT_BOX, mat(0x1a1c21, { roughness: 0.74 }), -0.085 + k * 0.085, 0.190, 0.126, 0, 0, 0, 0.072, 0.095, 0.028);
+    add(body, UNIT_BOX, mat(0x17191d), 0, 0.345, 0.128, 0, 0, 0, 0.26, 0.016, 0.012);
+    // POLICE patch (left chest) + gold badge (right chest)
+    printDecal(body, 'POLICE', '#000000', '#f2f4f6', 0.120, 0.040, 0.352, 0.1245, -0.076, 0, -0.36);
+    printDecal(body, 'badge', '#000000', '#ffffff', 0.062, 0.066, 0.392, 0.120, 0.080, 0, 0.36);
+    // shoulder radio + antenna
+    add(body, UNIT_BOX, darkMat, 0.165, 0.440, 0.070, 0, 0.25, 0.2, 0.042, 0.100, 0.036);
+    addBeam(body, [0.192, 0.470, 0.060], [0.204, 0.560, 0.050], 0.010, 0.010, darkMat, new THREE.CylinderGeometry(0.005, 0.005, 1, 6));
+    add(body, buildLoft([TR(0.468, 0.194, 0.112), TR(0.490, 0.170, 0.100)], 22, { open: true, gap: 0.55 }), mat(0x15171c), 0, 0, 0); // vest shoulder yoke
+  } else if (garment === 'apron') {
+    // grey shirt + navy 24/7 apron with straps & logo
+    add(body, buildLoft(torsoRings.map((r) => ({ ...r, rx: r.rx + 0.008, rz: r.rz + 0.006 })), 26, { uvU: 2, uvV: 2 }), topMat, 0, 0, 0);
+    for (const sx of [1, -1]) add(body, UNIT_BOX, mat(toneHex(o.top, 0.10)), sx * 0.044, 0.512, 0.048, 0.15, sx * 0.55, sx * -0.35, 0.052, 0.024, 0.052);
+    add(body, UNIT_BOX, mat(toneHex(o.top, 0.10)), 0, 0.280, 0.114, 0, 0, 0, 0.014, 0.42, 0.008);
+    const apronMat = mat(o.apronColor || 0x203e66, { roughness: 0.86 });
+    add(body, buildLoft([TR(0.110, 0.160, 0.117), TR(0.260, 0.176, 0.124), TR(0.400, 0.172, 0.116), TR(0.430, 0.150, 0.104)], 24, { open: true, gap: 0.55, uvU: 2, uvV: 1.4 }), apronMat, 0, 0, 0);
+    for (const sx of [1, -1]) addBeam(body, [sx * 0.085, 0.420, 0.104], [sx * 0.105, 0.505, 0.022], 0.026, 0.012, apronMat);
+    addBeam(body, [0.105, 0.505, 0.022], [0.070, 0.470, -0.070], 0.024, 0.012, apronMat);
+    addBeam(body, [-0.105, 0.505, 0.022], [-0.070, 0.470, -0.070], 0.024, 0.012, apronMat);
+    printDecal(body, '247', '#000000', '#ffffff', 0.135, 0.070, 0.305, 0.128, 0, 0, 0);
+    add(body, UNIT_BOX, mat(0xd9dbde), -0.090, 0.385, 0.111, 0, -0.45, 0.05, 0.072, 0.026, 0.008); // name tag
   }
 
-  // ---------------- arms (shoulder cap → upper arm → elbow → forearm → hand + thumb)
+  // ---------------- arms: smooth sleeve head blended into the shoulder (no ball joints) + elbow pivot
   const arms = {};
+  const armR = buildF ? [0.046, 0.040, 0.034] : [0.056, 0.048, 0.040];
+  const shoulderX = shW - (buildF ? 0.014 : 0.016);
+  const shoulderY = buildF ? 0.462 : 0.458;
   for (const side of [1, -1]) {
     const key = side === 1 ? 'L' : 'R';
-    const sh = new THREE.Group(); sh.position.set(side * 0.185, 0.45, 0); body.add(sh);
-    const sleeveMat = tankTop ? m.skin : (varsity ? m.sleeve : m.top);
-    const foreMat = (tankTop || o.apron) ? m.skin : sleeveMat;
-    add(sh, mergePartsGeo([
-      { geo: UNIT_SPHERE_LO, p: [0, 0, 0], s: [0.072, 0.068, 0.072] },
-      { geo: new THREE.CylinderGeometry(0.060, 0.051, 0.24, 10), p: [0, -0.13, 0] },
-    ]), sleeveMat, 0, 0, 0);
-    add(sh, mergePartsGeo([
-      { geo: UNIT_SPHERE_LO, p: [0, -0.265, 0], s: [0.052, 0.052, 0.052] },
-      { geo: new THREE.CylinderGeometry(0.051, 0.041, 0.25, 10), p: [0, -0.395, 0] },
-      { geo: new THREE.CylinderGeometry(0.035, 0.041, 0.045, 8), p: [0, -0.52, 0] },
-    ]), foreMat, 0, 0, 0);
-    add(sh, mergePartsGeo([
-      { geo: UNIT_SPHERE_LO, p: [0, -0.572, 0.004], s: [0.040, 0.055, 0.034] },
-      { geo: UNIT_SPHERE_LO, p: [side * 0.030, -0.552, 0.022], s: [0.016, 0.033, 0.018] },
-    ]), m.skin, 0, 0, 0);
-    sh.rotation.z = side * 0.075;
-    arms[key] = sh;
+    const sh = new THREE.Group(); sh.position.set(side * shoulderX, shoulderY, 0); body.add(sh);
+    // what covers upper arm / forearm
+    let upperMat = sleeveMat, foreMat = sleeveMat, hand = skinStd;
+    if (garment === 'crop') { upperMat = skinStd; foreMat = skinStd; }
+    if (garment === 'tee' && o.shortSleeve) { foreMat = skinStd; }
+    if (garment === 'apron') { foreMat = skinStd; }
+    if (garment === 'leather') { upperMat = topMat; foreMat = topMat; }
+    const upperLen = 0.255, foreLen = 0.245;
+    // sleeve head: flattened ellipsoid the same radius as the sleeve → continues the torso shoulder slope
+    add(sh, UNIT_SPHERE, upperMat, -side * 0.008, 0.004, 0, 0, 0, 0, armR[0] + 0.006, armR[0] * 0.72, armR[0] + 0.010);
+    add(sh, new THREE.CylinderGeometry(armR[0] + 0.004, armR[1], upperLen, 16), upperMat, 0, -upperLen / 2, 0);
+    if (garment === 'tee' && o.shortSleeve) add(sh, new THREE.CylinderGeometry(armR[1] + 0.008, armR[1] + 0.008, 0.030, 16), upperMat, 0, -upperLen + 0.012, 0); // sleeve hem
+    if (garment === 'varsity') { add(sh, new THREE.CylinderGeometry(0.048, 0.050, 0.040, 16), mat(0x1c1d23), 0, -upperLen + 0.004, 0); add(sh, UNIT_BOX, mat(0xdcd7cb), 0, -upperLen + 0.004, 0.046, 0, 0, 0, 0.085, 0.014, 0.012); }
+    const elbow = new THREE.Group(); elbow.position.set(0, -upperLen, 0); sh.add(elbow);
+    add(elbow, UNIT_SPHERE_LO, upperMat, 0, 0, 0, 0, 0, 0, armR[1] + 0.002, armR[1] + 0.002, armR[1] + 0.002);
+    add(elbow, new THREE.CylinderGeometry(armR[1], armR[2], foreLen, 16), foreMat, 0, -foreLen / 2, 0);
+    if (o.watch && side === 1) { // left wrist watch (Danny & cops)
+      add(elbow, new THREE.CylinderGeometry(armR[2] + 0.006, armR[2] + 0.007, 0.028, 16, 1, true), mat(0x15161b, { roughness: 0.35, metalness: 0.7 }), 0, -foreLen + 0.022, 0);
+      add(elbow, UNIT_BOX, silverMat, 0.010, -foreLen + 0.022, armR[2] + 0.006, 0, 0, 0, 0.028, 0.028, 0.010);
+      add(elbow, UNIT_BOX, mat(0x0c0e14, { roughness: 0.2 }), 0.010, -foreLen + 0.022, armR[2] + 0.011, 0, 0, 0, 0.022, 0.022, 0.004);
+    }
+    if (o.bracelet && side === -1) add(elbow, new THREE.TorusGeometry(armR[2] + 0.007, 0.006, 6, 14), goldMat, 0, -foreLen + 0.04, 0, Math.PI / 2, 0, 0);
+    // hand: palm + fingers + thumb
+    const handG = new THREE.Group(); handG.position.set(0, -foreLen - 0.012, 0); elbow.add(handG);
+    add(handG, UNIT_SPHERE, hand, 0, -0.040, 0.002, 0.04, 0, 0, 0.030, 0.044, 0.019);
+    for (const [fx, fy, fl, curl] of [[-0.0225, -0.090, 0.030, 0.34], [-0.0075, -0.097, 0.036, 0.24], [0.0078, -0.095, 0.035, 0.24], [0.0225, -0.087, 0.030, 0.36]]) {
+      add(handG, new THREE.CapsuleGeometry(0.0082, fl, 4, 8), hand, fx * side, fy, 0.007, -curl, 0, 0);
+    }
+    add(handG, new THREE.CapsuleGeometry(0.0095, 0.024, 4, 8), hand, -side * 0.029, -0.050, 0.012, 0.15, 0, side * 0.72);
+    sh.rotation.z = side * 0.06;
+    arms[key] = { sh, elbow, hand: handG };
   }
 
-  // ---------------- neck, head, face, hair
-  add(body, new THREE.CylinderGeometry(0.050, 0.058, 0.115, 12), m.skin, 0, 0.56, 0);
-  const head = new THREE.Group(); head.position.set(0, 0.67, 0); body.add(head);
-  add(head, mergePartsGeo([
-    { geo: UNIT_SPHERE_LO, p: [0, 0.008, -0.004], s: [0.098, 0.122, 0.104] },
-    { geo: UNIT_SPHERE_LO, p: [0, -0.056, 0.020], s: [0.070, 0.070, 0.076] },
-    { geo: UNIT_SPHERE_LO, p: [0.096, -0.004, -0.006], s: [0.017, 0.030, 0.024] },
-    { geo: UNIT_SPHERE_LO, p: [-0.096, -0.004, -0.006], s: [0.017, 0.030, 0.024] },
-    { geo: UNIT_SPHERE_LO, p: [0, -0.010, 0.101], r: [0.25, 0, 0], s: [0.014, 0.026, 0.024] },
-  ]), m.skin, 0, 0, 0); // cranium + jaw/chin + ears + nose in one mesh
-  add(head, mergePartsGeo([
-    { geo: box, p: [0.038, 0.036, 0.094], r: [0, 0, -0.10], s: [0.044, 0.008, 0.012] },
-    { geo: box, p: [-0.038, 0.036, 0.094], r: [0, 0, 0.10], s: [0.044, 0.008, 0.012] },
-  ]), m.hair, 0, 0, 0); // brows
-  if (!o.glass) {
-    add(head, mergePartsGeo([
-      { geo: UNIT_SPHERE_LO, p: [0.036, 0.013, 0.091], r: [0, 0, 0.05], s: [0.020, 0.013, 0.010] },
-      { geo: UNIT_SPHERE_LO, p: [-0.036, 0.013, 0.091], r: [0, 0, -0.05], s: [0.020, 0.013, 0.010] },
-    ]), m.white, 0, 0, 0);
-    add(head, mergePartsGeo([
-      { geo: UNIT_SPHERE_LO, p: [0.036, 0.012, 0.098], s: [0.009, 0.010, 0.006] },
-      { geo: UNIT_SPHERE_LO, p: [-0.036, 0.012, 0.098], s: [0.009, 0.010, 0.006] },
-      { geo: box, p: [0.036, 0.028, 0.094], r: [0, 0, 0.14], s: [0.026, 0.005, 0.008] },
-      { geo: box, p: [-0.036, 0.028, 0.094], r: [0, 0, -0.14], s: [0.026, 0.005, 0.008] },
-    ]), m.dark, 0, 0, 0);
+  // ---------------- neck + head + hair
+  add(body, new THREE.CylinderGeometry(0.048, 0.056, 0.115, 14), garment === 'suit' ? skinStd : skinStd, 0, 0.565, 0.004);
+  if (castId === 'bradley') {
+    // neck tattoo: dark script marks on the wearer's right side of the neck (+X = his right)
+    const ink = mat(0x2c2f38, { roughness: 0.8 });
+    add(body, UNIT_BOX, ink, 0.046, 0.585, 0.014, 0, 0.5, 0.2, 0.026, 0.056, 0.014);
+    addBeam(body, [0.050, 0.612, 0.020], [0.036, 0.560, 0.030], 0.007, 0.006, ink);
+    addBeam(body, [0.036, 0.560, 0.030], [0.052, 0.540, 0.018], 0.006, 0.006, ink);
+    addBeam(body, [0.046, 0.590, 0.022], [0.058, 0.575, 0.010], 0.006, 0.006, ink);
+    add(body, UNIT_SPHERE_LO, ink, 0.042, 0.548, 0.030, 0, 0, 0, 0.009, 0.009, 0.006);
   }
-  add(head, box, m.lip, 0, -0.050, 0.090, 0.08, 0, 0, 0.040, 0.008, 0.010);
-  if (o.longHair) {
-    add(head, mergePartsGeo([
-      { geo: UNIT_SPHERE_LO, p: [0, -0.13, -0.062], r: [0.10, 0, 0], s: [0.106, 0.23, 0.062] },
-      { geo: UNIT_SPHERE_LO, p: [0.078, -0.10, -0.020], r: [0.05, 0, 0], s: [0.040, 0.19, 0.052] },
-      { geo: UNIT_SPHERE_LO, p: [-0.078, -0.10, -0.020], r: [0.05, 0, 0], s: [0.040, 0.19, 0.052] },
-      { geo: UNIT_SPHERE_LO, p: [0.082, 0.010, 0.022], r: [0, 0.25, 0], s: [0.034, 0.105, 0.048] },
-      { geo: UNIT_SPHERE_LO, p: [-0.082, 0.010, 0.022], r: [0, -0.25, 0], s: [0.034, 0.105, 0.048] },
-    ]), m.hair, 0, 0, 0);
+  const head = new THREE.Group(); head.position.set(0, 0.594, 0.006); body.add(head);
+  {
+    const hd = buildHead(faceSpec, { segs: 36 });
+    head.add(hd.group);
+    matsHead.skinMat = hd.skinMat;
   }
-  if (!o.cap) {
-    add(head, mergePartsGeo([
-      { geo: UNIT_SPHERE_LO, p: [0, 0.038, -0.022], s: [0.108, 0.112, 0.110] },
-      { geo: UNIT_SPHERE_LO, p: [0, 0.086, 0.030], s: [0.086, 0.050, 0.074] },
-      { geo: UNIT_SPHERE_LO, p: [0.062, 0.056, 0.036], r: [0, 0.4, -0.35], s: [0.046, 0.052, 0.058] },
-      { geo: UNIT_SPHERE_LO, p: [-0.062, 0.056, 0.036], r: [0, -0.4, 0.35], s: [0.046, 0.052, 0.058] },
-      { geo: UNIT_SPHERE_LO, p: [0, 0.020, -0.070], s: [0.096, 0.095, 0.060] },
-    ]), m.hair, 0, 0, 0);
-  }
-  if (o.curly) {
-    const curls = [[-0.07, 0.09, 0.03], [-0.03, 0.118, 0.055], [0.025, 0.12, 0.05], [0.07, 0.092, 0.03], [-0.085, 0.05, -0.01], [0.085, 0.05, -0.01], [0.0, 0.115, -0.035]];
-    add(head, mergePartsGeo(curls.map(([cx, cy, cz]) => ({ geo: UNIT_SPHERE_LO, p: [cx, cy, cz], s: [0.045, 0.040, 0.045] }))), m.hair, 0, 0, 0);
-  }
-  if (o.cap) {
-    add(head, mergePartsGeo([
-      { geo: UNIT_SPHERE_LO, p: [0, 0.085, -0.004], s: [0.112, 0.070, 0.110] },
-      { geo: box, p: [0, 0.072, 0.115], r: [0.10, 0, 0], s: [0.170, 0.014, 0.110] },
-      { geo: new THREE.CylinderGeometry(0.104, 0.108, 0.03, 10, 1, true), p: [0, 0.045, -0.01] },
-    ]), m.accent, 0, 0, 0);
-    add(head, box, m.white, 0, 0.118, 0.085, -0.28, 0, 0, 0.07, 0.03, 0.01);
-    add(head, UNIT_SPHERE_LO, m.hair, 0, 0.020, -0.078, 0, 0, 0, 0.094, 0.080, 0.050); // hair under cap
-  }
-  if (o.glass) {
-    const gy = o.glassY !== undefined ? o.glassY : 0.016;
-    add(head, mergePartsGeo([
-      { geo: box, p: [0.040, gy, 0.094], r: [0, 0.16, 0], s: [0.060, 0.034, 0.014] },
-      { geo: box, p: [-0.040, gy, 0.094], r: [0, -0.16, 0], s: [0.060, 0.034, 0.014] },
-      { geo: box, p: [0, gy + 0.004, 0.098], s: [0.026, 0.008, 0.010] },
-    ]), m.glass, 0, 0, 0);
-    add(head, mergePartsGeo([
-      { geo: box, p: [0.091, gy + 0.004, 0.028], s: [0.008, 0.009, 0.13] },
-      { geo: box, p: [-0.091, gy + 0.004, 0.028], s: [0.008, 0.009, 0.13] },
-    ]), m.dark, 0, 0, 0);
-  }
-  if (o.goatee) add(head, UNIT_SPHERE_LO, m.hair, 0, -0.068, 0.080, 0, 0, 0, 0.036, 0.026, 0.022);
+  const hairSpec = castId ? CAST_HAIR[castId] : { style: o.hairStyle || (isF ? 'longWavy' : (o.cap ? 'crop' : 'short')), color: o.hair };
+  const hairRoot = buildHair(head, hairSpec.style, hairSpec.color, o);
+  // accessories
+  if (o.cap) buildCap(head, o.capColor || 0x1c3358);
+  if (o.hoops) for (const sx of [1, -1]) add(head, new THREE.TorusGeometry(0.021, 0.0036, 6, 14), silverMat, sx * 0.086, 0.060, 0.002, 0, Math.PI / 2, 0.08);
+  if (o.chain) add(body, new THREE.TorusGeometry(0.070, 0.0044, 6, 22), silverMat, 0, 0.510, 0.018, Math.PI / 2 + 0.62, 0, 0);
+  if (o.necklace) add(body, new THREE.TorusGeometry(0.056, 0.0030, 6, 20), goldMat, 0, 0.512, 0.028, Math.PI / 2 + 0.58, 0, 0);
 
-  // soft contact shadow (grounds the character; no more square black plane)
+  // soft contact shadow (grounds the character)
   const shadow = addContactShadow(model, 0.98, 0.68, 0.016, 0.66);
 
-  let phase = seed * 1.7;
-  root.traverse((o2) => { if (o2.isMesh) o2.castShadow = false; });
+  let phase = (typeof o.id === 'string' ? o.id.charCodeAt(o.id.length - 1) : 0) * 0.7;
+  let armOverride = null;
+  root.traverse((m) => { if (m.isMesh) m.castShadow = false; });
   return {
-    group: root, model, body, head, legs, arms, cast: o, shadow,
-    update(dt, speed = 1.3, knocked = 0) {
+    group: root, model, body, head, arms, legs, hairRoot, cast: o, face: faceSpec, shadow,
+    setPose(fn) { armOverride = fn; },
+    update(dt, speed = 0, knocked = 0) {
       if (knocked > 0) { model.rotation.x = Math.min(Math.PI / 2, (1 - knocked / 2.2) * Math.PI * 0.55); model.position.y = 0; return; }
       model.rotation.x = 0;
-      phase += dt * (4.2 + speed * 1.1);
-      const amp = Math.min(0.55, 0.28 + speed * 0.13);
+      const moving = speed > 0.05;
+      if (moving) phase += dt * (4.4 + speed * 1.05);
+      const amp = moving ? Math.min(0.55, 0.26 + speed * 0.12) : 0;
       const s = Math.sin(phase);
       legs.L.rotation.x = -s * amp; legs.R.rotation.x = s * amp;
-      arms.L.rotation.x = s * amp * 0.85; arms.R.rotation.x = -s * amp * 0.85;
-      model.position.y = Math.abs(Math.cos(phase)) * 0.016;
-      body.rotation.y = -s * 0.045;
-      body.rotation.x = 0.04;
+      model.position.y = moving ? Math.abs(Math.cos(phase)) * 0.014 : 0;
+      body.rotation.y = moving ? -s * 0.04 : 0;
+      body.rotation.x = 0.02 + (moving ? 0.03 : Math.sin(phase * 0.4) * 0.004);
+      if (armOverride) { armOverride(arms, dt, moving, s, amp); return; }
+      arms.L.sh.rotation.x = s * amp * 0.9; arms.L.sh.rotation.z = 0.06;
+      arms.R.sh.rotation.x = -s * amp * 0.9; arms.R.sh.rotation.z = -0.06;
+      arms.L.elbow.rotation.x = -0.16 - (moving ? Math.max(0, -s) * 0.35 : 0);
+      arms.R.elbow.rotation.x = -0.16 - (moving ? Math.max(0, s) * 0.35 : 0);
+      arms.L.hand.rotation.x = 0.05; arms.R.hand.rotation.x = 0.05;
     },
   };
 }
+export function createPedestrian(seed = 0) {
+  const idx = ((seed % PED_OUTFITS.length) + PED_OUTFITS.length) % PED_OUTFITS.length;
+  return createCitizen(PED_OUTFITS[idx]);
+}
 
-// ============================================================ VANTA cast — dedicated 3D city NPCs (same 7 outfits, extra accessories)
-const CAST_INDEX = { danny: 0, sophia: 1, bradley: 2, victor: 3, emma: 4, ryan: 5, lucas: 6 };
+// ============================================================ VANTA cast — dedicated 3D city NPCs (reference-accurate outfits & poses)
 export function createCastNpc(id) {
   const idx = CAST_INDEX[id] !== undefined ? CAST_INDEX[id] : 0;
-  const p = createPedestrian(idx);
+  const p = createCitizen(PED_OUTFITS[idx]);
   p.group.name = 'castNpc-' + id;
   p.model.scale.setScalar(1.045);
-  const mat = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0.2, ...o });
-  const silver = mat(0xd6dbe6, { metalness: 0.9, roughness: 0.25 });
-  const gold = mat(0xd9b768, { metalness: 0.85, roughness: 0.3 });
-  const dark = mat(0x14151a, { roughness: 0.6, metalness: 0.1 });
-  const white = mat(0xf0ede8, { roughness: 0.8, metalness: 0.0 });
-  const skin = mat(p.cast.skin, { roughness: 0.65, metalness: 0.0 });
   if (id === 'danny') {
-    add(p.head, UNIT_SPHERE_LO, mat(0x4a2f1f, { roughness: 0.6 }), 0.02, 0.125, 0.02, 0, 0, 0, 0.070, 0.032, 0.060); // extra messy wave
-    add(p.arms.R, UNIT_SPHERE_LO, dark, 0, -0.47, 0.02, 0, 0, 0, 0.056, 0.028, 0.056); // wristband
-    add(p.arms.L, UNIT_BOX, dark, 0, -0.49, 0.02, 0, 0, 0, 0.062, 0.028, 0.058); // watch
-    add(p.arms.L, UNIT_BOX, silver, 0, -0.49, 0.052, 0, 0, 0, 0.030, 0.030, 0.010);
+    // poster pose: arms crossed over the chest, relaxed stance
+    p.setPose((arms, dt) => {
+      arms.R.sh.rotation.set(-0.55, 0.0, 0.30); arms.R.elbow.rotation.set(0.0, -0.35, 1.95);
+      arms.L.sh.rotation.set(-0.51, 0.0, -0.30); arms.L.elbow.rotation.set(0.0, 0.35, -1.95);
+      arms.L.hand.rotation.set(0.10, 0, 0.10); arms.R.hand.rotation.set(0.10, 0, -0.10);
+    });
+    // tattoo sleeve hint on his right forearm + chain pendant
+    const ink = new THREE.MeshStandardMaterial({ color: 0x4a4238, roughness: 0.8 });
+    for (let k = 0; k < 3; k++) add(p.arms.R.elbow, UNIT_BOX, ink, -0.030, -0.10 - k * 0.035, 0.020 - k * 0.004, 0.2, 0.5, 0.2, 0.032, 0.010, 0.010);
   } else if (id === 'sophia') {
-    for (const sx of [1, -1]) add(p.head, new THREE.TorusGeometry(0.024, 0.004, 6, 14), silver, sx * 0.102, -0.028, 0.0, 0, Math.PI / 2, 0); // hoop earrings
-    add(p.body, new THREE.TorusGeometry(0.070, 0.006, 6, 16), gold, 0, 0.445, 0.03, Math.PI / 2 + 0.5, 0, 0); // chain necklace
-    add(p.model, UNIT_BOX, mat(0x262b3d), 0, 0.886, 0.0, 0, 0, 0, 0.308, 0.052, 0.202); // waistband on pelvis core
-    add(p.model, UNIT_BOX, mat(0xc9a227), 0, 0.886, 0.112, 0, 0, 0, 0.044, 0.034, 0.012); // belt buckle
-  } else if (id === 'bradley') {
-    add(p.body, UNIT_BOX, white, 0, 0.31, -0.112, 0, 0, 0, 0.115, 0.145, 0.014); // back varsity "A"
-    add(p.body, UNIT_BOX, dark, 0, 0.31, -0.120, 0, 0, 0, 0.045, 0.085, 0.012);
-    add(p.body, UNIT_BOX, white, 0, 0.34, -0.120, 0, 0, 0, 0.085, 0.022, 0.012);
-    add(p.body, UNIT_BOX, dark, 0, 0.53, 0.0, 0, 0, 0, 0.20, 0.07, 0.19); // striped collar
-    add(p.head, UNIT_BOX, dark, 0.068, -0.038, 0.06, 0.1, 0.4, 0.2, 0.032, 0.070, 0.012); // neck tattoo hint
+    // low-rise jeans chain + belly piercing hint
+    const gold = new THREE.MeshStandardMaterial({ color: 0xd8bd6a, roughness: 0.3, metalness: 0.85 });
+    add(p.body, new THREE.TorusGeometry(0.140, 0.005, 6, 22, Math.PI * 0.6), gold, 0.020, 0.030, 0.086, Math.PI / 2 - 0.12, 0, 0.35);
   } else if (id === 'victor') {
-    add(p.head, UNIT_SPHERE_LO, mat(0x2a1c15, { roughness: 0.5 }), 0, 0.100, -0.022, 0, 0, 0, 0.108, 0.058, 0.106); // slicked-back hair volume
-    add(p.head, UNIT_SPHERE_LO, mat(0x2a1c15), 0, 0.052, -0.070, 0, 0, 0, 0.102, 0.072, 0.055);
-    add(p.body, UNIT_BOX, white, 0.085, 0.335, 0.116, 0, 0, 0.18, 0.036, 0.024, 0.008); // pocket square
-    add(p.body, UNIT_BOX, gold, 0.0, 0.31, 0.112, 0, 0, 0, 0.018, 0.018, 0.010); // tie pin
-    add(p.body, UNIT_BOX, dark, 0, 0.19, 0.102, 0, 0, 0, 0.030, 0.26, 0.012); // tie
-  } else if (id === 'emma') {
-    add(p.body, new THREE.TorusGeometry(0.060, 0.0035, 6, 16), gold, 0, 0.455, 0.045, Math.PI / 2 + 0.5, 0, 0); // delicate necklace
-    add(p.body, UNIT_SPHERE_LO, gold, 0, 0.405, 0.104, 0, 0, 0, 0.010, 0.010, 0.006); // pendant
-    add(p.model, UNIT_BOX, mat(0x39517a), 0, 0.886, 0, 0, 0, 0, 0.308, 0.052, 0.202); // denim waistband on pelvis core
-    add(p.model, UNIT_BOX, mat(0xc9a227), 0, 0.886, 0.112, 0, 0, 0, 0.040, 0.032, 0.012);
+    // pocket square + link cuff
+    add(p.body, UNIT_BOX, new THREE.MeshStandardMaterial({ color: 0xe8e6e0, roughness: 0.8 }), 0.086, 0.352, 0.120, 0, 0, 0.18, 0.040, 0.022, 0.008);
   } else if (id === 'ryan') {
-    add(p.body, UNIT_BOX, dark, 0.12, 0.43, 0.085, 0, 0, 0.35, 0.045, 0.11, 0.035); // shoulder radio
-    add(p.body, UNIT_BOX, dark, 0.152, 0.53, 0.07, 0, 0, 0.2, 0.012, 0.15, 0.012); // radio antenna
-    add(p.body, UNIT_BOX, mat(0xf0f3f5), 0.10, 0.345, 0.128, 0, 0, 0, 0.085, 0.028, 0.008); // POLICE strip
-    add(p.body, UNIT_BOX, dark, 0.0, 0.50, 0.0, 0, 0, 0, 0.335, 0.032, 0.225); // vest collar
-    for (const sx of [1, -1]) add(p.arms[sx === 1 ? 'L' : 'R'], UNIT_BOX, mat(0xd8c06a), 0, -0.30, 0.05, 0, 0, 0, 0.050, 0.050, 0.014); // sleeve patches
-    add(p.head, UNIT_BOX, dark, 0, 0.146, -0.010, 0, 0, 0, 0.168, 0.024, 0.184); // cropped hair / cap top raised clear of the face
-    add(p.head, UNIT_BOX, mat(0xf0f3f5), 0, 0.122, 0.092, -0.08, 0, 0, 0.070, 0.012, 0.014); // cap brim highlight
+    // duty cap? poster shows bare short hair; add collar mic + cuff stripes
+    add(p.body, UNIT_BOX, new THREE.MeshStandardMaterial({ color: 0x12141a }), -0.062, 0.500, 0.070, 0.1, -0.2, 0.15, 0.026, 0.030, 0.020);
   } else if (id === 'lucas') {
-    add(p.body, UNIT_BOX, white, -0.085, 0.35, 0.108, 0, 0, 0.06, 0.075, 0.030, 0.010); // name tag
-    add(p.body, UNIT_BOX, dark, -0.085, 0.35, 0.114, 0, 0, 0.06, 0.050, 0.012, 0.008);
-    add(p.model, UNIT_BOX, mat(0x254a7a), 0, 0.886, 0.0, 0, 0, 0, 0.308, 0.050, 0.202);
-    add(p.head, new THREE.TorusGeometry(0.045, 0.006, 5, 12, Math.PI), white, 0, 0.052, 0.088, 0.1, 0, 0); // smile hint
-  }
-  // ---- v2.5 silhouette polish: extra hair volume layers per cast member
-  const hairMat = mat(p.cast.hair, { roughness: 0.5, metalness: 0.05, envMapIntensity: 0.6 });
-  if (id === 'danny') {
-    for (const [hx, hy, hz, hs] of [[-0.055, 0.108, 0.02, 0.058], [0.045, 0.112, -0.01, 0.060], [0.0, 0.118, -0.05, 0.064], [-0.03, 0.098, 0.055, 0.046]]) {
-      add(p.head, UNIT_SPHERE_LO, hairMat, hx, hy, hz, 0, 0, 0, hs, hs * 0.72, hs);
-    }
-  } else if (id === 'sophia') {
-    add(p.head, UNIT_SPHERE_LO, hairMat, 0, 0.072, -0.03, 0, 0, 0, 0.108, 0.086, 0.104);
-    for (const sx of [1, -1]) add(p.head, UNIT_SPHERE_LO, hairMat, sx * 0.088, -0.12, -0.01, 0.06, 0, sx * 0.08, 0.036, 0.20, 0.056);
-    add(p.head, UNIT_SPHERE_LO, hairMat, 0.03, 0.045, 0.065, 0, 0, -0.4, 0.062, 0.032, 0.045); // side-swept fringe
-  } else if (id === 'bradley') {
-    add(p.head, UNIT_SPHERE_LO, hairMat, 0.01, 0.105, 0.03, 0, 0, 0, 0.082, 0.040, 0.070); // quiff
-    add(p.head, UNIT_SPHERE_LO, hairMat, -0.05, 0.085, -0.03, 0, 0, 0, 0.050, 0.048, 0.070);
-  } else if (id === 'victor') {
-    add(p.head, UNIT_SPHERE_LO, hairMat, 0.0, 0.118, 0.012, 0.2, 0, 0, 0.084, 0.034, 0.078);
-    for (const sx of [1, -1]) add(p.head, UNIT_SPHERE_LO, hairMat, sx * 0.088, 0.02, -0.02, 0, 0, 0, 0.022, 0.062, 0.050); // sideburns
-  } else if (id === 'emma') {
-    add(p.head, UNIT_SPHERE_LO, hairMat, 0, 0.075, -0.02, 0, 0, 0, 0.106, 0.082, 0.106);
-    for (const sx of [1, -1]) add(p.head, UNIT_SPHERE_LO, hairMat, sx * 0.086, -0.10, 0.012, 0.04, 0, sx * 0.06, 0.034, 0.18, 0.048);
-    add(p.head, UNIT_SPHERE_LO, hairMat, -0.02, 0.048, 0.062, 0, 0, 0.35, 0.060, 0.030, 0.040);
-  } else if (id === 'ryan') {
-    add(p.head, UNIT_SPHERE_LO, hairMat, 0, 0.082, -0.045, 0, 0, 0, 0.098, 0.070, 0.058); // hair below cap line
-    for (const sx of [1, -1]) add(p.head, UNIT_SPHERE_LO, hairMat, sx * 0.092, 0.030, -0.006, 0, 0, 0, 0.014, 0.040, 0.026);
+    // rolled sleeves cuff on the light shirt
+    for (const key of ['L', 'R']) add(p.arms[key].elbow, new THREE.CylinderGeometry(0.050, 0.052, 0.036, 16), new THREE.MeshStandardMaterial({ color: 0xb7bac1, roughness: 0.86 }), 0, -0.075, 0);
   }
   return p;
 }

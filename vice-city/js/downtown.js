@@ -1,7 +1,7 @@
 // VANTA v2.5 — DOWNTOWN DISTRICT 3D builder (PBR glass towers, central park, multi-level parking, LOD/frustum culling)
 import * as THREE from '../vendor/three.module.min.js';
 import { DOWNTOWN_BOUNDS } from './downtown_data.js';
-import { makeCurtainWallMaps, makeAsphaltMaps, makeSidewalkMaps, makeGlowTexture, makeConeTexture, makeStreakTexture } from './textures.js';
+import { makeCurtainWallMaps, makeAsphaltMaps, makeSidewalkMaps, makeGlowTexture, makeConeTexture, makeStreakTexture, applyVolumetricConeShader } from './textures.js?v=2.6';
 
 // tower facade styles (fed to the shared curtain-wall PBR generator)
 const TOWER_DEFS = {
@@ -341,16 +341,19 @@ export function createDowntown(scene, layout, qualityId = 'high') {
   }
 
   // ---------------- Downtown street lamps (instanced) + cones + glow points + wet streaks
-  let coneMat = null, cones = null, lampGlowMat = null, streakMat = null, streaks = null;
+  let coneMat = null, cones = null, lampGlowMat = null, lampGlowPoints = null, bulbMat = null, streakMat = null, streaks = null;
   {
     const lampPos = [];
     for (let x = 204; x <= 326; x += 20) for (const z of [-12.5, 12.5]) lampPos.push([x, z, z > 0 ? -1 : 1]);
     for (let z = -130; z <= 130; z += 26) for (const x of [251.5, 272.5]) lampPos.push([x, z, 0]);
     const pole = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.1, 0.16, 5.6, 7), metalMat, lampPos.length);
-    const bulb = new THREE.InstancedMesh(new THREE.SphereGeometry(0.24, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffe2a8, toneMapped: false }), lampPos.length);
+    bulbMat = new THREE.MeshBasicMaterial({ color: 0xffe2a8, toneMapped: false });
+    const bulb = new THREE.InstancedMesh(new THREE.SphereGeometry(0.24, 8, 6), bulbMat, lampPos.length);
     const lampColor = new THREE.Color(0xffd9a0);
     const coneGeo = new THREE.CylinderGeometry(0.06, 1.0, 1.0, 12, 1, true); coneGeo.translate(0, -0.5, 0);
-    coneMat = new THREE.MeshBasicMaterial({ map: coneTex, color: 0xffffff, transparent: true, opacity: 0.06, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+    // v2.6 volumetric pillar: additive alpha gradient (bright under the lamp → gone at the ground) + view-angle rim fade shader
+    coneMat = new THREE.MeshBasicMaterial({ map: coneTex, color: 0xffe7c0, transparent: true, opacity: 0.0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false, fog: false });
+    applyVolumetricConeShader(coneMat);
     cones = new THREE.InstancedMesh(coneGeo, coneMat, lampPos.length);
     const streakGeo = new THREE.PlaneGeometry(1, 1); streakGeo.rotateX(-Math.PI / 2);
     streakMat = new THREE.MeshBasicMaterial({ map: streakTex, color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
@@ -366,11 +369,13 @@ export function createDowntown(scene, layout, qualityId = 'high') {
     const glowPos = [], glowCol = [];
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(1, 1, 1), cS = new THREE.Color();
     lampPos.forEach(([x, z], i) => {
+      // v2.6 FIX: reset the shared scale/quaternion every iteration — the streak block below re-uses `s`/`q`
+      // with (1.9, 1, 9.5), which previously leaked into the next lamp's pole & bulb (giant dark column + cream disc).
+      q.identity(); s.set(1, 1, 1);
       p.set(x, B.slabY + 2.8, z); m4.compose(p, q, s); pole.setMatrixAt(i, m4);
       p.set(x, B.slabY + 5.7, z); m4.compose(p, q, s); bulb.setMatrixAt(i, m4);
       p.set(x, B.slabY + 5.62, z); s.set(2.9, 5.5, 2.9); m4.compose(p, q, s); cones.setMatrixAt(i, m4); cones.setColorAt(i, lampColor);
       glowPos.push(x, B.slabY + 5.72, z); glowCol.push(lampColor.r, lampColor.g, lampColor.b);
-      s.set(1, 1, 1);
       const sd2 = streakDefs[i];
       p.set(sd2.x, B.slabY + 0.036, sd2.z); q.setFromEuler(new THREE.Euler(0, sd2.rot, 0)); s.set(sd2.sx, 1, sd2.sz);
       m4.compose(p, q, s); streaks.setMatrixAt(i, m4); cS.setHex(sd2.color); streaks.setColorAt(i, cS);
@@ -390,7 +395,9 @@ export function createDowntown(scene, layout, qualityId = 'high') {
     gg.setAttribute('position', new THREE.Float32BufferAttribute(glowPos, 3));
     gg.setAttribute('color', new THREE.Float32BufferAttribute(glowCol, 3));
     lampGlowMat = new THREE.PointsMaterial({ map: glowTex, size: 6.0, sizeAttenuation: true, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, vertexColors: true, toneMapped: false, fog: false });
-    const lampGlow = new THREE.Points(gg, lampGlowMat); lampGlow.frustumCulled = false; lampGlow.renderOrder = 4; group.add(lampGlow);
+    lampGlowPoints = new THREE.Points(gg, lampGlowMat); lampGlowPoints.frustumCulled = false; lampGlowPoints.renderOrder = 4; group.add(lampGlowPoints);
+    // day: lamps are off — pillar cones, halos & streaks stay hidden until night / sunset / rain
+    cones.visible = false; lampGlowPoints.visible = false; streaks.visible = false;
   }
   // plaza beacon at (262,0)
   {
@@ -414,8 +421,15 @@ export function createDowntown(scene, layout, qualityId = 'high') {
     for (const k in windowMats) windowMats[k].emissiveIntensity = e;
     for (const k in windowMats) windowMats[k].envMapIntensity = 1.25 + wet * 0.55 + n * 0.2;
     if (neonGlowMat) neonGlowMat.opacity = 0.18 + n * 0.62 + o * 0.06;
-    if (coneMat) coneMat.opacity = 0.02 + n * 0.115 + wet * (0.015 + n * 0.045);
-    if (lampGlowMat) lampGlowMat.opacity = 0.22 + n * 0.62;
+    // v2.6: lamps are fully off during a clear day; volumetric pillars only glow at night / sunset / rain
+    const lampOn = Math.max(Math.min(1, n * 1.15), Math.min(1, wet * 0.85));
+    if (coneMat) {
+      coneMat.opacity = (0.02 + n * 0.34 + wet * (0.05 + n * 0.08)) * (n > 0.02 || wet > 0.02 ? 1 : 0);
+      if (cones) cones.visible = coneMat.opacity > 0.012;
+    }
+    if (lampGlowMat) lampGlowMat.opacity = Math.min(1, n * 0.78 + wet * 0.20) * (lampOn > 0 ? 1 : 0);
+    if (lampGlowPoints) lampGlowPoints.visible = lampGlowMat ? lampGlowMat.opacity > 0.03 : false;
+    if (bulbMat) bulbMat.color.setRGB(1.0 - n * 0.10, 0.89 - n * 0.06, 0.66 - n * 0.02);
     if (streakMat) {
       streakMat.opacity = Math.min(0.85, wet * (0.20 + n * 0.62));
       streaks.visible = wet > 0.03 && streakMat.opacity > 0.015;
@@ -469,6 +483,6 @@ export function createDowntown(scene, layout, qualityId = 'high') {
   return {
     group, towers: towersRuntime, stats, spots: D.spots, park: D.park, parking: D.parking, bounds: B,
     materials: { windowMats, slabsMat, asphaltMat, asphaltMat2, parkGrassMat, pondMat, sidewalkMat },
-    setQuality, setEnv, update, sign: gateSign, neonGlowPoints, beaconPoints, streaks, cones,
+    setQuality, setEnv, update, sign: gateSign, neonGlowPoints, beaconPoints, streaks, cones, lampGlowPoints, bulbMat,
   };
 }

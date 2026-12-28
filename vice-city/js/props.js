@@ -984,15 +984,30 @@ const PROP_PAINTERS = {
 };
 
 // ------------------------------------------------------------------ build merged prop meshes
+// v2.6: every prop records its vertex range per material bucket, so a prop can be shattered:
+// its triangles are collapsed out of the merged mesh and handed back as a rigid debris group
+// that the game throws in the impact direction (with rotation, sparks & bounce).
 export function createProps(scene, layout) {
   const merger = new Merger();
   const atlas = makeSignAtlas();
   const list = layout.props || [];
-  for (const p of list) {
+  const rangeByIndex = new Array(list.length);
+  const indexById = new Map();
+  for (let i = 0; i < list.length; i++) {
+    const p = list[i];
     const fn = PROP_PAINTERS[p.type];
-    if (!fn) continue;
+    if (!fn) { rangeByIndex[i] = null; continue; }
+    const starts = {};
+    for (const k in merger.buckets) starts[k] = merger.buckets[k].pos.length;
     const w = new Writer(merger, p.x, p.y || 0, p.z, p.yaw || 0, atlas);
     fn(w, p);
+    const ranges = {};
+    for (const k in merger.buckets) {
+      const len = merger.buckets[k].pos.length, st = starts[k] || 0;
+      if (len > st) ranges[k] = [st / 3, len / 3];
+    }
+    rangeByIndex[i] = ranges;
+    if (p.id) indexById.set(p.id, i);
   }
   const geos = merger.buildGeometries();
   const group = new THREE.Group(); group.name = 'streetProps';
@@ -1033,5 +1048,50 @@ export function createProps(scene, layout) {
   }
   update(0.1);
   const propColliders = list.filter((p) => p.collider).length;
-  return { group, meshes, signal, update, atlas, counts: list.length, propColliders, triangles: Object.values(geos).reduce((s, g) => s + g.attributes.position.count / 3, 0) };
+
+  // ---- v2.6 prop shattering ----
+  const shattered = new Set();
+  function shatter(propId) {
+    const idx = indexById.get(propId);
+    if (idx === undefined || shattered.has(propId)) return null;
+    const ranges = rangeByIndex[idx], p = list[idx];
+    if (!ranges) return null;
+    shattered.add(propId);
+    const baseY = p.y !== undefined ? p.y : 0.15;
+    const debris = new THREE.Group();
+    debris.name = 'debris-' + propId;
+    debris.position.set(p.x, baseY, p.z);
+    let verts = 0;
+    const touched = new Set();
+    for (const key of Object.keys(ranges)) {
+      const mesh = meshes[key]; if (!mesh || key.startsWith('sig')) continue;
+      const src = mesh.geometry, [v0, v1] = ranges[key], n = v1 - v0;
+      if (n <= 0) continue;
+      const sp = src.attributes.position, sn = src.attributes.normal, sc = src.attributes.color, su = src.attributes.uv;
+      const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = sc ? new Float32Array(n * 3) : null, uv = (key === 'signs' && su) ? new Float32Array(n * 2) : null;
+      for (let i = 0; i < n; i++) {
+        const vi = v0 + i;
+        pos[i * 3] = sp.getX(vi) - p.x; pos[i * 3 + 1] = sp.getY(vi) - baseY; pos[i * 3 + 2] = sp.getZ(vi) - p.z;
+        nor[i * 3] = sn.getX(vi); nor[i * 3 + 1] = sn.getY(vi); nor[i * 3 + 2] = sn.getZ(vi);
+        if (col) { col[i * 3] = sc.getX(vi); col[i * 3 + 1] = sc.getY(vi); col[i * 3 + 2] = sc.getZ(vi); }
+        if (uv) { uv[i * 2] = su.getX(vi); uv[i * 2 + 1] = su.getY(vi); }
+        // collapse the source triangles to a point under the slab (prop disappears from the merged mesh)
+        sp.setXYZ(vi, p.x, baseY - 3, p.z);
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+      if (col) g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      if (uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      g.computeBoundingSphere();
+      const m = new THREE.Mesh(g, mesh.material);
+      m.frustumCulled = false; m.castShadow = false;
+      debris.add(m);
+      touched.add(key); verts += n;
+    }
+    for (const key of touched) { meshes[key].geometry.attributes.position.needsUpdate = true; }
+    if (!debris.children.length) return null;
+    return { group: debris, verts, prop: p };
+  }
+  return { group, meshes, signal, update, atlas, counts: list.length, propColliders, triangles: Object.values(geos).reduce((s, g) => s + g.attributes.position.count / 3, 0), shatter, shattered };
 }
