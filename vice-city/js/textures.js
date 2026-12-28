@@ -1,4 +1,6 @@
-// SUNSET VICE — procedural canvas textures (no external image assets)
+// VANTA v2.5 — procedural PBR canvas textures (no external image assets)
+// Packed "detail" maps follow the ORM-ish convention used by world.js / downtown.js:
+//   R = height (bumpMap) · G = roughness (roughnessMap) · B = metalness (metalnessMap)
 import * as THREE from '../vendor/three.module.min.js';
 
 function mk(w, h) {
@@ -31,106 +33,303 @@ export function shade(hex, amt) {
   const b = Math.max(0, Math.min(255, (hex & 255) + amt * 255));
   return (Math.round(r) << 16) | (Math.round(g) << 8) | Math.round(b);
 }
+function hexRgb(hex) {
+  const n = typeof hex === 'number' ? hex : parseInt(String(hex).replace('#', ''), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+function clamp01(v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
+function mixRgb(a, b, t) { t = clamp01(t); return [Math.round(a[0] + (b[0] - a[0]) * t), Math.round(a[1] + (b[1] - a[1]) * t), Math.round(a[2] + (b[2] - a[2]) * t)]; }
+function rgbCss(r, g, b, a) { return a === undefined || a >= 1 ? `rgb(${r | 0},${g | 0},${b | 0})` : `rgba(${r | 0},${g | 0},${b | 0},${a})`; }
+function detCss(h, rough, metal) { return `rgb(${Math.max(0, Math.min(255, h | 0))},${Math.max(0, Math.min(255, rough | 0))},${Math.max(0, Math.min(255, metal | 0))})`; }
+function cssHex(rgb) { return '#' + ((1 << 24) | (rgb[0] << 16) | (rgb[1] << 8) | rgb[2]).toString(16).slice(1); }
 
-export function makeAsphaltTexture() {
-  const { c, g } = mk(256, 256);
-  g.fillStyle = '#2e2b40'; g.fillRect(0, 0, 256, 256);
+// helper: paint a packed-detail pixel block
+function detRect(g, x, y, w, h, H, R, M) { g.fillStyle = detCss(H, R, M); g.fillRect(x, y, w, h); }
+
+// ============================================================
+// ASPHALT — grain, cracks, tar patches, manholes, skid marks, puddle roughness patches
+// ============================================================
+const ASPHALT_SPOTS = [
+  [170, 190, 86, 44, 0.22], [356, 112, 66, 40, -0.35], [92, 420, 54, 34, 0.55], [414, 392, 74, 42, -0.12], [262, 302, 44, 26, 0.85],
+];
+const MANHOLES = [ [128, 128, 15], [384, 384, 15] ];
+
+export function makeAsphaltMaps() {
+  const S = 512;
+  const { c, g } = mk(S, S);
+  const { c: dc, g: dg } = mk(S, S);
   const rnd = rngFrom(101);
-  // subtle large patches of lighter worn asphalt
-  for (let i = 0; i < 26; i++) {
-    const px = rnd() * 256, py = rnd() * 256, pr = 18 + rnd() * 42;
+  // ---- base colour map
+  g.fillStyle = '#22243a'; g.fillRect(0, 0, S, S);
+  // large tonal patches (worn / newer asphalt)
+  for (let i = 0; i < 34; i++) {
+    const px = rnd() * S, py = rnd() * S, pr = 26 + rnd() * 80;
     const gr = g.createRadialGradient(px, py, 2, px, py, pr);
     const light = rnd() < 0.5;
-    gr.addColorStop(0, light ? 'rgba(120,112,150,0.10)' : 'rgba(10,8,24,0.12)');
+    gr.addColorStop(0, light ? 'rgba(96,96,132,0.14)' : 'rgba(6,6,16,0.18)');
     gr.addColorStop(1, 'rgba(0,0,0,0)');
     g.fillStyle = gr; g.fillRect(px - pr, py - pr, pr * 2, pr * 2);
   }
-  for (let i = 0; i < 5200; i++) {
-    const x = rnd() * 256, y = rnd() * 256, s = rnd() * 1.8 + 0.4;
-    const v = 58 + Math.floor(rnd() * 66);
-    g.fillStyle = `rgba(${v},${v - 4},${v + 18},${0.20 + rnd() * 0.30})`;
+  // tar-sealed repair patches (crisp rects with dark seams)
+  for (const [px, py, pw, ph] of [[300, 20, 110, 64], [40, 300, 86, 54], [380, 240, 70, 46]]) {
+    g.fillStyle = 'rgba(10,10,20,0.34)'; g.fillRect(px, py, pw, ph);
+    g.strokeStyle = 'rgba(4,4,10,0.7)'; g.lineWidth = 2; g.strokeRect(px, py, pw, ph);
+    g.strokeStyle = 'rgba(120,120,150,0.10)'; g.lineWidth = 1; g.strokeRect(px + 2, py + 2, pw - 4, ph - 4);
+  }
+  // tire wear tracks (soft darker vertical lanes)
+  for (const tx of [120, 190, 330, 400]) {
+    const gr = g.createLinearGradient(tx - 26, 0, tx + 26, 0);
+    gr.addColorStop(0, 'rgba(6,6,14,0)'); gr.addColorStop(0.5, 'rgba(6,6,14,0.22)'); gr.addColorStop(1, 'rgba(6,6,14,0)');
+    g.fillStyle = gr; g.fillRect(tx - 26, 0, 52, S);
+  }
+  // aggregate grain: thousands of tiny stone chips
+  for (let i = 0; i < 9000; i++) {
+    const x = rnd() * S, y = rnd() * S, s = 0.6 + rnd() * 1.4;
+    const v = 46 + Math.floor(rnd() * 66);
+    g.fillStyle = `rgba(${v},${v - 4},${v + 18},${0.12 + rnd() * 0.22})`;
     g.fillRect(x, y, s, s);
   }
-  // subtle cracks / tar lines
-  g.strokeStyle = 'rgba(8,8,14,0.35)'; g.lineWidth = 1;
-  for (let k = 0; k < 6; k++) {
-    g.beginPath(); let x = rnd() * 256, y = rnd() * 256; g.moveTo(x, y);
-    for (let q = 0; q < 6; q++) { x += (rnd() - 0.5) * 34; y += (rnd() - 0.5) * 34; g.lineTo(x, y); }
-    g.stroke();
+  // bright aggregate sparkles (catch sunlight / headlights)
+  for (let i = 0; i < 380; i++) {
+    const x = rnd() * S, y = rnd() * S;
+    g.fillStyle = `rgba(205,200,230,${0.05 + rnd() * 0.13})`;
+    g.fillRect(x, y, 1, 1);
   }
-  const t = canvasTex(c); t.repeat.set(1, 1); return t;
-}
-
-export function makeSidewalkTexture() {
-  const { c, g } = mk(256, 256);
-  g.fillStyle = '#7d7893'; g.fillRect(0, 0, 256, 256);
-  const rnd = rngFrom(202);
-  // 4×4 tiles with slight tone variation
-  for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) {
-    const v = 120 + Math.floor(rnd() * 22);
-    g.fillStyle = `rgb(${v + 4},${v - 2},${v + 22})`;
-    g.fillRect(x * 64 + 2, y * 64 + 2, 60, 60);
+  // damp / oil-stained patches where the puddle roughness patch sits (reads as asphalt variation when dry)
+  for (const [px, py, prx, pry, rot] of ASPHALT_SPOTS) {
+    g.save(); g.translate(px, py); g.rotate(rot); g.scale(1, pry / prx);
+    const gr = g.createRadialGradient(0, 0, prx * 0.1, 0, 0, prx);
+    gr.addColorStop(0, 'rgba(6,6,16,0.26)'); gr.addColorStop(0.7, 'rgba(6,6,16,0.14)'); gr.addColorStop(1, 'rgba(6,6,16,0)');
+    g.fillStyle = gr; g.beginPath(); g.arc(0, 0, prx, 0, Math.PI * 2); g.fill(); g.restore();
   }
-  g.strokeStyle = 'rgba(35, 30, 52, 0.55)'; g.lineWidth = 3;
-  for (let k = 0; k <= 4; k++) {
-    g.beginPath(); g.moveTo(k * 64, 0); g.lineTo(k * 64, 256); g.stroke();
-    g.beginPath(); g.moveTo(0, k * 64); g.lineTo(256, k * 64); g.stroke();
-  }
-  for (let i = 0; i < 1100; i++) {
-    g.fillStyle = `rgba(255,255,255,${rnd() * 0.05})`;
-    g.fillRect(rnd() * 256, rnd() * 256, 2, 2);
-  }
-  return canvasTex(c);
-}
-
-export function makePlankTexture() {
-  const { c, g } = mk(256, 256);
-  g.fillStyle = '#7a4b3c'; g.fillRect(0, 0, 256, 256);
-  const rnd = rngFrom(303);
+  // cracks
+  g.lineCap = 'round';
   for (let k = 0; k < 8; k++) {
-    const y = k * 32;
-    const shade = 0.88 + rnd() * 0.24;
-    g.fillStyle = `rgba(${Math.round(132 * shade)},${Math.round(84 * shade)},${Math.round(66 * shade)},1)`;
-    g.fillRect(0, y + 1, 256, 30);
-    g.fillStyle = 'rgba(30,16,14,0.55)'; g.fillRect(0, y, 256, 2);
-    // grain
-    g.strokeStyle = 'rgba(50,26,22,0.22)'; g.lineWidth = 1;
-    for (let q = 0; q < 4; q++) {
-      g.beginPath(); g.moveTo(0, y + 5 + rnd() * 22);
-      g.bezierCurveTo(80, y + rnd() * 30, 170, y + rnd() * 30, 256, y + 5 + rnd() * 22); g.stroke();
+    let x = rnd() * S, y = rnd() * S;
+    g.strokeStyle = 'rgba(4,4,10,0.62)'; g.lineWidth = 0.8 + rnd() * 1.2;
+    g.beginPath(); g.moveTo(x, y);
+    for (let q = 0; q < 9; q++) { x += (rnd() - 0.5) * 30; y += (rnd() - 0.5) * 30; g.lineTo(x, y); }
+    g.stroke();
+    if (rnd() < 0.5) { // branch
+      g.lineWidth = 0.6; g.beginPath(); g.moveTo(x, y);
+      for (let q = 0; q < 4; q++) { x += (rnd() - 0.5) * 22; y += (rnd() - 0.5) * 22; g.lineTo(x, y); }
+      g.stroke();
     }
-    // joints
-    g.fillStyle = 'rgba(25,14,12,0.5)';
-    g.fillRect((k * 97) % 256, y, 2, 32);
   }
-  return canvasTex(c);
+  // manhole covers
+  for (const [mx, my, mr] of MANHOLES) {
+    g.fillStyle = '#15161f'; g.beginPath(); g.arc(mx, my, mr + 4, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#33343f'; g.beginPath(); g.arc(mx, my, mr, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = 'rgba(170,170,195,0.35)'; g.lineWidth = 1.4; g.beginPath(); g.arc(mx, my, mr - 1, 0, Math.PI * 2); g.stroke();
+    g.strokeStyle = 'rgba(8,8,14,0.75)'; g.lineWidth = 1;
+    for (let r = 4; r < mr; r += 4) { g.beginPath(); g.arc(mx, my, r, 0, Math.PI * 2); g.stroke(); }
+    for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; g.beginPath(); g.moveTo(mx + Math.cos(a) * 4, my + Math.sin(a) * 4); g.lineTo(mx + Math.cos(a) * (mr - 2), my + Math.sin(a) * (mr - 2)); g.stroke(); }
+    g.fillStyle = 'rgba(200,200,220,0.18)'; g.beginPath(); g.arc(mx - mr * 0.35, my - mr * 0.35, mr * 0.28, 0, Math.PI * 2); g.fill();
+  }
+
+  // ---- packed detail map (height / roughness / metalness)
+  dg.fillStyle = detCss(122, 208, 16); dg.fillRect(0, 0, S, S); // asphalt: rough 0.82, metal 0.06
+  // medium-height noise + grain
+  for (let i = 0; i < 6500; i++) {
+    const x = rnd() * S, y = rnd() * S, s = 1 + rnd() * 2.2;
+    const up = rnd() < 0.5;
+    dg.fillStyle = detCss(up ? 160 + rnd() * 34 : 84 + rnd() * 16, 196 + rnd() * 34, 10 + rnd() * 22);
+    dg.fillRect(x, y, s, s);
+  }
+  // tire wear: smoother (lower roughness), slightly polished
+  for (const tx of [120, 190, 330, 400]) {
+    const gr = dg.createLinearGradient(tx - 26, 0, tx + 26, 0);
+    gr.addColorStop(0, 'rgba(0,0,0,0)');
+    gr.addColorStop(0.5, detCss(110, 150, 42).replace('rgb(', 'rgba(').replace(')', ',0.55)'));
+    gr.addColorStop(1, 'rgba(0,0,0,0)');
+    dg.fillStyle = gr; dg.fillRect(tx - 26, 0, 52, S);
+  }
+  // cracks: deep groove, rougher
+  for (let k = 0; k < 8; k++) {
+    let x = rnd() * S, y = rnd() * S;
+    dg.strokeStyle = detCss(40, 236, 0); dg.lineWidth = 1 + rnd();
+    dg.beginPath(); dg.moveTo(x, y);
+    for (let q = 0; q < 9; q++) { x += (rnd() - 0.5) * 30; y += (rnd() - 0.5) * 30; dg.lineTo(x, y); }
+    dg.stroke();
+  }
+  // manhole detail (raised metal, smoother)
+  for (const [mx, my, mr] of MANHOLES) {
+    dg.fillStyle = detCss(215, 120, 195); dg.beginPath(); dg.arc(mx, my, mr, 0, Math.PI * 2); dg.fill();
+    dg.strokeStyle = detCss(80, 160, 170); dg.lineWidth = 1.2;
+    for (let r = 4; r < mr; r += 4) { dg.beginPath(); dg.arc(mx, my, r, 0, Math.PI * 2); dg.stroke(); }
+  }
+  // puddle roughness patches are drawn on a separate WET variant so dry roads never show mirror circles
+  function drawPuddlePatches(g2) {
+    for (const [px, py, prx, pry, rot] of ASPHALT_SPOTS) {
+      g2.save(); g2.translate(px, py); g2.rotate(rot); g2.scale(1, pry / prx);
+      const gr = g2.createRadialGradient(0, 0, prx * 0.12, 0, 0, prx);
+      gr.addColorStop(0, detCss(86, 14, 232));
+      gr.addColorStop(0.42, detCss(88, 16, 230));
+      gr.addColorStop(0.62, detCss(92, 24, 220));
+      gr.addColorStop(0.78, detCss(98, 60, 180));
+      gr.addColorStop(0.9, detCss(108, 130, 110));
+      gr.addColorStop(1, 'rgba(122,208,16,0)');
+      g2.fillStyle = gr; g2.beginPath(); g2.arc(0, 0, prx, 0, Math.PI * 2); g2.fill();
+      // secondary lobe so the patch is irregular, not a perfect oval
+      g2.translate(prx * 0.42, pry * 0.18); g2.scale(0.55, 0.75);
+      const gr2 = g2.createRadialGradient(0, 0, 4, 0, 0, prx * 0.8);
+      gr2.addColorStop(0, detCss(90, 18, 228)); gr2.addColorStop(0.5, detCss(95, 35, 210)); gr2.addColorStop(0.8, detCss(108, 120, 130)); gr2.addColorStop(1, 'rgba(122,208,16,0)');
+      g2.fillStyle = gr2; g2.beginPath(); g2.arc(0, 0, prx * 0.8, 0, Math.PI * 2); g2.fill();
+      g2.restore();
+    }
+  }
+  const map = canvasTex(c); map.repeat.set(1, 1);
+  const detail = canvasTex(dc, { srgb: false }); detail.repeat.set(1, 1);
+  // wet variant: same grain/cracks + mirror puddles (roughness ~0.05, metal ~0.9)
+  const { c: wc, g: wg } = mk(S, S); wg.drawImage(dc, 0, 0);
+  drawPuddlePatches(wg);
+  const detailWet = canvasTex(wc, { srgb: false }); detailWet.repeat.set(1, 1);
+  return { map, detail, detailWet };
 }
+export function makeAsphaltTexture() { return makeAsphaltMaps().map; }
+
+// ============================================================
+// SIDEWALK — concrete tiles with joints, chips, stains
+// ============================================================
+export function makeSidewalkMaps() {
+  const S = 512, T = 128;
+  const { c, g } = mk(S, S);
+  const { c: dc, g: dg } = mk(S, S);
+  const rnd = rngFrom(202);
+  dg.fillStyle = detCss(150, 214, 8); dg.fillRect(0, 0, S, S);
+  for (let ty = 0; ty < 4; ty++) for (let tx = 0; tx < 4; tx++) {
+    const x = tx * T, y = ty * T;
+    const v = 128 + Math.floor(rnd() * 26);
+    g.fillStyle = `rgb(${v + 6},${v - 2},${v + 20})`;
+    g.fillRect(x + 2, y + 2, T - 4, T - 4);
+    // subtle paving tint blocks
+    if (rnd() < 0.3) { g.fillStyle = 'rgba(255,220,235,0.08)'; g.fillRect(x + 2, y + 2, T - 4, T - 4); }
+    // speckles
+    for (let i = 0; i < 160; i++) {
+      const px = x + 3 + rnd() * (T - 6), py = y + 3 + rnd() * (T - 6);
+      g.fillStyle = rnd() < 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(30,24,44,0.10)';
+      g.fillRect(px, py, 1.6, 1.6);
+    }
+    // stains & scuffs
+    for (let i = 0; i < 3; i++) {
+      const px = x + 10 + rnd() * (T - 20), py = y + 10 + rnd() * (T - 20), pr = 8 + rnd() * 20;
+      const gr = g.createRadialGradient(px, py, 1, px, py, pr);
+      gr.addColorStop(0, rnd() < 0.5 ? 'rgba(40,32,58,0.16)' : 'rgba(220,205,230,0.10)');
+      gr.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = gr; g.fillRect(px - pr, py - pr, pr * 2, pr * 2);
+    }
+    // per-tile height & roughness variety
+    detRect(dg, x + 3, y + 3, T - 6, T - 6, 142 + rnd() * 26, 198 + rnd() * 26, 8);
+    for (let i = 0; i < 70; i++) {
+      dg.fillStyle = detCss(120 + rnd() * 70, 185 + rnd() * 45, 10);
+      dg.fillRect(x + 4 + rnd() * (T - 8), y + 4 + rnd() * (T - 8), 1.5, 1.5);
+    }
+  }
+  // joints: dark grooves (map) + deep & rough (detail)
+  for (let k = 0; k <= 4; k++) {
+    const p = k * T;
+    g.strokeStyle = 'rgba(24,18,40,0.72)'; g.lineWidth = 4;
+    g.beginPath(); g.moveTo(p, 0); g.lineTo(p, S); g.stroke();
+    g.beginPath(); g.moveTo(0, p); g.lineTo(S, p); g.stroke();
+    g.strokeStyle = 'rgba(235,225,250,0.18)'; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(p + 3, 0); g.lineTo(p + 3, S); g.stroke();
+    g.beginPath(); g.moveTo(0, p + 3); g.lineTo(S, p + 3); g.stroke();
+    dg.strokeStyle = detCss(50, 240, 0); dg.lineWidth = 4;
+    dg.beginPath(); dg.moveTo(p, 0); dg.lineTo(p, S); dg.stroke();
+    dg.beginPath(); dg.moveTo(0, p); dg.lineTo(S, p); dg.stroke();
+  }
+  const map = canvasTex(c); map.repeat.set(1, 1);
+  const detail = canvasTex(dc, { srgb: false }); detail.repeat.set(1, 1);
+  return { map, detail };
+}
+export function makeSidewalkTexture() { return makeSidewalkMaps().map; }
+
+// ============================================================
+// BOARDWALK PLANKS — richer wood + height/roughness
+// ============================================================
+export function makePlankMaps() {
+  const S = 256, PL = 32;
+  const { c, g } = mk(S, S);
+  const { c: dc, g: dg } = mk(S, S);
+  const rnd = rngFrom(303);
+  dg.fillStyle = detCss(150, 178, 6); dg.fillRect(0, 0, S, S);
+  for (let k = 0; k < 8; k++) {
+    const y = k * PL;
+    const sh = 0.84 + rnd() * 0.30;
+    g.fillStyle = `rgb(${Math.round(128 * sh)},${Math.round(82 * sh)},${Math.round(64 * sh)})`;
+    g.fillRect(0, y + 2, S, PL - 3);
+    // board colour variety + darker grain / lighter wear band
+    const gr = g.createLinearGradient(0, y, 0, y + PL);
+    gr.addColorStop(0, 'rgba(255,205,160,0.10)'); gr.addColorStop(0.5, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(20,8,8,0.22)');
+    g.fillStyle = gr; g.fillRect(0, y + 2, S, PL - 3);
+    // wood grain lines
+    for (let q = 0; q < 5; q++) {
+      g.strokeStyle = q % 2 ? 'rgba(46,24,20,0.28)' : 'rgba(190,130,100,0.14)';
+      g.lineWidth = 0.8 + rnd() * 1.1;
+      const yy = y + 5 + rnd() * (PL - 10);
+      g.beginPath(); g.moveTo(0, yy);
+      g.bezierCurveTo(80, yy + (rnd() - 0.5) * 6, 170, yy + (rnd() - 0.5) * 6, 256, yy + (rnd() - 0.5) * 4);
+      g.stroke();
+    }
+    // nail heads
+    for (const nx of [26, 230]) {
+      g.fillStyle = 'rgba(20,14,14,0.55)'; g.beginPath(); g.arc(nx + (k % 2) * 6, y + 8, 1.8, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.arc(nx + (k % 2) * 6, y + PL - 8, 1.8, 0, Math.PI * 2); g.fill();
+    }
+    // gap (map) + deep gap (detail)
+    g.fillStyle = 'rgba(16,8,8,0.82)'; g.fillRect(0, y, S, 2.5);
+    g.fillStyle = 'rgba(230,180,150,0.10)'; g.fillRect(0, y + 2.5, S, 1);
+    // board butt joints
+    const jx = ((k * 97) % 256);
+    g.fillStyle = 'rgba(14,8,8,0.7)'; g.fillRect(jx, y, 2, PL);
+    dg.fillStyle = detCss(40, 236, 0); dg.fillRect(0, y, S, 2.5);
+    dg.fillRect(jx, y, 2, PL);
+    // board surface height/roughness variation
+    detRect(dg, 0, y + 3, S, PL - 4, 140 + rnd() * 40, 158 + rnd() * 46, 6);
+    for (let q = 0; q < 12; q++) {
+      dg.fillStyle = detCss(120 + rnd() * 60, 140 + rnd() * 60, 6);
+      dg.fillRect(rnd() * S, y + 4 + rnd() * (PL - 6), 8 + rnd() * 22, 1.2);
+    }
+  }
+  const map = canvasTex(c); map.repeat.set(1, 1);
+  const detail = canvasTex(dc, { srgb: false }); detail.repeat.set(1, 1);
+  return { map, detail };
+}
+export function makePlankTexture() { return makePlankMaps().map; }
 
 export function makeSandTexture() {
   const { c, g } = mk(256, 256);
   const grd = g.createLinearGradient(0, 0, 256, 256);
-  grd.addColorStop(0, '#e0a58c'); grd.addColorStop(0.5, '#d49584'); grd.addColorStop(1, '#e3aa8a');
+  grd.addColorStop(0, '#e3a98c'); grd.addColorStop(0.5, '#d89884'); grd.addColorStop(1, '#e7ad8a');
   g.fillStyle = grd; g.fillRect(0, 0, 256, 256);
   const rnd = rngFrom(404);
-  // ripples
-  for (let k = 0; k < 14; k++) {
-    g.strokeStyle = `rgba(120,66,74,${0.06 + rnd() * 0.08})`; g.lineWidth = 2 + rnd() * 3;
-    g.beginPath();
-    const y0 = (k / 14) * 256;
-    g.moveTo(0, y0);
-    for (let x = 0; x <= 256; x += 16) g.lineTo(x, y0 + Math.sin(x * 0.05 + k) * 6);
+  // wind ripples with light & shadow side
+  for (let k = 0; k < 16; k++) {
+    const y0 = (k / 16) * 256;
+    g.strokeStyle = `rgba(120,66,74,${0.07 + rnd() * 0.09})`; g.lineWidth = 2 + rnd() * 3;
+    g.beginPath(); g.moveTo(0, y0);
+    for (let x = 0; x <= 256; x += 14) g.lineTo(x, y0 + Math.sin(x * 0.05 + k * 1.3) * 6);
+    g.stroke();
+    g.strokeStyle = `rgba(255,232,210,${0.06 + rnd() * 0.07})`; g.lineWidth = 1.5;
+    g.beginPath(); g.moveTo(0, y0 + 2.5);
+    for (let x = 0; x <= 256; x += 14) g.lineTo(x, y0 + 2.5 + Math.sin(x * 0.05 + k * 1.3) * 6);
     g.stroke();
   }
-  for (let i = 0; i < 2500; i++) {
-    g.fillStyle = rnd() < 0.5 ? 'rgba(255,230,210,0.16)' : 'rgba(90,48,60,0.12)';
+  for (let i = 0; i < 2600; i++) {
+    g.fillStyle = rnd() < 0.5 ? 'rgba(255,236,214,0.18)' : 'rgba(90,48,60,0.12)';
     g.fillRect(rnd() * 256, rnd() * 256, 1.5, 1.5);
+  }
+  // scattered shells / darker pebbles
+  for (let i = 0; i < 22; i++) {
+    const x = rnd() * 256, y = rnd() * 256;
+    g.fillStyle = 'rgba(250,240,230,0.28)'; g.beginPath(); g.ellipse(x, y, 1.8 + rnd() * 1.8, 1.2 + rnd(), rnd() * 3, 0, Math.PI * 2); g.fill();
   }
   return canvasTex(c);
 }
 
 export function makeRoofTexture() {
   const { c, g } = mk(128, 128);
-  g.fillStyle = '#232033'; g.fillRect(0, 0, 128, 128);
+  g.fillStyle = '#1f1d2e'; g.fillRect(0, 0, 128, 128);
   const rnd = rngFrom(505);
   for (let i = 0; i < 900; i++) {
     const v = 30 + Math.floor(rnd() * 34);
@@ -142,13 +341,17 @@ export function makeRoofTexture() {
   return canvasTex(c);
 }
 
+// ============================================================
+// GLOW / LIGHT FX TEXTURES
+// ============================================================
 export function makeGlowTexture() {
   const { c, g } = mk(128, 128);
   const grd = g.createRadialGradient(64, 64, 0, 64, 64, 64);
   grd.addColorStop(0, 'rgba(255,255,255,1)');
-  grd.addColorStop(0.18, 'rgba(255,255,255,0.88)');
-  grd.addColorStop(0.45, 'rgba(255,255,255,0.32)');
-  grd.addColorStop(0.8, 'rgba(255,255,255,0.06)');
+  grd.addColorStop(0.14, 'rgba(255,255,255,0.92)');
+  grd.addColorStop(0.32, 'rgba(255,255,255,0.42)');
+  grd.addColorStop(0.6, 'rgba(255,255,255,0.12)');
+  grd.addColorStop(0.84, 'rgba(255,255,255,0.03)');
   grd.addColorStop(1, 'rgba(255,255,255,0)');
   g.fillStyle = grd; g.fillRect(0, 0, 128, 128);
   return canvasTex(c, { repeat: false, srgb: false });
@@ -169,9 +372,9 @@ export function makeSmokeTexture() {
 export function makeLightPoolTexture() {
   const { c, g } = mk(128, 128);
   const grd = g.createRadialGradient(64, 64, 2, 64, 64, 64);
-  grd.addColorStop(0, 'rgba(255,255,255,0.85)');
-  grd.addColorStop(0.35, 'rgba(255,255,255,0.35)');
-  grd.addColorStop(0.7, 'rgba(255,255,255,0.10)');
+  grd.addColorStop(0, 'rgba(255,255,255,0.92)');
+  grd.addColorStop(0.28, 'rgba(255,255,255,0.46)');
+  grd.addColorStop(0.62, 'rgba(255,255,255,0.16)');
   grd.addColorStop(1, 'rgba(255,255,255,0)');
   g.fillStyle = grd; g.fillRect(0, 0, 128, 128);
   return canvasTex(c, { repeat: false, srgb: false });
@@ -188,139 +391,483 @@ export function makeUnderbodyTexture() {
   return canvasTex(c, { repeat: false, srgb: false });
 }
 
+// volumetric light-cone texture: bright at top (v=1) fading to the ground (v=0)
+export function makeConeTexture() {
+  const { c, g } = mk(64, 128);
+  const grd = g.createLinearGradient(0, 0, 0, 128);
+  grd.addColorStop(0, 'rgba(255,255,255,0.85)');
+  grd.addColorStop(0.18, 'rgba(255,255,255,0.42)');
+  grd.addColorStop(0.55, 'rgba(255,255,255,0.14)');
+  grd.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grd; g.fillRect(0, 0, 64, 128);
+  // subtle vertical streaks for dusty rain volume
+  const rnd = rngFrom(717);
+  for (let i = 0; i < 30; i++) {
+    const x = rnd() * 64, w = 0.8 + rnd() * 2.4;
+    const g2 = g.createLinearGradient(0, 0, 0, 128);
+    g2.addColorStop(0, 'rgba(255,255,255,0)'); g2.addColorStop(0.3, `rgba(255,255,255,${0.05 + rnd() * 0.08})`); g2.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = g2; g.fillRect(x, 0, w, 128);
+  }
+  return canvasTex(c, { repeat: false, srgb: false });
+}
+
+// elongated wet-road reflection streak (rippled vertical dashes)
+export function makeStreakTexture() {
+  const { c, g } = mk(64, 256);
+  const rnd = rngFrom(818);
+  // soft center glow
+  const grd = g.createLinearGradient(0, 0, 64, 0);
+  grd.addColorStop(0, 'rgba(255,255,255,0)'); grd.addColorStop(0.5, 'rgba(255,255,255,0.30)'); grd.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grd; g.fillRect(0, 0, 64, 256);
+  // ripple bands: bright dashes get wider & dimmer toward the bottom
+  for (let y = 0; y < 256; y += 5) {
+    const t = y / 256;
+    const w = 10 + t * 42 + rnd() * 8;
+    const a = (0.30 + rnd() * 0.45) * (1 - t * 0.65);
+    const gr = g.createLinearGradient(32 - w / 2, 0, 32 + w / 2, 0);
+    gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.5, `rgba(255,255,255,${a})`); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.fillRect(32 - w / 2, y, w, 2.4 + rnd() * 2);
+  }
+  return canvasTex(c, { repeat: false, srgb: false });
+}
+
+// grayscale mask (white = opaque) for puddle alphaMap
+export function makePuddleMask() {
+  const S = 128;
+  const { c, g } = mk(S, S);
+  g.fillStyle = '#000'; g.fillRect(0, 0, S, S);
+  const rnd = rngFrom(919);
+  for (let i = 0; i < 14; i++) {
+    const a = rnd() * Math.PI * 2, d = rnd() * 22;
+    const x = 64 + Math.cos(a) * d, y = 64 + Math.sin(a) * d * 0.8, r = 18 + rnd() * 22;
+    const gr = g.createRadialGradient(x, y, 1, x, y, r);
+    gr.addColorStop(0, 'rgba(255,255,255,0.85)'); gr.addColorStop(0.65, 'rgba(255,255,255,0.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  return canvasTex(c, { repeat: false, srgb: false });
+}
+
+// billboard cumulus cloud texture (white with alpha, tinted per time-of-day by the sprite material)
+export function makeCloudTexture(seed = 1) {
+  const W = 256, H = 128;
+  const { c, g } = mk(W, H);
+  const rnd = rngFrom(1000 + seed * 31);
+  const puffs = 16 + Math.floor(rnd() * 6);
+  for (let i = 0; i < puffs; i++) {
+    const t = i / (puffs - 1);
+    const x = 30 + t * 196 + (rnd() - 0.5) * 18;
+    const env = Math.sin(t * Math.PI);
+    const r = 18 + env * 26 + rnd() * 10;
+    const y = 84 - env * 26 - rnd() * 16;
+    const gr = g.createRadialGradient(x, y - r * 0.25, 1, x, y, r);
+    gr.addColorStop(0, 'rgba(255,255,255,0.72)');
+    gr.addColorStop(0.55, 'rgba(248,248,255,0.42)');
+    gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+  }
+  // flat-ish shaded belly
+  const grd = g.createLinearGradient(0, 60, 0, 124);
+  grd.addColorStop(0, 'rgba(255,255,255,0)');
+  grd.addColorStop(1, 'rgba(120,120,160,0.20)');
+  g.globalCompositeOperation = 'source-atop';
+  g.fillStyle = grd; g.fillRect(0, 0, W, H);
+  g.globalCompositeOperation = 'source-over';
+  return canvasTex(c, { repeat: false, srgb: true });
+}
+
 // ============================================================
-// Building facade styles — 8 bays × 8 floors per tile (512 px)
-// Returns { map, emissive } canvas textures.
+// GROUND FLOOR STOREFRONTS — continuous shop-bay strip (map + emissive)
+// ============================================================
+export function makeStorefrontTextures() {
+  const W = 1024, H = 256;
+  const { c: mc, g: mp } = mk(W, H);
+  const { c: ec, g: em } = mk(W, H);
+  mp.fillStyle = '#0d1220'; mp.fillRect(0, 0, W, H);
+  em.fillStyle = '#000'; em.fillRect(0, 0, W, H);
+  const rnd = rngFrom(2025);
+  const bays = 6, bw = W / bays;
+  const palettes = [
+    { name: 'warm', top: [255, 222, 172], bot: [232, 138, 82], sign: '#ffcf7a' },
+    { name: 'cool', top: [214, 236, 250], bot: [128, 172, 232], sign: '#7fe6ff' },
+    { name: 'vice', top: [252, 190, 228], bot: [176, 78, 190], sign: '#ff5fb8' },
+    { name: 'mint', top: [204, 246, 226], bot: [86, 176, 152], sign: '#5dffb0' },
+    { name: 'amber', top: [255, 226, 184], bot: [226, 152, 72], sign: '#ffb347' },
+  ];
+  for (let b = 0; b < bays; b++) {
+    const x0 = b * bw;
+    const pal = palettes[b % palettes.length];
+    // frame / fascia
+    mp.fillStyle = '#161b2c'; mp.fillRect(x0, 0, bw, H);
+    // sign fascia strip across the top
+    const sg = mp.createLinearGradient(0, 0, 0, 44);
+    sg.addColorStop(0, '#1c2440'); sg.addColorStop(1, '#0d1120');
+    mp.fillStyle = sg; mp.fillRect(x0 + 4, 4, bw - 8, 40);
+    mp.strokeStyle = pal.sign; mp.globalAlpha = 0.7; mp.lineWidth = 2; mp.strokeRect(x0 + 8, 8, bw - 16, 32); mp.globalAlpha = 1;
+    // abstract neon lettering blocks on the sign
+    em.save(); em.shadowColor = pal.sign; em.shadowBlur = 10; em.fillStyle = pal.sign;
+    let lx = x0 + 26;
+    const letters = 4 + Math.floor(rnd() * 4);
+    for (let k = 0; k < letters; k++) {
+      const lw = 10 + rnd() * 14;
+      em.globalAlpha = 0.85; em.fillRect(lx, 16, lw, 16); lx += lw + 5;
+      if (lx > x0 + bw - 26) break;
+    }
+    em.restore();
+    // big shop window
+    const wx = x0 + 14, wy = 54, ww = bw - 60, wh = H - 54 - 8;
+    mp.fillStyle = '#05070c'; mp.fillRect(wx - 4, wy - 4, ww + 8, wh + 8);
+    const wg = mp.createLinearGradient(0, wy, 0, wy + wh);
+    wg.addColorStop(0, rgbCss(pal.top[0], pal.top[1], pal.top[2]));
+    wg.addColorStop(0.55, rgbCss((pal.top[0] + pal.bot[0]) / 2, (pal.top[1] + pal.bot[1]) / 2, (pal.top[2] + pal.bot[2]) / 2));
+    wg.addColorStop(1, rgbCss(pal.bot[0], pal.bot[1], pal.bot[2]));
+    mp.fillStyle = wg; mp.fillRect(wx, wy, ww, wh);
+    const eg = em.createLinearGradient(0, wy, 0, wy + wh);
+    eg.addColorStop(0, rgbCss(pal.top[0], pal.top[1], pal.top[2]));
+    eg.addColorStop(0.55, rgbCss((pal.top[0] + pal.bot[0]) / 2, (pal.top[1] + pal.bot[1]) / 2, (pal.top[2] + pal.bot[2]) / 2));
+    eg.addColorStop(1, rgbCss(pal.bot[0], pal.bot[1], pal.bot[2]));
+    em.fillStyle = eg; em.fillRect(wx, wy, ww, wh);
+    // ceiling light strip
+    em.fillStyle = 'rgba(255,255,240,0.9)'; em.fillRect(wx + 10, wy + 6, ww - 20, 5);
+    // interior silhouettes (shelves, counters, lamps, people hints)
+    const sil = (rx, ry, rw2, rh2, a = 0.34) => {
+      mp.fillStyle = `rgba(18,12,22,${a})`; mp.fillRect(rx, ry, rw2, rh2);
+      em.fillStyle = `rgba(0,0,0,${a + 0.15})`; em.fillRect(rx, ry, rw2, rh2);
+    };
+    for (let s = 0; s < 3; s++) sil(wx + 14 + s * (ww / 3), wy + wh * 0.56, ww / 3 - 22, wh * 0.40, 0.26); // shelving
+    for (let s = 0; s < 4; s++) sil(wx + 20 + rnd() * (ww - 50), wy + wh * (0.30 + rnd() * 0.25), 12 + rnd() * 10, 20 + rnd() * 18, 0.30); // lamps / heads
+    // window frame & mullions
+    mp.fillStyle = '#10162a';
+    mp.fillRect(wx + ww / 2 - 3, wy, 6, wh);
+    mp.fillRect(wx, wy + wh * 0.42, ww, 4);
+    em.fillStyle = '#000';
+    em.fillRect(wx + ww / 2 - 3, wy, 6, wh);
+    em.fillRect(wx, wy + wh * 0.42, ww, 4);
+    // glass diagonal reflection
+    mp.save(); mp.beginPath(); mp.rect(wx, wy, ww, wh); mp.clip();
+    mp.fillStyle = 'rgba(200,230,255,0.08)';
+    mp.beginPath(); mp.moveTo(wx, wy + wh * 0.55); mp.lineTo(wx + ww * 0.45, wy); mp.lineTo(wx + ww * 0.62, wy); mp.lineTo(wx, wy + wh * 0.9); mp.closePath(); mp.fill();
+    mp.restore();
+    // door on the right
+    const dx = x0 + bw - 42, dy = 66, dw = 34, dh = H - 74;
+    mp.fillStyle = '#0a0f1c'; mp.fillRect(dx - 3, dy - 3, dw + 6, dh + 6);
+    const dg2 = mp.createLinearGradient(0, dy, 0, dy + dh);
+    dg2.addColorStop(0, rgbCss(pal.top[0] * 0.85, pal.top[1] * 0.85, pal.top[2] * 0.85));
+    dg2.addColorStop(1, rgbCss(pal.bot[0] * 0.7, pal.bot[1] * 0.7, pal.bot[2] * 0.7));
+    mp.fillStyle = dg2; mp.fillRect(dx, dy, dw, dh);
+    em.fillStyle = 'rgba(0,0,0,0.55)'; em.fillRect(dx, dy, dw, dh);
+    em.fillStyle = rgbCss(pal.bot[0] * 0.6, pal.bot[1] * 0.6, pal.bot[2] * 0.6); em.globalAlpha = 0.45; em.fillRect(dx + 2, dy + 2, dw - 4, dh - 4); em.globalAlpha = 1;
+    // kick plate + handle
+    mp.fillStyle = '#141826'; mp.fillRect(dx, dy + dh - 20, dw, 20);
+    mp.fillStyle = '#c8ccd8'; mp.fillRect(dx + dw - 8, dy + dh * 0.5, 3, 18);
+  }
+  return { map: canvasTex(mc, { repeat: true, aniso: 4 }), emissive: canvasTex(ec, { repeat: true, aniso: 4 }) };
+}
+
+// ============================================================
+// BUILDING FACADES — PBR curtain-wall / deco / brick generators
+// Returns { map, emissive, detail } (detail = R height / G roughness / B metalness)
 // ============================================================
 const STYLE_DEFS = {
-  glassTeal:   { kind: 'glass', wall: '#0d2a3f', frame: '#07151f', glassA: '#5fc9d6', glassB: '#0e3d55', lit: 0.19, tint: 'warm' },
-  glassPurple: { kind: 'glass', wall: '#241540', frame: '#100a20', glassA: '#b463e6', glassB: '#2c1a60', lit: 0.20, tint: 'warm' },
-  glassBlue:   { kind: 'glass', wall: '#0f2350', frame: '#07122c', glassA: '#7eaee8', glassB: '#183a7a', lit: 0.18, tint: 'cool' },
-  glassRose:   { kind: 'glass', wall: '#431d3e', frame: '#1e0c1e', glassA: '#e07fb6', glassB: '#5e2454', lit: 0.21, tint: 'warm' },
-  darkObsidian:{ kind: 'glass', wall: '#14131f', frame: '#07070d', glassA: '#c864a2', glassB: '#232044', lit: 0.16, tint: 'neon' },
-  midnightBlue:{ kind: 'ribbon', wall: '#17203c', frame: '#0a1022', glassA: '#7db9e8', glassB: '#1f3b6e', lit: 0.18, tint: 'cool' },
-  decoCoral:   { kind: 'deco', wall: '#f56e6c', frame: '#ffe3d6', glassA: '#f4bc8a', glassB: '#55294a', lit: 0.30, tint: 'warm' },
-  decoMint:    { kind: 'deco', wall: '#5bd6bb', frame: '#ecfbf7', glassA: '#f2c58b', glassB: '#21505e', lit: 0.28, tint: 'warm' },
-  decoCream:   { kind: 'deco', wall: '#f1cfa4', frame: '#fff6ea', glassA: '#ecb571', glassB: '#48305a', lit: 0.30, tint: 'warm' },
-  pinkHotel:   { kind: 'deco', wall: '#f472b6', frame: '#ffeaf6', glassA: '#edc189', glassB: '#5a2860', lit: 0.31, tint: 'warm' },
-  brickRed:    { kind: 'brick', wall: '#7a3442', frame: '#3a1d27', glassA: '#89badf', glassB: '#272848', lit: 0.27, tint: 'warm' },
-  whiteModern: { kind: 'ribbon', wall: '#c9c4dd', frame: '#7e7c9c', glassA: '#eab77f', glassB: '#2a315c', lit: 0.22, tint: 'warm' },
+  glassTeal:   { kind: 'glass',  wall: '#0b2333', frame: '#1d2f3c', glassA: '#58bcd0', glassB: '#0f3a50', glassC: '#040e1a', lit: 0.17, tint: 'warm', accent: '#27f4ff' },
+  glassPurple: { kind: 'glass',  wall: '#1b1235', frame: '#2c2244', glassA: '#9a6ae0', glassB: '#301e63', glassC: '#0a0618', lit: 0.18, tint: 'warm', accent: '#ff4fa8' },
+  glassBlue:   { kind: 'glass',  wall: '#0d2148', frame: '#1c2d52', glassA: '#7fb6ee', glassB: '#1a3d80', glassC: '#050d24', lit: 0.16, tint: 'cool', accent: '#4fa8ff' },
+  glassRose:   { kind: 'glass',  wall: '#3a1735', frame: '#4a2446', glassA: '#f08fc0', glassB: '#602a5c', glassC: '#140616', lit: 0.19, tint: 'warm', accent: '#ff6fc4' },
+  darkObsidian:{ kind: 'glass',  wall: '#111019', frame: '#22202e', glassA: '#c26aa0', glassB: '#221f44', glassC: '#05050b', lit: 0.14, tint: 'neon', accent: '#ff6fc4' },
+  midnightBlue:{ kind: 'ribbon', wall: '#182340', frame: '#28365a', glassA: '#7fb9e8', glassB: '#1f3b6e', glassC: '#071126', lit: 0.17, tint: 'cool', accent: '#4fe6ff' },
+  decoCoral:   { kind: 'deco',   wall: '#f26b70', frame: '#ffe6da', glassA: '#ffd7a0', glassB: '#56294a', glassC: '#190b24', lit: 0.26, tint: 'warm', accent: '#ffd166' },
+  decoMint:    { kind: 'deco',   wall: '#4fd0b6', frame: '#effcf8', glassA: '#ffd8a0', glassB: '#236070', glassC: '#0a1a24', lit: 0.25, tint: 'warm', accent: '#27f4ff' },
+  decoCream:   { kind: 'deco',   wall: '#f0c898', frame: '#fff7ec', glassA: '#f5c07c', glassB: '#4c325e', glassC: '#1a1024', lit: 0.27, tint: 'warm', accent: '#ffb347' },
+  pinkHotel:   { kind: 'deco',   wall: '#f06cb4', frame: '#ffeaf6', glassA: '#ffd09a', glassB: '#5c2a66', glassC: '#1a0a20', lit: 0.28, tint: 'warm', accent: '#ff5fb8' },
+  brickRed:    { kind: 'brick',  wall: '#7a3442', frame: '#3a1d27', glassA: '#9cc8ea', glassB: '#2a2c54', glassC: '#0c0d20', lit: 0.24, tint: 'warm', accent: '#ffb347' },
+  whiteModern: { kind: 'ribbon', wall: '#c8c3da', frame: '#8d8aa8', glassA: '#ffc98a', glassB: '#26305e', glassC: '#0a1024', lit: 0.20, tint: 'warm', accent: '#ffd166' },
 };
+
+// shared glass panel renderer (used by all facade kinds)
+function drawGlassPanel(mp, em, dt, x, y, w, h, def, rnd, stateObj) {
+  const o = stateObj || {};
+  const ga = hexRgb(def.glassA), gb = hexRgb(def.glassB), gc = hexRgb(def.glassC || '#060b16');
+  const r = rnd();
+  const isLit = r < def.lit;
+  const tint = def.tint || 'warm';
+  if (isLit) {
+    const top = tint === 'cool' ? [214, 240, 255] : tint === 'neon' ? [255, 170, 232] : [255, 234, 184];
+    const bot = tint === 'cool' ? [110, 168, 242] : tint === 'neon' ? [120, 62, 200] : [255, 146, 88];
+    const bright = 0.58 + rnd() * 0.42;
+    const cT = top.map((v) => v * bright), cB = bot.map((v) => v * bright);
+    const mg = mp.createLinearGradient(x, y, x, y + h);
+    mg.addColorStop(0, rgbCss(cT[0] * 0.82, cT[1] * 0.82, cT[2] * 0.82));
+    mg.addColorStop(0.55, rgbCss((cT[0] + cB[0]) / 2, (cT[1] + cB[1]) / 2, (cT[2] + cB[2]) / 2));
+    mg.addColorStop(1, rgbCss(cB[0] * 0.85, cB[1] * 0.85, cB[2] * 0.85));
+    mp.fillStyle = mg; mp.fillRect(x, y, w, h);
+    const eg = em.createLinearGradient(x, y, x, y + h);
+    eg.addColorStop(0, rgbCss(cT[0], cT[1], cT[2]));
+    eg.addColorStop(0.55, rgbCss((cT[0] + cB[0]) / 2, (cT[1] + cB[1]) / 2, (cT[2] + cB[2]) / 2));
+    eg.addColorStop(1, rgbCss(cB[0], cB[1], cB[2]));
+    em.fillStyle = eg; em.fillRect(x, y, w, h);
+    // ceiling light strip near the top (brightest point)
+    em.fillStyle = 'rgba(255,252,238,0.92)'; em.fillRect(x + w * 0.12, y + 1.5, w * (0.45 + rnd() * 0.35), Math.max(2, h * 0.07));
+    mp.fillStyle = 'rgba(255,250,235,0.65)'; mp.fillRect(x + w * 0.12, y + 1.5, w * 0.6, Math.max(2, h * 0.06));
+    // blinds on some lit windows
+    if (rnd() < 0.45) {
+      const bh = h * (0.22 + rnd() * 0.4);
+      mp.fillStyle = 'rgba(70,45,30,0.25)'; mp.fillRect(x, y, w, bh);
+      em.fillStyle = 'rgba(20,8,0,0.42)'; em.fillRect(x, y, w, bh);
+      for (let yy = y + 2; yy < y + bh; yy += 3) { mp.fillStyle = 'rgba(30,18,12,0.28)'; mp.fillRect(x, yy, w, 1); em.fillStyle = 'rgba(0,0,0,0.35)'; em.fillRect(x, yy, w, 1); }
+    }
+    // curtains on one side
+    if (rnd() < 0.35) {
+      const cw = w * (0.24 + rnd() * 0.2), left = rnd() < 0.5;
+      const cx = left ? x : x + w - cw;
+      mp.fillStyle = `rgba(225,205,185,${0.28 + rnd() * 0.2})`; mp.fillRect(cx, y, cw, h);
+      em.fillStyle = 'rgba(0,0,0,0.50)'; em.fillRect(cx, y, cw, h);
+      for (let k = 1; k < 4; k++) { em.fillStyle = 'rgba(0,0,0,0.28)'; em.fillRect(cx + cw * k / 4, y, 1.5, h); }
+    }
+    // furniture / people silhouettes
+    const silN = 1 + Math.floor(rnd() * 3);
+    for (let k = 0; k < silN; k++) {
+      const sw = w * (0.12 + rnd() * 0.2), sh = h * (0.22 + rnd() * 0.35);
+      const sx = x + w * (0.08 + rnd() * 0.65), sy = y + h - sh;
+      mp.fillStyle = 'rgba(30,16,24,0.42)'; mp.fillRect(sx, sy, sw, sh);
+      em.fillStyle = 'rgba(0,0,0,0.55)'; em.fillRect(sx, sy, sw, sh);
+      if (rnd() < 0.4) { // lamp glow dot
+        em.fillStyle = 'rgba(255,255,225,0.9)'; em.beginPath(); em.arc(sx + sw * 0.5, sy - 2, Math.max(1.3, w * 0.07), 0, Math.PI * 2); em.fill();
+      }
+    }
+    // mullion frame shadow inside the glass
+    em.fillStyle = 'rgba(0,0,0,0.32)'; em.fillRect(x, y, 1.6, h); em.fillRect(x, y, w, 1.4);
+    dt.fillStyle = detCss(48, 52, 64); dt.fillRect(x, y, w, h); // lit glass slightly rough, less mirror
+  } else {
+    // reflective dark glass: sky gradient + diagonal sheen + interior hints
+    const mg = mp.createLinearGradient(x, y, x + w * 0.55, y + h);
+    const top = mixRgb(ga, [235, 245, 255], 0.22);
+    const mid = gb;
+    mg.addColorStop(0, rgbCss(top[0], top[1], top[2]));
+    mg.addColorStop(0.42, rgbCss(mid[0], mid[1], mid[2]));
+    mg.addColorStop(1, rgbCss(gc[0], gc[1], gc[2]));
+    mp.fillStyle = mg; mp.fillRect(x, y, w, h);
+    // diagonal reflection streak
+    mp.save(); mp.beginPath(); mp.rect(x, y, w, h); mp.clip();
+    const bandY = y + h * (0.15 + rnd() * 0.55), bandW = h * (0.16 + rnd() * 0.2);
+    const sr = (190 + rnd() * 40) | 0, sg2 = (215 + rnd() * 30) | 0, sb = 255;
+    mp.fillStyle = `rgba(${sr},${sg2},${sb},${0.08 + rnd() * 0.14})`;
+    mp.beginPath(); mp.moveTo(x, bandY); mp.lineTo(x + w, bandY - bandW * 0.9); mp.lineTo(x + w, bandY - bandW * 0.9 + bandW); mp.lineTo(x, bandY + bandW); mp.closePath(); mp.fill();
+    // interior depth hints: curtains / partial blinds
+    if (rnd() < 0.3) {
+      const cw = w * (0.2 + rnd() * 0.25), left = rnd() < 0.5, cx = left ? x : x + w - cw;
+      mp.fillStyle = 'rgba(190,215,240,0.07)'; mp.fillRect(cx, y, cw, h);
+      for (let k = 1; k < 4; k++) { mp.fillStyle = 'rgba(10,18,30,0.16)'; mp.fillRect(cx + cw * k / 4, y, 1.2, h); }
+    } else if (rnd() < 0.25) {
+      const bh = h * (0.2 + rnd() * 0.3);
+      mp.fillStyle = 'rgba(170,195,225,0.08)'; mp.fillRect(x, y, w, bh);
+      for (let yy = y + 2; yy < y + bh; yy += 3) { mp.fillStyle = 'rgba(8,14,26,0.18)'; mp.fillRect(x, yy, w, 1); }
+    }
+    if (rnd() < 0.10) { // faint interior glow deep inside
+      mp.fillStyle = 'rgba(255,190,120,0.10)'; mp.fillRect(x + w * 0.2, y + h * 0.45, w * 0.6, h * 0.5);
+    }
+    mp.restore();
+    dt.fillStyle = detCss(44, 16, 176); dt.fillRect(x, y, w, h); // mirror glass: roughness .06, metal .69
+  }
+  // glass inner edge bevel
+  dt.fillStyle = detCss(120, 40, 150); dt.fillRect(x, y, 1.2, h); dt.fillRect(x, y, w, 1.2);
+}
+
+export function makeCurtainWallMaps(def, seed = 1) {
+  const S = 512, N = 8, CELL = S / N;
+  const rnd = rngFrom(700 + seed * 37);
+  const { c, g } = mk(S, S);
+  const { c: ec, g: eg } = mk(S, S);
+  const { c: dc, g: dg } = mk(S, S);
+  const kind = def.kind || 'glass';
+  const wall = hexRgb(def.wall), frame = hexRgb(def.frame);
+
+  // ---------- background (wall / frame base)
+  if (kind === 'glass') {
+    const bg = g.createLinearGradient(0, 0, 0, S);
+    bg.addColorStop(0, cssHex(frame.map((v) => Math.min(255, v * 1.12))));
+    bg.addColorStop(0.5, cssHex(frame));
+    bg.addColorStop(1, cssHex(frame.map((v) => v * 0.82)));
+    g.fillStyle = bg; g.fillRect(0, 0, S, S);
+    detRect(dg, 0, 0, S, S, 205, 96, 205); // aluminum frame: raised, semi-rough, metallic
+  } else if (kind === 'ribbon') {
+    const bg = g.createLinearGradient(0, 0, 0, S);
+    bg.addColorStop(0, cssHex(wall.map((v) => Math.min(255, v * 1.08))));
+    bg.addColorStop(0.5, cssHex(wall));
+    bg.addColorStop(1, cssHex(wall.map((v) => v * 0.86)));
+    g.fillStyle = bg; g.fillRect(0, 0, S, S);
+    detRect(dg, 0, 0, S, S, 150, 212, 14);
+    // vertical weathering drips & panel seams
+    for (let i = 0; i < 26; i++) {
+      const x = rnd() * S, y = rnd() * S * 0.5, h = 40 + rnd() * 150;
+      const gr = g.createLinearGradient(0, y, 0, y + h);
+      gr.addColorStop(0, 'rgba(20,16,34,0.18)'); gr.addColorStop(1, 'rgba(20,16,34,0)');
+      g.fillStyle = gr; g.fillRect(x, y, 2 + rnd() * 6, h);
+    }
+    for (let k = 0; k <= 8; k++) { g.fillStyle = 'rgba(16,14,30,0.28)'; g.fillRect(0, k * CELL, S, 1.5); }
+    for (let k = 0; k <= 4; k++) { g.fillStyle = 'rgba(16,14,30,0.22)'; g.fillRect(k * CELL * 2, 0, 1.5, S); }
+  } else if (kind === 'deco') {
+    const bg = g.createLinearGradient(0, 0, 0, S);
+    bg.addColorStop(0, cssHex(wall.map((v) => Math.min(255, v * 1.06))));
+    bg.addColorStop(0.5, cssHex(wall));
+    bg.addColorStop(1, cssHex(wall.map((v) => v * 0.88)));
+    g.fillStyle = bg; g.fillRect(0, 0, S, S);
+    detRect(dg, 0, 0, S, S, 155, 220, 8); // pastel stucco
+    // stucco micro grain + subtle tonal washes
+    for (let i = 0; i < 2400; i++) {
+      const x = rnd() * S, y = rnd() * S, l = rnd() < 0.5;
+      g.fillStyle = l ? 'rgba(255,255,255,0.045)' : 'rgba(60,24,60,0.05)';
+      g.fillRect(x, y, 1.6, 1.6);
+    }
+    for (let i = 0; i < 10; i++) {
+      const px = rnd() * S, py = rnd() * S, pr = 30 + rnd() * 60;
+      const gr = g.createRadialGradient(px, py, 1, px, py, pr);
+      gr.addColorStop(0, rnd() < 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(80,30,70,0.07)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = gr; g.fillRect(px - pr, py - pr, pr * 2, pr * 2);
+    }
+  } else { // brick
+    g.fillStyle = '#3a2630'; g.fillRect(0, 0, S, S);
+    detRect(dg, 0, 0, S, S, 80, 236, 4); // mortar
+    const bh = 8, bw = 16;
+    for (let row = 0; row < S / bh; row++) {
+      const off = (row % 2) * (bw / 2);
+      for (let x = -bw; x < S + bw; x += bw) {
+        const v = 0.82 + rnd() * 0.36;
+        const col = [Math.min(255, wall[0] * v), Math.min(255, wall[1] * v), Math.min(255, wall[2] * v)];
+        g.fillStyle = cssHex(col); g.fillRect(x + off + 1, row * bh + 1, bw - 1.6, bh - 1.6);
+        g.fillStyle = 'rgba(255,220,210,0.06)'; g.fillRect(x + off + 1, row * bh + 1, bw - 2, 1);
+        dg.fillStyle = detCss(128 + rnd() * 50, 226, 5); dg.fillRect(x + off + 1, row * bh + 1, bw - 1.6, bh - 1.6);
+      }
+    }
+    // soot gradient at the top of the tile
+    const soot = g.createLinearGradient(0, 0, 0, 60);
+    soot.addColorStop(0, 'rgba(10,6,12,0.35)'); soot.addColorStop(1, 'rgba(10,6,12,0)');
+    g.fillStyle = soot; g.fillRect(0, 0, S, 60);
+  }
+  eg.fillStyle = '#000'; eg.fillRect(0, 0, S, S);
+
+  // ---------- cells
+  for (let row = 0; row < N; row++) {
+    for (let col = 0; col < N; col++) {
+      const x = col * CELL, y = row * CELL;
+      if (kind === 'glass') {
+        // spandrel band
+        const spH = 10;
+        const sg = g.createLinearGradient(0, y, 0, y + spH);
+        sg.addColorStop(0, cssHex(mixRgb(frame, [180, 200, 225], 0.22)));
+        sg.addColorStop(0.45, cssHex(wall));
+        sg.addColorStop(1, cssHex(wall.map((v) => v * 0.7)));
+        g.fillStyle = sg; g.fillRect(x, y, CELL, spH);
+        g.fillStyle = 'rgba(200,225,255,0.14)'; g.fillRect(x, y, CELL, 1);
+        g.fillStyle = 'rgba(0,0,0,0.45)'; g.fillRect(x, y + spH, CELL, 1.5);
+        detRect(dg, x, y, CELL, spH, 172, 108, 210); // metal spandrel
+        // glass bay
+        const gx = x + 4, gy = y + spH + 1.5, gw = CELL - 8, gh = CELL - spH - 6;
+        drawGlassPanel(g, eg, dg, gx, gy, gw, gh, def, rnd);
+        // thin center sub-mullion
+        g.fillStyle = cssHex(frame.map((v) => Math.min(255, v * 1.25))); g.fillRect(x + CELL / 2 - 1, gy, 2, gh);
+        detRect(dg, x + CELL / 2 - 1, gy, 2, gh, 240, 92, 215);
+        // vertical mullion light edge
+        g.fillStyle = 'rgba(190,220,255,0.16)'; g.fillRect(x + 4, gy, 1.2, gh);
+        if (rnd() < 0.14) { // random window blind lowered outside the glass
+          const bh = gh * (0.25 + rnd() * 0.3);
+          g.fillStyle = 'rgba(30,40,55,0.35)'; g.fillRect(gx, gy, gw, bh);
+        }
+      } else if (kind === 'ribbon') {
+        // wall base is already painted; add sill highlight + shadow
+        const wy0 = y + 15, wh = 27, wx0 = x + 4, ww = CELL - 8;
+        g.fillStyle = 'rgba(255,255,255,0.16)'; g.fillRect(x, wy0 - 3, CELL, 1.6);
+        g.fillStyle = 'rgba(0,0,0,0.32)'; g.fillRect(x, wy0 + wh + 2, CELL, 2);
+        // frame
+        g.fillStyle = cssHex(frame); g.fillRect(wx0 - 2, wy0 - 2, ww + 4, wh + 4);
+        detRect(dg, wx0 - 2, wy0 - 2, ww + 4, wh + 4, 228, 96, 190);
+        drawGlassPanel(g, eg, dg, wx0, wy0, ww, wh, def, rnd);
+        // mullions
+        g.fillStyle = cssHex(frame); g.fillRect(x + CELL / 2 - 1.5, wy0, 3, wh);
+        detRect(dg, x + CELL / 2 - 1.5, wy0, 3, wh, 232, 96, 195);
+        // window sill
+        g.fillStyle = 'rgba(235,230,245,0.30)'; g.fillRect(x + 2, wy0 + wh + 2, CELL - 4, 2.2);
+      } else if (kind === 'deco') {
+        // horizontal ledge at the top of the cell
+        const ledge = hexRgb(def.frame);
+        g.fillStyle = cssHex(ledge); g.fillRect(x, y, CELL, 6);
+        g.fillStyle = 'rgba(255,255,255,0.35)'; g.fillRect(x, y, CELL, 1.5);
+        g.fillStyle = 'rgba(40,14,50,0.30)'; g.fillRect(x, y + 6, CELL, 2.4);
+        detRect(dg, x, y, CELL, 6, 232, 150, 6);
+        // deco pilasters on cell borders (fake relief)
+        g.fillStyle = 'rgba(255,255,255,0.10)'; g.fillRect(x, y + 8, 4, CELL - 8);
+        g.fillStyle = 'rgba(50,18,60,0.16)'; g.fillRect(x + CELL - 4, y + 8, 4, CELL - 8);
+        detRect(dg, x, y + 8, 4, CELL - 8, 186, 210, 6);
+        // window
+        const fw = 4, ww = 24, wh = 38, wx0 = x + (CELL - ww) / 2, wy0 = y + 13;
+        g.fillStyle = cssHex(ledge); g.fillRect(wx0 - fw, wy0 - fw, ww + fw * 2, wh + fw * 2);
+        detRect(dg, wx0 - fw, wy0 - fw, ww + fw * 2, wh + fw * 2, 235, 150, 4);
+        drawGlassPanel(g, eg, dg, wx0, wy0, ww, wh, def, rnd);
+        g.fillStyle = cssHex(ledge); g.fillRect(x + CELL / 2 - 1.2, wy0, 2.4, wh);
+        g.fillRect(wx0, wy0 + wh * 0.36, ww, 2);
+        // sill
+        g.fillStyle = cssHex(ledge); g.fillRect(x + 12, wy0 + wh + fw, CELL - 24, 3.4);
+        g.fillStyle = 'rgba(40,16,50,0.28)'; g.fillRect(x + 12, wy0 + wh + fw + 3.4, CELL - 24, 2);
+        detRect(dg, x + 12, wy0 + wh + fw, CELL - 24, 3.4, 238, 150, 4);
+        // optional striped awning
+        if (rnd() < 0.15) {
+          const cols2 = [['#ff7a6b', '#fff1e6'], ['#34c9b8', '#f0fffb'], ['#ffd166', '#fff6da'], ['#ff5fb8', '#ffeaf6']][Math.floor(rnd() * 4)];
+          for (let k = 0; k < 5; k++) {
+            g.fillStyle = cols2[k % 2];
+            g.fillRect(x + 13 + k * 7.6, wy0 - 10, 7.6, 8);
+          }
+          g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(x + 13, wy0 - 2.5, 38, 2);
+          detRect(dg, x + 13, wy0 - 10, 38, 8, 225, 190, 4);
+        }
+      } else { // brick
+        // stone lintel & sill
+        const stone = [214, 200, 186];
+        g.fillStyle = cssHex(stone); g.fillRect(x + 12, y + 4, 40, 7);
+        g.fillStyle = 'rgba(0,0,0,0.30)'; g.fillRect(x + 12, y + 11, 40, 2);
+        g.fillStyle = cssHex(stone); g.fillRect(x + 10, y + 57, 44, 4.5);
+        g.fillStyle = 'rgba(0,0,0,0.32)'; g.fillRect(x + 10, y + 61.5, 44, 2);
+        detRect(dg, x + 12, y + 4, 40, 7, 228, 195, 5);
+        detRect(dg, x + 10, y + 57, 44, 4.5, 228, 195, 5);
+        // window frame
+        g.fillStyle = cssHex(mixRgb(frame, [230, 225, 220], 0.15)); g.fillRect(x + 15, y + 13, 34, 44);
+        detRect(dg, x + 15, y + 13, 34, 44, 226, 110, 170);
+        drawGlassPanel(g, eg, dg, x + 19, y + 17, 26, 36, def, rnd);
+        g.fillStyle = cssHex(frame); g.fillRect(x + CELL / 2 - 1.6, y + 17, 3.2, 36); g.fillRect(x + 19, y + 35, 26, 2);
+        detRect(dg, x + CELL / 2 - 1.6, y + 17, 3.2, 36, 230, 110, 170);
+      }
+    }
+  }
+
+  // ---------- emissive neon accents on glass / ribbon (vertical light column + floor lines)
+  if (kind === 'glass' || kind === 'ribbon') {
+    const ac = def.accent || '#27f4ff';
+    const col = (seed * 3) % N;
+    eg.save(); eg.shadowColor = ac; eg.shadowBlur = 12; eg.fillStyle = ac;
+    eg.globalAlpha = 0.7; eg.fillRect(col * CELL + CELL - 6, 0, 2.6, S);
+    eg.globalAlpha = 0.35; eg.fillRect(0, (seed % 4) * CELL * 2 + 8, S, 1.4);
+    eg.restore();
+  } else {
+    // a few tiny neon/TV flickers inside windows
+    const ac = def.accent || '#ffd166';
+    eg.save(); eg.fillStyle = ac; eg.globalAlpha = 0.5;
+    for (let i = 0; i < 5; i++) eg.fillRect(rnd() * S, rnd() * S, 4 + rnd() * 6, 3 + rnd() * 4);
+    eg.restore();
+  }
+
+  const map = canvasTex(c);
+  const emissive = canvasTex(ec);
+  const detail = canvasTex(dc, { srgb: false });
+  return { map, emissive, detail };
+}
 
 export function makeFacadeTextures() {
   const out = {};
-  let styleIdx = 0;
+  let idx = 0;
   for (const [id, def] of Object.entries(STYLE_DEFS)) {
-    styleIdx++;
-    const S = 512, CELL = 64;
-    const { c, g } = mk(S, S);
-    const { c: ec, g: eg } = mk(S, S);
-    eg.fillStyle = '#000'; eg.fillRect(0, 0, S, S);
-    const rnd = rngFrom(700 + styleIdx * 37);
-    // wall base
-    const wallGrad = g.createLinearGradient(0, 0, 0, S);
-    wallGrad.addColorStop(0, hexStr(shade(parseInt(def.wall.slice(1), 16), 0.06)));
-    wallGrad.addColorStop(1, hexStr(shade(parseInt(def.wall.slice(1), 16), -0.08)));
-    g.fillStyle = wallGrad; g.fillRect(0, 0, S, S);
-    eg.fillStyle = '#000'; eg.fillRect(0, 0, S, S);
-
-    for (let row = 0; row < 8; row++) {
-      for (let col = 0; col < 8; col++) {
-        const x = col * CELL, y = row * CELL;
-        const lit = rnd() < def.lit;
-        if (def.kind === 'glass') {
-          // full glass curtain wall panel with mullions
-          g.fillStyle = def.frame; g.fillRect(x, y, CELL, CELL);
-          const gx = x + 3, gy = y + 3, gw = CELL - 6, gh = CELL - 6;
-          const wg = g.createLinearGradient(gx, gy, gx + gw, gy + gh);
-          if (lit && rnd() < 0.72) {
-            const warm = def.tint === 'cool' ? ['#bfe9ff', '#5b8fd6'] : ['#ffe7b0', '#ff9c63'];
-            wg.addColorStop(0, def.tint === 'neon' ? '#ff8ad0' : warm[0]); wg.addColorStop(1, def.tint === 'neon' ? '#5a2f9e' : warm[1]);
-            g.fillStyle = wg; g.fillRect(gx, gy, gw, gh);
-            // interior silhouettes
-            if (rnd() < 0.5) { g.fillStyle = 'rgba(40,16,50,0.32)'; g.fillRect(gx + gw * 0.15, gy + gh * 0.55, gw * 0.22, gh * 0.45); }
-            if (rnd() < 0.35) { g.fillStyle = 'rgba(20,10,30,0.35)'; g.fillRect(gx + gw * 0.6, gy + gh * 0.48, gw * 0.16, gh * 0.52); }
-            eg.fillStyle = def.tint === 'cool' ? '#9fd8ff' : (def.tint === 'neon' ? '#ff6fc4' : '#ffc27a');
-            eg.fillRect(gx, gy, gw, gh);
-            eg.fillStyle = 'rgba(0,0,0,0.22)'; eg.fillRect(gx, gy + gh * 0.55, gw, gh * 0.45);
-          } else {
-            wg.addColorStop(0, def.glassA); wg.addColorStop(0.48, def.glassB); wg.addColorStop(1, '#0a1226');
-            g.fillStyle = wg; g.fillRect(gx, gy, gw, gh);
-            // sunset reflection streak
-            g.save(); g.beginPath(); g.rect(gx, gy, gw, gh); g.clip();
-            g.fillStyle = 'rgba(255,180,190,0.16)'; g.beginPath();
-            g.moveTo(gx, gy + gh * 0.28); g.lineTo(gx + gw, gy + gh * 0.02); g.lineTo(gx + gw, gy + gh * 0.24); g.lineTo(gx, gy + gh * 0.54); g.closePath(); g.fill();
-            g.restore();
-          }
-          // mullion center line
-          g.fillStyle = 'rgba(4,8,16,0.6)'; g.fillRect(x + CELL / 2 - 1, y + 3, 2, CELL - 6);
-          g.fillStyle = 'rgba(255,255,255,0.06)'; g.fillRect(x + 3, y + CELL / 2 - 1, CELL - 6, 1.5);
-        } else if (def.kind === 'deco') {
-          // pastel masonry hotel with tall windows, white ledges
-          g.fillStyle = def.frame; g.fillRect(x + 12, y + 8, CELL - 24, CELL - 16);
-          const gx = x + 16, gy = y + 12, gw = CELL - 32, gh = CELL - 26;
-          if (lit) {
-            const wg = g.createLinearGradient(gx, gy, gx, gy + gh);
-            wg.addColorStop(0, '#fff0bd'); wg.addColorStop(0.6, def.glassA); wg.addColorStop(1, '#ff8f62');
-            g.fillStyle = wg; g.fillRect(gx, gy, gw, gh);
-            eg.fillStyle = '#ffd18b'; eg.fillRect(gx, gy, gw, gh);
-            eg.fillStyle = 'rgba(0,0,0,0.18)'; eg.fillRect(gx, gy + gh * 0.62, gw, gh * 0.38);
-          } else {
-            const wg = g.createLinearGradient(gx, gy, gx, gy + gh);
-            wg.addColorStop(0, def.glassA); wg.addColorStop(0.5, def.glassB); wg.addColorStop(1, '#1a1c3a');
-            g.fillStyle = wg; g.fillRect(gx, gy, gw, gh);
-            g.fillStyle = 'rgba(255,255,255,0.12)'; g.fillRect(gx, gy, gw * 0.35, gh);
-          }
-          // mullions
-          g.fillStyle = def.frame; g.fillRect(x + CELL / 2 - 2, gy, 4, gh); g.fillRect(gx, gy + gh * 0.48, gw, 3);
-          // ledge
-          g.fillStyle = 'rgba(255,255,255,0.55)'; g.fillRect(x + 4, y + CELL - 10, CELL - 8, 5);
-          g.fillStyle = 'rgba(60,20,60,0.25)'; g.fillRect(x + 4, y + CELL - 5, CELL - 8, 3);
-        } else if (def.kind === 'brick') {
-          g.fillStyle = 'rgba(40,14,22,0.35)'; g.fillRect(x + 12, y + 10, CELL - 24, CELL - 20);
-          const gx = x + 15, gy = y + 13, gw = CELL - 30, gh = CELL - 26;
-          if (lit) {
-            const wg = g.createLinearGradient(gx, gy, gx, gy + gh);
-            wg.addColorStop(0, '#ffedb5'); wg.addColorStop(1, '#ff9a58');
-            g.fillStyle = wg; g.fillRect(gx, gy, gw, gh);
-            eg.fillStyle = '#ffc47d'; eg.fillRect(gx, gy, gw, gh);
-          } else {
-            const wg = g.createLinearGradient(gx, gy, gx, gy + gh);
-            wg.addColorStop(0, def.glassA); wg.addColorStop(0.6, def.glassB); wg.addColorStop(1, '#12142c');
-            g.fillStyle = wg; g.fillRect(gx, gy, gw, gh);
-          }
-          g.fillStyle = def.frame; g.fillRect(x + CELL / 2 - 2, gy, 4, gh); g.fillRect(gx, gy + gh * 0.5, gw, 3);
-          g.fillStyle = 'rgba(255,230,210,0.35)'; g.fillRect(x + 10, y + CELL - 8, CELL - 20, 4);
-        } else { // ribbon windows
-          const ribbonH = 34, yy = y + 14;
-          g.fillStyle = def.frame; g.fillRect(x + 4, yy, CELL - 8, ribbonH);
-          const litCell = rnd() < def.lit;
-          const wg = g.createLinearGradient(x + 8, yy, x + CELL - 8, yy + ribbonH);
-          if (litCell) { wg.addColorStop(0, '#ffdba4'); wg.addColorStop(1, '#ff995c'); }
-          else { wg.addColorStop(0, def.glassA); wg.addColorStop(1, def.glassB); }
-          g.fillStyle = wg; g.fillRect(x + 8, yy + 4, CELL - 16, ribbonH - 8);
-          if (litCell) { eg.fillStyle = '#ffc78a'; eg.fillRect(x + 8, yy + 4, CELL - 16, ribbonH - 8); }
-          g.fillStyle = def.frame; g.fillRect(x + CELL / 2 - 2, yy + 4, 4, ribbonH - 8);
-          // balcony rail
-          g.fillStyle = 'rgba(255,255,255,0.22)'; g.fillRect(x + 2, y + 52, CELL - 4, 3);
-          g.fillStyle = 'rgba(10,10,24,0.35)'; g.fillRect(x + 2, y + 55, CELL - 4, 3);
-        }
-      }
-      if (def.kind === 'brick') {
-        // horizontal mortar bands on top
-        g.fillStyle = 'rgba(30,12,18,0.22)'; g.fillRect(0, row * CELL, S, 2);
-      }
-    }
-    // a few emissive neon accents per tile (subtle vertical strip)
-    const accentCols = ['#ff5fb0', '#27f4ff', '#ffe066'];
-    const ac = accentCols[styleIdx % 3];
-    eg.globalAlpha = 0.55; eg.fillStyle = ac;
-    for (let row = 0; row < 8; row++) eg.fillRect((styleIdx * 7 % 8) * CELL + 61, row * CELL + 6, 2.5, CELL - 12);
-    eg.globalAlpha = 1;
-    out[id] = { map: canvasTex(c), emissive: canvasTex(ec) };
+    idx++;
+    out[id] = makeCurtainWallMaps(def, idx);
   }
   return out;
 }
+export { STYLE_DEFS };
 
 // Neon text sign on transparent background
 export function makeSignTexture(text, colorHex, opts = {}) {
@@ -342,8 +889,8 @@ export function makeSignTexture(text, colorHex, opts = {}) {
   }
   // glow passes
   g.shadowColor = col;
-  for (const blur of [26, 14, 6]) {
-    g.shadowBlur = blur; g.fillStyle = col; g.globalAlpha = blur === 6 ? 1 : 0.55;
+  for (const blur of [30, 16, 7]) {
+    g.shadowBlur = blur; g.fillStyle = col; g.globalAlpha = blur === 7 ? 1 : 0.6;
     g.fillText(text, W / 2, H / 2 + 2, W - 34);
   }
   g.shadowBlur = 0;

@@ -1,4 +1,4 @@
-# VANTA v2 · NOVA CITY Layout & Overlap Audit (v2.0)
+# VANTA v2.5 · NOVA CITY Layout & Overlap Audit (v2.0 layout, re-verified in v2.5)
 
 Deterministic layout audit (`auditLayout()` in `js/layout.js`) runs in the browser on every boot and is exposed at `window.__vice.audit`. Final machine-readable QA copy: `work/vanta_v2_qa.json` (key `audit`).
 

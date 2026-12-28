@@ -1,10 +1,22 @@
-# VANTA v2 — NOVA CITY 3D Open-World City
+# VANTA v2.5 — NOVA CITY 3D Open-World City
 
 Miami / LA sunset beach + expanded **NOVA CITY** downtown skyline open-world driving game. Pure HTML/CSS/JS with vendored Three.js r160 — no build step, served as static files from GitHub Pages.
 
 Live: https://sanghozzang1026.github.io/Hand/vice-city/
 
 > v2.0은 v1.2의 해변·보드워크·스카이라인·7인 3D 캐스트·8종 차량·14개 랜드마크·스트릿 소품·자유 미션 3종·`force-landscape` 모바일 회전을 **그대로 보존**한 채, 아래 대규모 모듈을 바로 그 위에 통합한 업그레이드입니다.
+
+> **v2.5 그래픽 대수술** — 위 기능·레이아웃·겹침 0건(`auditLayout()` 542,086검사 그대로)을 **손대지 않고 보존**한 채 렌더링 파이프라인만 전면 교체:
+> - **동적 PMREM 환경 반사**: 하늘 그라데이션·태양 원반·수평선 노을·도시 글로우가 담긴 `scene.environment`를 시간/날씨/계절 변화에 맞춰 **스로틀(≥0.65s, 시그니처 변화 시에만) 재베이킹** → 통유리·차량 페인트·젖은 도로가 실제 하늘을 반사. `ACESFilmicToneMapping` 노출을 일출·낮·골든아워·야간·폭풍에 연동하고, 키 태양광 + 헤미스피어 + 쿨 필 + 반대편 **림라이트**의 4광 구조로 대비 강화.
+> - **하늘·구름**: 도메인 워프 FBM 적운 덱(태양이 닿는 밝은 윗면/그늘진 아랫면·실버라이닝) + 권운 스트레이크 + 수평선 골든 글로우 밴드 + 16장 빌보드 구름 스프라이트 레이어 + 태양/달 글로우 스프라이트.
+> - **PBR 통유리 마천루**: `textures.js`에 알루미늄 멀리언·스팬드럴·깊은 블루/틸 유리·블라인드/커튼/실내 실루엣·따뜻한 실내등이 들어간 커튼월 생성기(`makeCurtainWallMaps`) 추가 → 기존 117개 건물 12스타일 + 다운타운 29타워 전면 교체. 스타일별 `map / emissive / detail(R=height·G=roughness·B=metalness)`로 bumpMap·roughnessMap·metalnessMap을 묶어 유리(거울 반사)·콘크리트·벽돌·데코 스투코를 구분. 옥상 **파라펫**, **빨간 항공 장애등(점멸)**, 간판/크라운 **네온 글로우**, 1층 **쇼윈도 스트립(인스턴스 1콜)+어닝(1콜)** 추가.
+> - **PBR 아스팔트 & 젖은 도로**: 512px 절차적 아스팔트(골재·균열·타르 패치·타이어 자국·맨홀) + dry/wet 2종 detail 맵(마른 날엔 깨끗한 그레인, `wetness`가 임계치를 넘으면 거울 같은 웅덩이 패치 0.05 roughness/0.9 metalness 맵으로 교체). 보도블록 타일 이음매·per-tile 높낮이·석회립(curb) 스트립, 보드워크 플랭크 PBR, 비/뇌우 시 **가로등·간판 반사 스트릭**(애디티브 인스턴스) + 웅덩이 34곳. `wetness`에 따른 roughness/metalness/envMapIntensity 변화는 v2.0 계약 그대로 유지.
+> - **다층 글로우(가짜 셀렉티브 블룸)**: 가로등 **볼류메트릭 라이트 콘**(인스턴스 130개), 2겹 램프 글로우(코어 + 와이드 할로), 지면 라이트 풀, 건물 크라운/간판 네온 할로 포인트, 차량 **헤드라이트 원뿔 빔 + 지면 라이트 풀 + DRL/테일 스프라이트**, 슈퍼카 언더글로우, 시네마틱 비네트(2차 CSS 그라데이션). EffectComposer/UnrealBloom 미사용 — SwiftShader/iOS에서도 WebGL 에러 0건인 가벼운 애디티브 레이어만 사용.
+> - **캐릭터·NPC**: 100인 시민·7인 캐스트 모델을 로프트 토르소·델토이드·팔꿈치/무릎 관절·테이퍼 팔다리·스니커즈·턱선/코/귀/눈썹/눈(흰자·동공)/입술/선글라스 프레임·레이어드 헤어로 재조형, 옷감 PBR(가죽 leather roughness 0.34 ↔ 데님/면 0.84) 적용. 발밑 **소프트 컨택트 섀도**(라디얼 그라데이션)로 전 캐릭터 접지. 리지드 파트는 머티리얼별 `mergePartsGeo` 배칭으로 NPC 1인당 드로우콜을 대폭 절감(HIGH 드로우콜 562→578). 발 위치를 지면에 정렬(기존 0.13m 부유 수정), 기존 `overlaps: 0`·캐스트 좌표계·애니메이션 API 보존.
+> - **차량 8종**: 자동차 페인트 `MeshPhysicalMaterial`(clearcoat 1.0 / roughness 0.22 / envMapIntensity 1.85), 틴티드 리플렉티브 유리(clearcoat, envMapIntensity 2.2), 메탈 디테일/휠 업그레이드, 헤드라이트 빔·지면 풀·테일 글로우 야간 강화.
+> - 캐시버스팅 `styles.css?v=2.5` / `js/main.js?v=2.5`, 타이틀·매니페스트·토스트 `v2.5` 표기.
+>
+> **v2.5 검증**: `git` 커밋 후 Playwright 재검증 — `auditLayout()` **0 overlaps / 542,086 checks**, QA 요약 18/18 `true`(콘솔·페이지 에러 0, 모바일 `force-landscape` 포함), 드로우콜 LOW 561 / MEDIUM 571 / HIGH 578 / ULTRA 843 (v2.0: 545/555/562/764), 삼각형 ~627k, 텍스처 58(2MB 이하 캔버스 절차 생성·외부 이미지 0). 스크린샷: `downloads/vanta-v25-{title,downtown-day,sunset-city,night-rain,car,npcs}.png`.
 
 ## Features (v2.0)
 

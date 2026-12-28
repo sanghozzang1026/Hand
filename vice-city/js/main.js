@@ -11,7 +11,7 @@ import { LOCATIONS, buildLandmarkSystem } from './locations.js';
 import {
   makeCar, syncCarMesh, stepCarPhysics, collideCars, updateTrafficCar, stepPoliceCar, carCircles, normalizeAngle,
 } from './cars.js';
-import { initVehicleAssets } from './car_models.js';
+import { initVehicleAssets, setVehicleEnv } from './car_models.js';
 import { createMarkerSystem } from './markers.js';
 import { createFX } from './fx.js';
 import { GameAudio } from './audio.js';
@@ -1212,6 +1212,7 @@ function stepGame(dt, opt = {}) {
 
 // ---------------------------------------------------------------- scene sync / audio / camera
 function applySceneSync(dt) {
+  if (world && world.envState) setVehicleEnv(world.envState.night, world.envState.wetness, state.quality);
   for (const ai of state.traffic) syncCarMesh(ai.car, dt, state.worldTime);
   for (const cop of state.police) syncCarMesh(cop.car, dt, state.worldTime);
   for (const car of state.vehicles) {
@@ -1756,7 +1757,7 @@ function startPlay() {
     clearPolice();
     ui.setWanted(0, false);
     ui.hideObjective();
-    ui.toast('🌴 VANTA v2 · NOVA CITY — 차 옆에서 E(또는 탑승 버튼)로 탑승!', 'gold', 3400);
+    ui.toast('🌴 VANTA v2.5 · NOVA CITY — 차 옆에서 E(또는 탑승 버튼)로 탑승!', 'gold', 3400);
   } else {
     ui.setMode(!state.driving);
     playerChar.setVisible(!state.driving);
@@ -2018,6 +2019,7 @@ function tickV2(dt) {
   if (worldSim) worldSim.update(dt, focusVec);
   if (downtown) downtown.update(dt, camera, focusVec);
   if (npcAI) npcAI.updateBubbles();
+  if (world && world.envState) setVehicleEnv(world.envState.night, world.envState.wetness, state.quality);
 }
 function frame(now) {
   const dt = Math.min(0.05, Math.max(0.0001, (now - lastT) / 1000 || 0.016));

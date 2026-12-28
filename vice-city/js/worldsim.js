@@ -2,6 +2,7 @@
 // RealTimeManager · GameClock · SeasonManager · WeatherManager · SolarSystem · LightingManager · NPCScheduleManager · EnvironmentManager
 import * as THREE from '../vendor/three.module.min.js';
 import { WORLD, QUALITY_PRESETS } from './config.js';
+import { makePuddleMask } from './textures.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const rad = (d) => d * Math.PI / 180;
@@ -276,16 +277,29 @@ export function createWorldSim({ scene, world, renderer, camera, layout, audio, 
   const rainPoints = new THREE.Points(rainGeo, rainMat); rainPoints.frustumCulled = false; rainPoints.visible = false; rainPoints.renderOrder = 5;
   scene.add(rainPoints);
 
-  // ---------------- rain puddles (fade with wetness)
+  // ---------------- rain puddles (soft-masked mirror patches, fade with wetness)
   const puddleGroup = new THREE.Group(); puddleGroup.name = 'puddles'; scene.add(puddleGroup);
-  const puddleMat = new THREE.MeshStandardMaterial({ color: 0x8fc8ee, roughness: 0.04, metalness: 0.72, envMapIntensity: 1.6, transparent: true, opacity: 0, depthWrite: false });
+  const puddleMat = new THREE.MeshStandardMaterial({
+    color: 0x9fd2f2, roughness: 0.035, metalness: 0.80, envMapIntensity: 2.0, transparent: true, opacity: 0, depthWrite: false,
+    alphaMap: makePuddleMask(),
+  });
   const puddleGeos = [];
   {
-    const spots = [[-150, 30], [-120, -30], [-60, 90], [0, 60], [60, -90], [120, 30], [-90, -90], [30, 150], [-180, 60], [150, 120], [262, 0], [230, -60], [300, 40]];
-    for (const [x, z] of spots) {
-      const g = new THREE.CircleGeometry(2.6 + (Math.abs(x + z) % 3), 18);
-      g.scale(1.5, 0.75, 1); g.rotateX(-Math.PI / 2);
-      const m = new THREE.Mesh(g, puddleMat); m.position.set(x, 0.172, z); puddleGroup.add(m);
+    const spots = [
+      [-157, 25, 3.8, 2.3], [-123, 34, 3.0, 1.8], [-122, -24, 4.4, 2.5], [-84, 64, 3.6, 2.1], [-60, 84, 3.9, 2.4], [-64, -86, 3.1, 1.9],
+      [-24, -62, 3.7, 2.2], [3, -86, 4.1, 2.5], [26, 62, 3.5, 2.3], [62, -60, 3.9, 2.3], [63, 92, 3.1, 2.0], [92, -30, 4.3, 2.5],
+      [118, 52, 3.3, 2.1], [122, 142, 3.7, 2.3], [148, -88, 3.1, 2.0], [-178, 86, 3.5, 2.1], [178, -122, 3.5, 2.3], [-38, 148, 3.3, 2.1],
+      [32, -146, 3.5, 2.2], [86, 26, 2.9, 1.8], [-96, -146, 3.1, 1.9], [150, 26, 2.9, 1.9], [-146, -26, 3.1, 2.0], [0, 92, 3.7, 2.3],
+      [212, 3.2, 4.4, 2.4], [232, -3.4, 4.0, 2.2], [252, 3.6, 4.6, 2.6], [282, -3.2, 4.2, 2.4], [306, 3.4, 4.4, 2.4], [326, -3, 3.6, 2.0],
+      [262, 22, 3.0, 4.2], [262, -36, 3.2, 4.6], [262, 62, 3.0, 4.0], [262, -96, 3.2, 4.4], [258, 122, 3.0, 4.0],
+    ];
+    const baseGeo = new THREE.CircleGeometry(1, 22); baseGeo.rotateX(-Math.PI / 2);
+    for (const [x, z, sx, sz] of spots) {
+      const m = new THREE.Mesh(baseGeo, puddleMat);
+      m.position.set(x, x > 192 ? 0.170 : 0.040, z);
+      m.scale.set(sx, 1, sz);
+      m.renderOrder = 2;
+      puddleGroup.add(m);
     }
   }
 
@@ -306,7 +320,7 @@ export function createWorldSim({ scene, world, renderer, camera, layout, audio, 
   }
 
   // ---------------- environment / lighting calculation
-  const cSunDay = new THREE.Color(0xfff0cf), cSunDusk = new THREE.Color(0xffa45a), cSunNight = new THREE.Color(0xb8ccff);
+  const cSunDay = new THREE.Color(0xfff0cf), cSunDusk = new THREE.Color(0xff9448), cSunNight = new THREE.Color(0xb8ccff);
   const cHemiDaySky = new THREE.Color(0xbfe6ff), cHemiDuskSky = new THREE.Color(0xffc4ae), cHemiNightSky = new THREE.Color(0x3a5480);
   const cHemiDayGnd = new THREE.Color(0x56667a), cHemiDuskGnd = new THREE.Color(0x34225c), cHemiNightGnd = new THREE.Color(0x101830);
   const cFogDay = new THREE.Color(0xbfd9ef), cFogDusk = new THREE.Color(0xd07898), cFogNight = new THREE.Color(0x121a36), cFogGray = new THREE.Color(0x6a7484);
@@ -326,9 +340,11 @@ export function createWorldSim({ scene, world, renderer, camera, layout, audio, 
     if (elev > -2) skyDir = dirFromAltAz(Math.max(3, elev), sp.azimuthDeg);
     else skyDir = dirFromAltAz(Math.max(18, 38 - elev * 0.4), (sp.azimuthDeg + 180) % 360);
     const baseSunI = clamp(elev / 38, 0, 1) * 2.85 + 0.12;
-    const sunIntensity = (elev > -2 ? baseSunI : 0.38) * (1 - w.overcast * 0.72);
+    // golden-hour key light: keep a strong warm sun while it is low so west faces glow at sunset
+    const golden = clamp(1 - Math.abs(elev - 5) / 13, 0, 1);
+    const sunIntensity = (elev > -2 ? Math.max(baseSunI, 0.9 + 1.05 * golden) : 0.38) * (1 - w.overcast * 0.72);
     const sunColor = new THREE.Color().copy(elev > 2 ? cSunDay : (elev > -8 ? cSunDusk : cSunNight));
-    if (elev <= -8) sunColor.copy(cSunNight); else if (elev < 12) sunColor.lerp(cSunDusk, clamp(1 - elev / 12, 0, 1));
+    if (elev <= -8) sunColor.copy(cSunNight); else if (elev < 18) sunColor.lerp(cSunDusk, clamp(1 - elev / 18, 0, 1));
     const hemiSky = new THREE.Color().copy(night > 0.5 ? cHemiNightSky : (dusk > 0.35 && night < 0.7 ? cHemiDuskSky : cHemiDaySky));
     if (w.overcast > 0.5) hemiSky.lerp(cFogGray, clamp(w.overcast * 0.55, 0, 0.6));
     const hemiGnd = new THREE.Color().copy(night > 0.5 ? cHemiNightGnd : (dusk > 0.35 && night < 0.7 ? cHemiDuskGnd : cHemiDayGnd));
@@ -349,9 +365,10 @@ export function createWorldSim({ scene, world, renderer, camera, layout, audio, 
       glowScale: 0.75 + night * 0.55,
       exposure: night > 0.5 ? 1.04 : (dusk > 0.35 ? 1.16 : 1.05),
     });
-    if (downtown) downtown.setEnv(night, w.overcast);
+    if (downtown) downtown.setEnv(night, w.overcast, w.wetness);
     // puddles
-    puddleMat.opacity = clamp(w.wetness * 0.42, 0, 0.48);
+    puddleMat.opacity = clamp(w.wetness * 0.55, 0, 0.62);
+    puddleMat.envMapIntensity = 1.5 + night * 0.9;
     puddleGroup.visible = w.wetness > 0.04;
     // rain particles
     const scale = q.particleScale || 1;

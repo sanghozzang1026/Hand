@@ -3,6 +3,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { VEHICLE_DEFS } from './config.js';
 import {
   makePoliceDoorTexture, makeCheckerTexture, makeTaxiRoofTexture, makePlateTexture,
+  makeConeTexture, makeLightPoolTexture,
 } from './textures.js';
 
 // ---------------------------------------------------------------- geometry batching
@@ -77,10 +78,22 @@ function makePrism(bw, bl, tw, tl, h, opts = {}) {
 // ---------------------------------------------------------------- shared assets
 let SHARED = null;
 const wheelCache = new Map();
+const VEHICLE_ENV = { night: 0, wetness: 0, quality: 'high' };
+
+export function setVehicleEnv(night = 0, wetness = 0, quality = 'high') {
+  VEHICLE_ENV.night = night; VEHICLE_ENV.wetness = wetness; VEHICLE_ENV.quality = quality;
+  if (!SHARED) return;
+  SHARED.beamMat.opacity = Math.min(0.42, 0.035 + night * 0.19 + wetness * night * 0.08);
+  SHARED.headPoolMat.opacity = Math.min(0.75, 0.03 + night * 0.34 + wetness * night * 0.10);
+  SHARED.headSpriteMat.opacity = 0.55 + night * 0.35;
+  SHARED.tailSpriteMat.opacity = 0.46 + night * 0.34;
+}
 
 export function initVehicleAssets(assets) {
   if (SHARED) return SHARED;
   const glowTex = assets.glowTex, underTex = assets.underTex;
+  const coneTex = makeConeTexture();
+  const headPoolTex = makeLightPoolTexture();
   const blobCanvas = document.createElement('canvas'); blobCanvas.width = 64; blobCanvas.height = 64;
   {
     const g = blobCanvas.getContext('2d');
@@ -90,16 +103,18 @@ export function initVehicleAssets(assets) {
   }
   const blobTex = new THREE.CanvasTexture(blobCanvas);
   SHARED = {
-    glowTex, underTex, blobTex,
+    glowTex, underTex, blobTex, coneTex,
     unitBox: new THREE.BoxGeometry(1, 1, 1),
     unitCyl: new THREE.CylinderGeometry(1, 1, 1, 12),
     unitSph: new THREE.SphereGeometry(1, 12, 10),
-    detailMat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.46, metalness: 0.38, envMapIntensity: 1.0 }),
-    glassMat: new THREE.MeshStandardMaterial({ color: 0x0a1526, roughness: 0.06, metalness: 0.88, envMapIntensity: 1.5 }),
-    wheelMat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.58, metalness: 0.42, envMapIntensity: 0.9 }),
+    detailMat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.55, envMapIntensity: 1.3 }),
+    glassMat: new THREE.MeshPhysicalMaterial({ color: 0x060b14, roughness: 0.035, metalness: 0.35, clearcoat: 1.0, clearcoatRoughness: 0.03, envMapIntensity: 2.2 }),
+    wheelMat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.52, envMapIntensity: 1.25 }),
     headMat: new THREE.MeshBasicMaterial({ color: 0xfff0c6, toneMapped: false }),
-    headSpriteMat: new THREE.SpriteMaterial({ map: glowTex, color: 0xffe9b8, transparent: true, opacity: 0.82, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }),
-    tailSpriteMat: new THREE.SpriteMaterial({ map: glowTex, color: 0xff3048, transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }),
+    headSpriteMat: new THREE.SpriteMaterial({ map: glowTex, color: 0xffe9b8, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }),
+    tailSpriteMat: new THREE.SpriteMaterial({ map: glowTex, color: 0xff3048, transparent: true, opacity: 0.62, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }),
+    beamMat: new THREE.MeshBasicMaterial({ map: coneTex, color: 0xffe4b0, transparent: true, opacity: 0.05, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false, fog: false }),
+    headPoolMat: new THREE.MeshBasicMaterial({ map: headPoolTex, color: 0xffdf9c, transparent: true, opacity: 0.05, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }),
     underMatBase: new THREE.MeshBasicMaterial({ map: underTex, color: 0x19e8ff, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }),
     nitroMatBase: new THREE.MeshBasicMaterial({ color: 0x55ecff, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }),
     policeDoorTex: makePoliceDoorTexture(),
@@ -153,7 +168,7 @@ export function buildVehicleModel(type, opts = {}) {
   group.rotation.order = 'YXZ';
   const paintColor = opts.color !== undefined ? opts.color : def.defaultColor;
   const paintMat = new THREE.MeshPhysicalMaterial({
-    color: paintColor, roughness: 0.27, metalness: 0.62, clearcoat: 1.0, clearcoatRoughness: 0.12, envMapIntensity: 1.25,
+    color: paintColor, roughness: 0.22, metalness: 0.55, clearcoat: 1.0, clearcoatRoughness: 0.05, envMapIntensity: 1.85,
   });
   const tailMat = new THREE.MeshBasicMaterial({ color: 0xd0142c, toneMapped: false });
   const neonMat = new THREE.MeshBasicMaterial({ color: type === 'police' ? 0x3b7bff : type === 'taxi' ? 0xffd35c : type === 'moto' ? 0xff2a38 : def.accent, toneMapped: false });
@@ -491,6 +506,35 @@ export function buildVehicleModel(type, opts = {}) {
     sp.position.set(tp[0], tp[1], tp[2]); sp.scale.set(1.15, 0.72, 1); group.add(sp); sprites.push(sp);
   }
 
+  // -------- headlight volumetric beams + ground light pool (night / rain)
+  let beamMesh = null, headPool = null;
+  if (headPositions.length) {
+    const len = isBike ? 4.6 : 6.8, rEnd = isBike ? 0.72 : 1.32;
+    const srcCone = new THREE.ConeGeometry(rEnd, len, 10, 1, true);
+    srcCone.rotateX(-Math.PI / 2); srcCone.translate(0, 0, len / 2);
+    const sc = srcCone.index ? srcCone.toNonIndexed() : srcCone;
+    const spa = sc.attributes.position, sna = sc.attributes.normal, sua = sc.attributes.uv;
+    const bPos = [], bNor = [], bUv = [];
+    for (const hp of headPositions) {
+      for (let i = 0; i < spa.count; i++) {
+        const lz = spa.getZ(i);
+        bPos.push(spa.getX(i) + hp[0], spa.getY(i) + hp[1] - lz * 0.07, lz + hp[2]);
+        bNor.push(sna.getX(i), sna.getY(i), sna.getZ(i));
+        bUv.push(sua.getX(i), sua.getY(i));
+      }
+    }
+    const beamGeo = new THREE.BufferGeometry();
+    beamGeo.setAttribute('position', new THREE.Float32BufferAttribute(bPos, 3));
+    beamGeo.setAttribute('normal', new THREE.Float32BufferAttribute(bNor, 3));
+    beamGeo.setAttribute('uv', new THREE.Float32BufferAttribute(bUv, 2));
+    beamMesh = new THREE.Mesh(beamGeo, S.beamMat);
+    beamMesh.renderOrder = 4; beamMesh.frustumCulled = false; group.add(beamMesh);
+    headPool = new THREE.Mesh(new THREE.PlaneGeometry(isBike ? 1.5 : def.width * 2.2, isBike ? 3.4 : 5.6), S.headPoolMat);
+    headPool.rotation.x = -Math.PI / 2;
+    headPool.position.set(0, 0.058, isBike ? 1.9 : def.length / 2 + 2.5);
+    headPool.renderOrder = 2; group.add(headPool);
+  }
+
   // -------- type-specific extras
   let lightBar = null;
   if (lightBarSpec) {
@@ -535,7 +579,9 @@ export function buildVehicleModel(type, opts = {}) {
   function updateVisual(time, state = {}) {
     // brake light brightness
     if (state.brake) tailMat.color.setHex(0xff5c72); else tailMat.color.setHex(0xd0142c);
-    if (underglowMat) underglowMat.opacity = (0.46 + 0.10 * Math.sin(time * 2.6)) * (state.glowScale ?? 1);
+    if (underglowMat) underglowMat.opacity = (0.42 + 0.10 * Math.sin(time * 2.6)) * (state.glowScale ?? 1) * (0.62 + VEHICLE_ENV.night * 0.5);
+    const lightsOn = VEHICLE_ENV.night > 0.10 || (VEHICLE_ENV.wetness > 0.55 && VEHICLE_ENV.night > 0.02) || VEHICLE_ENV.night > 0.0;
+    if (beamMesh) { beamMesh.visible = lightsOn; headPool.visible = lightsOn; }
     for (const nm of nitroMeshes) {
       nm.visible = !!state.boosting;
       if (nm.visible) nm.scale.set(1, 0.8 + 0.45 * Math.sin(time * 41), 1);
@@ -558,6 +604,6 @@ export function buildVehicleModel(type, opts = {}) {
   updateVisual(0, {});
   return {
     group, type, def, paintMat, tailMat, headMat: S.headMat, neonMat, wheels, sprites, nitroMeshes,
-    lightBar, underglow: under, shadow, wheelRadius, setPaint, updateVisual,
+    lightBar, underglow: under, shadow, wheelRadius, setPaint, updateVisual, beamMesh, headPool,
   };
 }
