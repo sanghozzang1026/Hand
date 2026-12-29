@@ -1,33 +1,52 @@
-# VANTA v2.7 · NOVA CITY Layout & Overlap Audit (v2.0 layout, re-verified in v2.5 / v2.6 / v2.7)
+# VANTA v2.8 · NOVA CITY Layout & Overlap Audit (v2.0 layout, re-verified in v2.5 → v2.8)
 
-Deterministic layout audit (`auditLayout()` in `js/layout.js`) runs in the browser on every boot and is exposed at `window.__vice.audit`. Final machine-readable QA copy: `work/vanta_v27_qa.json` (key `audit`; v2.7 전용 검증은 `work/vanta_v27_test.json`). v2.7의 HDRI 스카이 돔·평면반사 오버레이·갓레이·볼류메트릭 빔은 모두 렌더 전용 시각 레이어(콜라이더 추가 0)여서 레이아웃·충돌 검사는 v2.0과 동일하게 **0 overlaps / 542,086 checks / 1,009 colliders**로 재검증되었습니다. 레이아웃·콜라이더 수는 v2.5와 동일하며, v2.6 에서는 소품을 파괴할 때만 런타임에 해당 소품 콜라이더 1개가 제거됩니다(초기 감사 1,009 그대로).
+Deterministic layout audit (`auditLayout()` in `js/layout.js`) runs in the browser on every boot and is exposed at `window.__vice.audit`. Machine-readable copies: `work/vanta_v28_test.json` (key `audit`), `work/vanta_v28_qa.json`, `work/vanta_v28_regress.json`.
+
+v2.5~v2.7의 렌더 전용 레이어(HDRI·평면반사·갓레이·볼류메트릭·PBR)는 콜라이더를 추가하지 않았고, **v2.8은 동쪽에 두 개의 새 구역(VANTA ARCHITECTURE STRIP 12동 + SKYSCRAPER DISTRICT 10동)과 가로 소품 170개·프롬너드 유리 난간을 실제 콜라이더로 추가**했습니다. `auditLayout()`을 확장해 새 콜라이더(스트립 109 + 마천루 84 = 193개)를 기존 1,009개와 같은 규칙(콜라이더-콜라이더 쌍, 차량 스폰, 미션 존)으로 전수 검사했으며 결과는 **0 overlaps**입니다. fBM 노이즈 지형은 도시 코어 100% 평탄 마스킹된 장식 메시(물리 경계 무변경)로 콜라이더 0개입니다.
 
 ## Result — PASSED (0 overlaps)
 
-| Check | Value |
-|---|---|
-| Passed | **true** |
-| Overlaps | **0** |
-| Collider count | **1,009** (기존 v1.2 961 + DOWNTOWN DISTRICT 48) |
-| Collider-collider pairs checked | **508,536** |
-| Vehicle spawn count | 23 |
-| Spawn vs collider checks | **23,207** |
-| Mission zone vs collider checks | **10,090** |
-| **Total checks** | **542,086** |
-| Buildings (legacy + downtown) | **146** = 117 legacy + 29 downtown towers |
-| Downtown towers | **29** (`glass` / `curved` / `stepped` / `residential`) |
-| Downtown colliders | **48** (towers 29 + park trees/pond/gazebo + parking + park objects) |
-| Street prop pack entries | **704** = 667 prop colliders (660 street props + 7 cast NPCs) + 37 flat non-colliding decals |
-| Pedestrian paths | **40** legacy paths (36 sidewalk loops + 4 boardwalk strollers) + 4 downtown block loops in NPC AI pool |
-| Min pedestrian path clearance | **0.394 m** (`ped-city-0` vs streetlight `light-0-0-n`) |
+| Check | v2.8 Value | v2.7 |
+|---|---|---|
+| Passed | **true** | true |
+| Overlaps | **0** | 0 |
+| Collider count | **1,202** (기존 1,009 + 스트립 109 + 마천루 84) | 1,009 |
+| **Total checks** | **761,720** (콜라이더 쌍 + 차량 스폰 23 + 미션 존 + 보행자 경로) | 542,086 |
+| Buildings (all) | **168** = 117 legacy + 29 downtown + 12 strip + 10 skyscrapers | 146 |
+| Min pedestrian path clearance | **0.394 m** (v2.0과 동일, 새 구역이 경로를 방해하지 않음) | 0.394 m |
+| Overlaps sample | `[]` | `[]` |
 
-## DOWNTOWN DISTRICT Expansion
-- New bounds: `x 192.6 ~ 334`, `z -144 ~ +144` (`js/downtown_data.js`), slab height `0.15`.
-- 29 towers split across 4 blocks: `downtown-commercial-nw`, `downtown-commercial-ne`, `downtown-residential-sw`, `downtown-residential-se` (zones: `commercial`, `residential`, plus `mixed` tower data).
-- `VANTA CENTRAL PARK` (x 226, z 100; pond r 7.2, gazebo r 3.4, 16 trees, 4 benches), `NOVA MULTI-LEVEL PARKING` (x 299, z 92; hw 12, hd 16, 4 levels), `VANTA BOULEVARD` (z 0), `PARK AVENUE` (x 262), `plaza` (262, 0).
-- All downtown towers, park objects, parking structure and colliders are included in `auditLayout()` via `layout.downtown`; the result remains **0 overlaps** across all 542,086 checks.
+## v2.8 Eastern Districts (new)
+
+### VANTA ARCHITECTURE STRIP — `VantaBuildings` 12종 일렬 배치
+- Bounds: `x 334 ~ 694`, `z -40 ~ 18`, slab `y = 0.15` (`js/buildings_strip_data.js` — `STRIP_BOUNDS`).
+- Road: 대로 `z = 0`, 반폭 7m (`STRIP_ROAD`), 전면 보도선 `z = -15` (`STRIP_FRONT_Z`), 프롬너드 `z = 15.4` (`STRIP_PROMENADE_Z`).
+- 12 buildings (전면 `+Z` = 도로): `apartment`(x 362, 12F=42m) · `luxury`(389, 3F=12m) · `convenience`(412, 1F=4.4m) · `restaurant`(432, 2F=8.4m) · `police`(458.5, 5F=19m) · `hospital`(490, 6F=23.4m) · `bank`(522, 4F=18.4m) · `garage`(551, 2F=8.4m) · `parking`(582, 5F=16m) · `office`(614.5, 18F=64.8m) · `subway`(647, 1F=5m) · `hotel`(679, 15F=52.5m).
+- Colliders 109: `strip_building` 12 (footprint box) + `strip_lamp` 28 + `strip_tree` 14 + `strip_bench` 7 + `strip_bin` 7 + `strip_bollard` 29 + `strip_planter` 11 + `strip_rail` 1 (프롬너드 유리 난간 z=15.4, hw 178).
+- Slab footprint `x 334~694 × z -40~18`는 다운타운 슬랩(x≤334)과 맞닿고 y=0.15로 동일 — `groundHeight()`가 스트립·마천루 구역에서 0.15를 반환, 플레이어/차량 경계(`clampPlayerBounds`, `clampCarBounds`, `pointInDrivable`, `isPlayerSpotFree`)를 동쪽으로 확장.
+
+### SKYSCRAPER DISTRICT — 10 supertalls (32~45F, 115.2~162m)
+- Bounds: `x 340 ~ 700`, `z -236 ~ -40`, slab `y = 0.15`; 중앙 광장 `z = -140` (`SKY_PLAZA_Z`); 2줄 배치 남쪽 행 `z = -80`, 북쪽 행 `z = -200`.
+- Towers: `BRICKELL ONE`(382,-80, 38F) · `VANTA SKY`(452,-80, 44F) · `CORAL TOWER`(522,-80, 33F) · `ATLANTIC PLAZA`(592,-80, 45F) · `SOLARIS II`(662,-80, 36F) · `NOVA HEIGHTS`(382,-200, 32F) · `MARINA CROWN`(452,-200, 41F) · `OCEAN GATE II`(522,-200, 45F) · `PALM EXCHANGE`(592,-200, 34F) · `SKYLINE 45`(662,-200, 40F). 층고 3.6m, 포디움 2층(36×28m), 타워 폭 22~26m·깊이 20~22m.
+- Colliders 84: `skyscraper` 10 + `sky_tree` 23 + `sky_lamp` 12 + `sky_bench` 6 + `sky_bin` 6 + `sky_planter` 8 + `sky_bollard` 19.
+- 모든 타워·소품 콜라이더는 서로 및 기존 시티/다운타운 콜라이더와의 쌍 검사에서 0 overlaps.
+
+### 가로 소품 (시드 절차적 배치 + InstancedMesh)
+- Strip: lamp 28 · tree 14 · bench 7 · bin 7 · bollard 29 · planter 11 = 96 (모두 콜라이더).
+- Skyscraper District: tree 23 · lamp 12 · bench 6 · bin 6 · planter 8 · bollard 19 = 74 (모두 콜라이더).
+- 시드 PRNG(`rngFrom`) 결정론: 위치·Y회전(87종)·스케일 0.871~1.298·색조(`setColorAt`) — 재현 시 동일 배치.
+
+### 분리 검증 (non-overlap)
+- 스트립 xMin 334 = 다운타운 xMax 334 (슬랩 경계 맞닿음, 콜라이더 간 최소 이격 유지 — audit 0 overlaps).
+- 마천루 지구 zMax -40 = 스트립 zMin -40 (같은 경계, 콜라이더 간 겹침 0).
+- 차량 스폰 23개·미션 존·기존 보행자 경로 모두 새 구역 밖/주변에서 통과 (0 overlaps).
+
+## Preserved from v2.0 → v2.7 (re-verified)
+- DOWNTOWN DISTRICT 48 colliders · 29 towers · VANTA CENTRAL PARK · NOVA PARKING · legacy 117 buildings · 667 street-prop colliders · 40 pedestrian paths + 4 downtown loops — 모두 그대로이며 v2.8 테스트에서 `auditLayout()` 0 overlaps / 1,202 colliders / 168 buildings 확인.
+- v2.7 렌더 레이어(HDRI 3종, 바다·도로 평면반사 — 이제 도로 오버레이 4개(스트립 대로 추가), 갓레이, PCFSoftShadowMap, PBR 튜닝) 전부 보존: `work/vanta_v28_regress.json` 37/37.
+- v2.8 스트립 전용 젖은 도로 미러는 렌더 전용 RT(콜라이더 0).
 
 ## Notes
-- v1.2 base layout (beach, boardwalk, skyline, 14 landmarks, street prop pack, 7 cast NPCs, 8 vehicle display lot) is preserved unchanged; the east boundary wall at `x=192.4` was removed to open the boulevard into DOWNTOWN DISTRICT.
-- Landmark interaction spots remain clear of colliders; v2 mission collectibles were moved to landmark front spots (bank, hospital, office tower, store, restaurant) so they are physically reachable on foot.
-- `work/vanta_v2_qa.json` `audit` includes `passed: true`, `overlapCount: 0`, `totalChecks: 542086`, `colliderCount: 1009`, `downtownTowers: 29`, `downtownColliders: 48`.
+- `auditLayout()`의 `totalChecks`는 v2.7 542,086 → v2.8 **761,720** (신규 콜라이더 193 + 신규 쌍 검사 + 보행자 경로 추가 검사).
+- 콜라이더 런타임 제거는 v2.6과 동일하게 소품 파괴 시에만 발생(초기 감사 1,202 그대로).
+- fBM 노이즈 지형(`js/terrain.js`)은 물리 무관 장식 레이어이며 도시 코어(시티·다운타운·스트립·마천루 지구)에서 `getTerrainHeight()===0`, 메시 정점 y=-0.06(오차 0.0000)으로 100% 평탄.

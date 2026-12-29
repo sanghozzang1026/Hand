@@ -4,7 +4,8 @@
 //  3) Volumetric light: sun god-ray shafts (AdditiveBlending · depthWrite:false · fog:false · rim-fade) for day/sunset
 import * as THREE from '../vendor/three.module.min.js';
 import { RGBELoader } from '../vendor/RGBELoader.js';
-import { makeAsphaltMaps } from './textures.js?v=2.7';
+import { makeAsphaltMaps } from './textures.js?v=2.8';
+import { STRIP_BOUNDS, STRIP_ROAD } from './buildings_strip_data.js';
 import { DOWNTOWN_BOUNDS } from './downtown_data.js';
 
 // CC0 Poly Haven 1K HDRIs (day / sunset / night). sunAz/sunElev were measured from the decoded .hdr files
@@ -423,6 +424,8 @@ export function createAtmosphere({ scene, renderer, camera, layout, qualityId = 
     const B = DOWNTOWN_BOUNDS, gw = B.xMax - B.xMin, gd = B.zMax - B.zMin;
     addRoadOverlay(gw, 13, (B.xMin + B.xMax) / 2, B.slabY + 0.021, 0, 11, 1.4, 1.0);
     addRoadOverlay(11, gd, 262, B.slabY + 0.025, 0, 1.1, 22, 1.0);
+    // v2.8 architecture strip boulevard (x 334..694, z ±7) — wet planar reflection along the 12-building row
+    addRoadOverlay(STRIP_BOUNDS.xMax - STRIP_BOUNDS.xMin, STRIP_ROAD.halfWidth * 2, (STRIP_BOUNDS.xMin + STRIP_BOUNDS.xMax) / 2, STRIP_BOUNDS.slabY + 0.021, STRIP_ROAD.z, 18, 1.4, 1.0);
   }
   let roadRT = null, roadSize = 0;
   const roadStats = { updates: 0, ready: false };

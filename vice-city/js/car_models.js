@@ -4,7 +4,7 @@ import { VEHICLE_DEFS } from './config.js';
 import {
   makePoliceDoorTexture, makeCheckerTexture, makeTaxiRoofTexture, makePlateTexture,
   makeConeTexture, makeLightPoolTexture,
-} from './textures.js';
+} from './textures.js?v=2.8';
 
 // ---------------------------------------------------------------- geometry batching
 class GeoBatch {
@@ -73,6 +73,23 @@ function makePrism(bw, bl, tw, tl, h, opts = {}) {
   g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   return g;
+}
+
+// v2.8 HIGH-POLY — smooth beveled body shell: a closed side-profile spline (Catmull-Rom, [z,y] pairs) extruded across
+// the car width with a multi-segment bevel, so HDRI clearcoat highlights flow around nose, roof, hood & tail.
+function makeBevelExtrude(profile, width, opts = {}) {
+  const bevel = opts.bevel ?? 0.07, bevelSeg = opts.bevelSegments ?? 3;
+  const pts = profile.map(([z, y]) => new THREE.Vector2(-z, y));
+  const curve = new THREE.SplineCurve([...pts, pts[0]]);
+  const sp = curve.getPoints(Math.max(30, profile.length * (opts.samples ?? 6)));
+  const shape = new THREE.Shape();
+  shape.moveTo(sp[0].x, sp[0].y);
+  for (let i = 1; i < sp.length; i++) shape.lineTo(sp[i].x, sp[i].y);
+  const depth = Math.max(0.02, width - bevel * 2);
+  const geo = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: bevelSeg, curveSegments: 6, steps: 1 });
+  geo.rotateY(Math.PI / 2);
+  geo.translate(-depth / 2, 0, 0);
+  return geo;
 }
 
 // ---------------------------------------------------------------- shared assets
@@ -160,22 +177,46 @@ export function initVehicleAssets(assets) {
 }
 
 function getWheelGeo(radius, width, rimColor, spokes = 5) {
-  const key = `${radius.toFixed(3)}_${width.toFixed(2)}_${rimColor}_${spokes}`;
+  const lowQ = VEHICLE_ENV.quality === 'low';
+  const key = `${radius.toFixed(3)}_${width.toFixed(2)}_${rimColor}_${spokes}_${lowQ ? 'lo' : 'hi'}`;
   if (wheelCache.has(key)) return wheelCache.get(key);
   const S = SHARED, b = new GeoBatch();
-  // tire
-  b.add(new THREE.CylinderGeometry(radius, radius, width, 18), { r: [0, 0, Math.PI / 2], color: 0x0c0c11 });
-  // rim dish
-  b.add(new THREE.CylinderGeometry(radius * 0.67, radius * 0.67, width + 0.018, 16), { r: [0, 0, Math.PI / 2], color: rimColor });
-  // dark inner face
-  b.add(new THREE.CylinderGeometry(radius * 0.56, radius * 0.56, width + 0.03, 12), { r: [0, 0, Math.PI / 2], color: 0x1d2029 });
-  // spokes
+  const seg = lowQ ? 18 : 32;
+  const hw = width / 2, rimR = radius * 0.67;
+  // ---- v2.8 tire: LatheGeometry (rounded shoulder profile, 32 radial segments) instead of a flat cylinder
+  const tirePts = [
+    new THREE.Vector2(rimR, -hw), new THREE.Vector2(radius * 0.87, -hw), new THREE.Vector2(radius * 0.975, -hw * 0.78),
+    new THREE.Vector2(radius, -hw * 0.34), new THREE.Vector2(radius, hw * 0.34), new THREE.Vector2(radius * 0.975, hw * 0.78),
+    new THREE.Vector2(radius * 0.87, hw), new THREE.Vector2(rimR, hw),
+  ];
+  const tireGeo = new THREE.LatheGeometry(tirePts, seg); tireGeo.rotateZ(Math.PI / 2);
+  b.add(tireGeo, { color: 0x0c0c11 });
+  // ---- beveled rim dish (lathe) on both outer faces
+  const dishPts = [
+    new THREE.Vector2(radius * 0.13, hw + 0.045), new THREE.Vector2(radius * 0.30, hw + 0.040), new THREE.Vector2(radius * 0.46, hw + 0.022),
+    new THREE.Vector2(radius * 0.60, hw + 0.004), new THREE.Vector2(rimR, hw + 0.01), new THREE.Vector2(rimR + 0.004, hw - 0.045),
+    new THREE.Vector2(radius * 0.62, hw - 0.06), new THREE.Vector2(radius * 0.44, hw - 0.05), new THREE.Vector2(radius * 0.24, hw - 0.035), new THREE.Vector2(radius * 0.11, hw - 0.02),
+  ];
+  const dishGeo = new THREE.LatheGeometry(dishPts, seg); dishGeo.rotateZ(Math.PI / 2);
+  b.add(dishGeo, { color: rimColor });
+  b.add(dishGeo, { r: [0, 0, Math.PI], color: rimColor });
+  // rim lip ring
+  b.add(new THREE.TorusGeometry(rimR, Math.max(0.012, radius * 0.036), 6, lowQ ? 18 : 28), { p: [hw * 0.82, 0, 0], r: [0, Math.PI / 2, 0], color: rimColor });
+  b.add(new THREE.TorusGeometry(rimR, Math.max(0.012, radius * 0.036), 6, lowQ ? 18 : 28), { p: [-hw * 0.82, 0, 0], r: [0, Math.PI / 2, 0], color: rimColor });
+  // ---- brake disc + caliper (visible through the spokes)
+  b.add(new THREE.CylinderGeometry(radius * 0.54, radius * 0.54, Math.max(0.03, width * 0.16), lowQ ? 16 : 24), { r: [0, 0, Math.PI / 2], color: 0x8e96a2 });
+  b.add(new THREE.CylinderGeometry(radius * 0.30, radius * 0.30, Math.max(0.036, width * 0.19), 16), { r: [0, 0, Math.PI / 2], color: 0x5b626e });
+  const calA = 0.65;
+  b.add(S.unitBox, { p: [0.01, Math.cos(calA) * radius * 0.45, Math.sin(calA) * radius * 0.45], r: [calA, 0, 0], s: [Math.max(0.06, width * 0.26), radius * 0.30, radius * 0.20], color: 0xc9302c });
+  // ---- spokes (5~10, slimmed tapered bars) + hub + centre cap
   for (let k = 0; k < spokes; k++) {
     const a = k * Math.PI * 2 / spokes;
-    b.add(S.unitBox, { p: [0, Math.cos(a) * radius * 0.35, Math.sin(a) * radius * 0.35], r: [a, 0, 0], s: [width + 0.042, radius * 0.60, radius * 0.14], color: rimColor });
+    for (const sgn of [1, -1]) {
+      b.add(S.unitBox, { p: [sgn * hw * 0.52, Math.cos(a) * radius * 0.38, Math.sin(a) * radius * 0.38], r: [a, 0, 0], s: [hw * 0.62, radius * 0.56, radius * 0.105], color: rimColor });
+    }
   }
-  // hub
-  b.add(new THREE.CylinderGeometry(radius * 0.17, radius * 0.17, width + 0.055, 10), { r: [0, 0, Math.PI / 2], color: 0xd4d9e5 });
+  b.add(new THREE.CylinderGeometry(radius * 0.17, radius * 0.17, width * 0.84, lowQ ? 12 : 20), { r: [0, 0, Math.PI / 2], color: 0xd4d9e5 });
+  b.add(new THREE.CylinderGeometry(radius * 0.09, radius * 0.09, width * 0.90, 14), { r: [0, 0, Math.PI / 2], color: 0x22252c });
   const geo = b.build();
   wheelCache.set(key, geo);
   return geo;
@@ -435,44 +476,71 @@ export function buildVehicleModel(type, opts = {}) {
     neon.add(B, { p: [0, 0.24, 0.02], s: [0.02, 0.025, 1.10] });
     bikeWheels = [{ x: 0, z: 0.74, r: def.wheelR, w: 0.13, front: true }, { x: 0, z: -0.72, r: def.wheelR + 0.02, w: 0.19, front: false }];
     wheelRadius = def.wheelR;
-  } else { // supercar
-    // ---- orange Lamborghini-style supercar: low wedge, carbon hood, Y white DRL, big wing, bronze wheels
-    rimColor = 0xb07a3a; wheelWidth = 0.29; wheelSpokes = 6;
-    paint.add(makePrism(1.62, 4.52, 1.96, 4.48, 0.32, { topZ: -0.02 }), { p: [0, 0.16, 0] });
-    paint.add(makePrism(1.98, 4.46, 1.86, 4.30, 0.20, { topZ: -0.05 }), { p: [0, 0.48, 0] });
-    paint.add(makePrism(1.84, 1.74, 1.56, 0.72, 0.085, { topZ: -0.34 }), { p: [0, 0.68, 1.40] });
-    paint.add(makePrism(1.56, 0.72, 1.48, 0.48, 0.05, { topZ: -0.06 }), { p: [0, 0.60, 2.02] });
-    paint.add(B, { p: [0, 1.045, -0.66], s: [1.16, 0.035, 0.84] });
-    paint.add(B, { p: [0, 0.89, -1.94], s: [1.80, 0.06, 0.44] });
-    glass.add(makePrism(1.66, 1.92, 1.22, 1.00, 0.34, { topZ: -0.36 }), { p: [0, 0.69, -0.30] });
-    // carbon hood panel + vents + roof engine cover
-    det.add(makePrism(1.32, 1.30, 1.10, 1.00, 0.022, { topZ: -0.16 }), { p: [0, 0.75, 1.36], color: 0x111216 });
-    det.add(B, { p: [0, 0.782, 1.76], s: [1.26, 0.03, 0.18], color: 0x181a1f });
-    det.add(B, { p: [0, 1.068, -0.66], s: [0.46, 0.03, 0.64], color: 0x111216 });
-    for (const sx of [1, -1]) {
-      det.add(B, { p: [sx * 0.58, 0.767, 1.30], s: [0.14, 0.025, 0.42], color: 0x0c0d11 });
-      det.add(B, { p: [sx * 0.585, 1.12, -2.02], s: [0.06, 0.30, 0.12], color: 0x111216 });
-      det.add(B, { p: [sx * 1.02, 1.23, -2.10], s: [0.04, 0.17, 0.46], color: 0x15161b });
-      det.add(B, { p: [sx * 0.99, 0.56, -0.86], s: [0.045, 0.26, 0.62], color: 0x0d0e12 });
-      det.add(B, { p: [sx * 0.975, 0.185, 0], s: [0.07, 0.06, 2.62], color: 0x111216 });
-      det.add(B, { p: [sx * 1.00, 0.70, 0.20], s: [0.08, 0.05, 0.14], color: 0x111216 });
-      det.add(CYL, { p: [sx * 0.25, 0.30, -2.265], r: [Math.PI / 2, 0, 0], s: [0.055, 0.16, 0.055], color: 0x22252c });
-      // Y-shaped white LED DRL
-      head.add(B, { p: [sx * 0.66, 0.603, 2.265], s: [0.30, 0.05, 0.035], r: [0, 0, sx * -0.24] });
-      head.add(B, { p: [sx * 0.72, 0.668, 2.255], s: [0.16, 0.035, 0.035], r: [0, 0, sx * 0.45] });
-      head.add(B, { p: [sx * 0.55, 0.545, 2.275], s: [0.14, 0.035, 0.035], r: [0, 0, sx * 0.45] });
-      headPositions.push([sx * 0.66, 0.60, 2.32]);
-      tail.add(B, { p: [sx * 0.82, 0.76, -2.22], s: [0.07, 0.16, 0.045] });
-      tailPositions.push([sx * 0.66, 0.86, -2.29]);
-      neon.add(B, { p: [sx * 0.985, 0.21, 0], s: [0.02, 0.026, 2.36] });
-      det.add(CYL, { p: [sx * 0.72, 0.225, -2.26], r: [Math.PI / 2, 0, 0], s: [0.052, 0.14, 0.052], color: 0x22252c });
+  } else { // supercar — v2.8 HIGH-POLY: bevel-extruded smooth shell, spline canopy, torus wheel arches, rounded mirrors, dual mufflers
+    // ---- orange Lamborghini-style supercar: low wedge, carbon hood, Y white DRL, big wing, bronze 10-spoke wheels
+    rimColor = 0xb07a3a; wheelWidth = 0.30; wheelSpokes = 10;
+    // 1) curved main body shell: closed side-profile Catmull-Rom spline extruded across 1.98 m with a 4-segment bevel
+    const shellProfile = [
+      [2.26, 0.22], [2.24, 0.36], [2.08, 0.50], [1.78, 0.64], [1.42, 0.735], [1.0, 0.72], [0.55, 0.695], [0.05, 0.685],
+      [-0.45, 0.70], [-0.95, 0.78], [-1.42, 0.845], [-1.86, 0.82], [-2.12, 0.75], [-2.24, 0.62], [-2.27, 0.44], [-2.22, 0.26],
+      [-2.02, 0.14], [-1.4, 0.115], [-0.5, 0.11], [0.5, 0.11], [1.4, 0.12], [2.0, 0.145],
+    ];
+    paint.add(makeBevelExtrude(shellProfile, 1.98, { bevel: 0.085, bevelSegments: 4, samples: 5 }), { p: [0, 0, 0] });
+    // 2) teardrop glass canopy (spline profile extruded with a generous bevel → curved greenhouse)
+    const canopyProfile = [[0.95, 0.69], [0.62, 0.84], [0.30, 0.95], [-0.05, 1.02], [-0.45, 1.05], [-0.85, 1.02], [-1.20, 0.94], [-1.42, 0.84]];
+    glass.add(makeBevelExtrude(canopyProfile, 1.34, { bevel: 0.16, bevelSegments: 5, samples: 5 }), { p: [0, 0, 0] });
+    // painted roof spine + carbon engine cover / hood
+    const roofProfile = [[0.16, 0.975], [-0.1, 1.048], [-0.45, 1.062], [-0.8, 1.03], [-1.02, 0.975]];
+    paint.add(makeBevelExtrude(roofProfile, 0.95, { bevel: 0.06, bevelSegments: 3, samples: 5 }), { p: [0, 0.014, 0] });
+    const hoodProfile = [[1.84, 0.655], [1.58, 0.715], [1.30, 0.755], [1.02, 0.742], [0.78, 0.715]];
+    det.add(makeBevelExtrude(hoodProfile, 1.06, { bevel: 0.03, bevelSegments: 3, samples: 5 }), { p: [0, 0.008, 0], color: 0x111216 });
+    det.add(B, { p: [0, 0.878, -1.62], s: [1.34, 0.04, 0.56], color: 0x111216 });
+    det.add(B, { p: [0, 0.90, -1.62], s: [0.42, 0.045, 0.34], color: 0x15171c });
+    // 3) torus wheel arches + sculpted fender flares + dark wheel wells
+    for (const sx of [1, -1]) for (const sz of [1, -1]) {
+      const wx = sx * 0.885, wz = sz * 1.40;
+      paint.add(new THREE.TorusGeometry(def.wheelR + 0.03, 0.05, 8, 28, Math.PI), { p: [wx, def.wheelR, wz], r: [0, Math.PI / 2, 0] });
+      paint.add(new THREE.TorusGeometry(def.wheelR + 0.03, 0.035, 6, 24, Math.PI), { p: [sx * 0.955, def.wheelR, wz], r: [0, Math.PI / 2, 0] });
+      det.add(new THREE.CylinderGeometry(def.wheelR - 0.005, def.wheelR - 0.005, 0.30, 22, 1, true), { p: [wx, def.wheelR, wz], r: [0, 0, Math.PI / 2], color: 0x08090c });
     }
-    det.add(B, { p: [0, 1.215, -2.10], s: [2.06, 0.045, 0.42], color: 0x15161b }); // big rear wing
-    det.add(B, { p: [0, 0.135, 2.26], s: [1.92, 0.045, 0.20], color: 0x111216 }); // front splitter
-    for (const k of [-0.5, -0.25, 0, 0.25, 0.5]) det.add(B, { p: [k, 0.26, -2.26], s: [0.045, 0.18, 0.22], color: 0x111216 });
-    tail.add(B, { p: [0, 0.86, -2.235], s: [1.74, 0.075, 0.045] });
-    wheelX = 0.88; wheelZ = 1.40;
+    // 4) aero + details: skirts, splitter, diffuser strakes, swan-neck wing, rounded mirrors, 4 round exhaust tips, Y DRL
+    for (const sx of [1, -1]) {
+      det.add(B, { p: [sx * 0.975, 0.175, 0.0], s: [0.09, 0.075, 2.44], color: 0x111216 });
+      det.add(B, { p: [sx * 0.60, 1.20, -2.06], s: [0.05, 0.32, 0.14], color: 0x111216 });
+      det.add(B, { p: [sx * 1.02, 1.25, -2.10], s: [0.04, 0.19, 0.48], color: 0x15161b });
+      det.add(B, { p: [sx * 0.60, 0.70, 0.72], s: [0.07, 0.05, 0.13], color: 0x111216 });
+      paint.add(new THREE.SphereGeometry(1, 16, 10), { p: [sx * 0.99, 0.75, 0.72], s: [0.10, 0.045, 0.065] });
+      // Y-shaped white LED DRL
+      head.add(B, { p: [sx * 0.66, 0.585, 2.29], s: [0.30, 0.048, 0.035], r: [0, 0, sx * -0.24] });
+      head.add(B, { p: [sx * 0.72, 0.648, 2.28], s: [0.16, 0.033, 0.035], r: [0, 0, sx * 0.45] });
+      head.add(B, { p: [sx * 0.55, 0.525, 2.295], s: [0.14, 0.033, 0.035], r: [0, 0, sx * 0.45] });
+      headPositions.push([sx * 0.66, 0.58, 2.34]);
+      tail.add(B, { p: [sx * 0.82, 0.78, -2.235], s: [0.07, 0.15, 0.045] });
+      tailPositions.push([sx * 0.66, 0.86, -2.30]);
+      neon.add(B, { p: [sx * 0.995, 0.20, 0], s: [0.02, 0.026, 2.30] });
+      // dual round mufflers per side
+      for (const off of [0.72, 0.58]) det.add(CYL, { p: [sx * off, 0.225, -2.275], r: [Math.PI / 2, 0, 0], s: [0.05, 0.13, 0.05], color: 0x34383f });
+    }
+    det.add(B, { p: [0, 1.235, -2.10], s: [2.08, 0.042, 0.44], color: 0x15161b });
+    det.add(B, { p: [0, 0.15, 2.24], s: [1.70, 0.04, 0.20], color: 0x111216 });
+    for (const k of [-0.5, -0.25, 0, 0.25, 0.5]) det.add(B, { p: [k, 0.27, -2.275], s: [0.045, 0.19, 0.22], color: 0x111216 });
+    tail.add(B, { p: [0, 0.885, -2.25], s: [1.72, 0.07, 0.045] });
+    wheelX = 0.885; wheelZ = 1.40;
     extraDecal = { kind: 'plate' };
+  }
+
+  // -------- v2.8 high-poly add-ons for the other major vehicles: curved torus wheel-arch flares, rounded mirrors
+  if (type !== 'moto' && type !== 'supercar') {
+    for (const sx of [1, -1]) for (const sz of [1, -1]) {
+      paint.add(new THREE.TorusGeometry(wheelRadius + 0.03, 0.045, 7, 24, Math.PI), { p: [sx * (wheelX + 0.03), wheelRadius, sz * wheelZ], r: [0, Math.PI / 2, 0] });
+    }
+    const mirrorY = type === 'van' ? 1.55 : (type === 'suv' ? 1.20 : (type === 'pickup' ? 1.24 : 0.98));
+    const mirrorX = type === 'van' ? 1.06 : (type === 'suv' || type === 'pickup' ? 1.06 : 1.00);
+    const mirrorZ = type === 'van' ? 2.10 : (type === 'suv' ? 0.66 : (type === 'pickup' ? 0.82 : 0.58));
+    for (const sx of [1, -1]) {
+      paint.add(new THREE.SphereGeometry(1, 14, 10), { p: [sx * mirrorX, mirrorY, mirrorZ], s: [0.105, 0.075, 0.065] });
+      det.add(B, { p: [sx * (mirrorX - 0.09), mirrorY - 0.04, mirrorZ], s: [0.08, 0.045, 0.05], color: 0x15171c });
+    }
   }
 
   // -------- build merged meshes

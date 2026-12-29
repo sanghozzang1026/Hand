@@ -4,6 +4,7 @@
 import { WORLD, MISSION_DEFS, AI_LOOP_BLOCKS, NEON_SIGN_WORDS, VEHICLE_DEFS, VEHICLE_LIST } from './config.js';
 import { generateProps } from './props.js';
 import { generateDowntownLayout, DOWNTOWN_BOUNDS } from './downtown_data.js';
+import { generateStripLayout, generateSkyLayout, STRIP_BOUNDS, SKY_BOUNDS } from './buildings_strip_data.js';
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -38,6 +39,9 @@ export function blockSlab(i, j) {
 }
 
 export function groundHeight(x, z) {
+  // v2.8 eastern districts: VANTA ARCHITECTURE STRIP (x 334..694, z -40..18) + SKYSCRAPER DISTRICT (x 340..700, z -236..-40)
+  if (x >= STRIP_BOUNDS.xMin && x <= STRIP_BOUNDS.xMax && z >= STRIP_BOUNDS.zMin && z <= STRIP_BOUNDS.zMax) return STRIP_BOUNDS.slabY;
+  if (x >= SKY_BOUNDS.xMin && x <= SKY_BOUNDS.xMax && z >= SKY_BOUNDS.zMin && z <= SKY_BOUNDS.zMax) return SKY_BOUNDS.slabY;
   // Expanded DOWNTOWN DISTRICT (east of the original city): one continuous raised slab at 0.15 m
   if (x >= DOWNTOWN_BOUNDS.xMin && x <= DOWNTOWN_BOUNDS.xMax && z >= DOWNTOWN_BOUNDS.zMin - 0.5 && z <= DOWNTOWN_BOUNDS.zMax + 0.5) return DOWNTOWN_BOUNDS.slabY;
   // Pier deck first (it juts into the ocean, west of the boardwalk)
@@ -316,11 +320,17 @@ export function buildLayout() {
   const downtown = generateDowntownLayout();
   colliders.push(...downtown.colliders);
 
+  // --- v2.8 eastern districts: 12 VantaBuildings types + Brickell-style skyscraper cluster (appended last, audited together)
+  const strip = generateStripLayout();
+  colliders.push(...strip.colliders);
+  const sky = generateSkyLayout();
+  colliders.push(...sky.colliders);
+
   return {
     blocks, buildings, garage, streetlights, boardwalkLamps, palms, benches, lifeguards, pier,
     vehiclesInitial, aiLoops, aiSpawns, peds, zones, uniqueZones, colliders, spawns,
     signs, props, propCounts: propPack.countsByType, propPlaced: propPack.placed, beachLot,
-    downtown,
+    downtown, strip, sky,
   };
 }
 
@@ -564,10 +574,14 @@ export function auditLayout(layout) {
     totalChecks: pairsChecked + spawnChecks + spawnPairChecks + zoneChecks,
     minPedClearance: Math.round(minPedClearance * 1000) / 1000,
     minPedAt,
-    buildings: layout.buildings.length + (layout.downtown ? layout.downtown.towers.length : 0),
+    buildings: layout.buildings.length + (layout.downtown ? layout.downtown.towers.length : 0) + (layout.strip ? layout.strip.buildings.length : 0) + (layout.sky ? layout.sky.towers.length : 0),
     legacyBuildings: layout.buildings.length,
     downtownTowers: layout.downtown ? layout.downtown.towers.length : 0,
     downtownColliders: layout.downtown ? layout.downtown.colliders.length : 0,
+    stripBuildings: layout.strip ? layout.strip.buildings.length : 0,
+    stripColliders: layout.strip ? layout.strip.colliders.length : 0,
+    skyscrapers: layout.sky ? layout.sky.towers.length : 0,
+    skyColliders: layout.sky ? layout.sky.colliders.length : 0,
     streetlights: layout.streetlights.length + layout.boardwalkLamps.length,
     palms: layout.palms.length,
     benches: layout.benches.length,

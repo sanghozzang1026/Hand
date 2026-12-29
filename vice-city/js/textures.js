@@ -17,11 +17,19 @@ function rngFrom(seed) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
+// VANTA v2.8 — global anisotropic-filtering sharpness. main.js calls setGlobalAnisotropy(renderer.capabilities.getMaxAnisotropy())
+// right after the renderer is created (capped at 8 for mobile), so every procedural texture (asphalt, sidewalk, plank, sand,
+// curtain wall, building kit maps) gets crisp oblique-angle filtering instead of blurring into the mip average.
+let GLOBAL_ANISO = 4;
+export function setGlobalAnisotropy(v) { GLOBAL_ANISO = Math.max(1, Math.min(16, Math.floor(v) || 4)); return GLOBAL_ANISO; }
+export function getGlobalAnisotropy() { return GLOBAL_ANISO; }
 function canvasTex(c, { srgb = true, repeat = true, aniso = 4 } = {}) {
   const t = new THREE.CanvasTexture(c);
   if (srgb) t.colorSpace = THREE.SRGBColorSpace;
   if (repeat) { t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.RepeatWrapping; }
-  t.anisotropy = aniso;
+  const a = Math.min(16, Math.max(aniso, GLOBAL_ANISO));
+  t.anisotropy = a;
+  t.userData.aniso = a;
   t.needsUpdate = true;
   return t;
 }
@@ -55,8 +63,8 @@ const ASPHALT_SPOTS = [
 const MANHOLES = [ [128, 128, 15], [384, 384, 15] ];
 
 export function makeAsphaltMaps() {
-  const S = 512;
-  const { c, g } = mk(S, S);
+  const S = 512, PX = 1024; // v2.8: colour map is rasterised at 1024px (authored in 512 logical coords ×2); ORM detail stays 512 to limit mobile memory
+  const { c, g } = mk(PX, PX); g.scale(PX / S, PX / S);
   const { c: dc, g: dg } = mk(S, S);
   const rnd = rngFrom(101);
   // ---- base colour map
@@ -127,6 +135,27 @@ export function makeAsphaltMaps() {
     g.fillStyle = 'rgba(200,200,220,0.18)'; g.beginPath(); g.arc(mx - mr * 0.35, my - mr * 0.35, mr * 0.28, 0, Math.PI * 2); g.fill();
   }
 
+  // ---- v2.8 1024px micro-detail pass: extra aggregate grain, hairline cracks and sparkle drawn at native resolution
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  for (let i = 0; i < 30000; i++) {
+    const x = rnd() * PX, y = rnd() * PX, s = 0.7 + rnd() * 1.5;
+    const v = 42 + Math.floor(rnd() * 78);
+    g.fillStyle = `rgba(${v},${v - 4},${v + 18},${0.10 + rnd() * 0.20})`;
+    g.fillRect(x, y, s, s);
+  }
+  for (let i = 0; i < 1100; i++) {
+    g.fillStyle = `rgba(214,209,240,${0.05 + rnd() * 0.12})`;
+    g.fillRect(rnd() * PX, rnd() * PX, 1.1, 1.1);
+  }
+  g.lineCap = 'round';
+  for (let k = 0; k < 14; k++) {
+    let x = rnd() * PX, y = rnd() * PX;
+    g.strokeStyle = `rgba(4,4,10,${0.30 + rnd() * 0.30})`; g.lineWidth = 0.8 + rnd() * 0.9;
+    g.beginPath(); g.moveTo(x, y);
+    for (let q = 0; q < 7; q++) { x += (rnd() - 0.5) * 46; y += (rnd() - 0.5) * 46; g.lineTo(x, y); }
+    g.stroke();
+  }
+
   // ---- packed detail map (height / roughness / metalness)
   dg.fillStyle = detCss(122, 208, 16); dg.fillRect(0, 0, S, S); // asphalt: rough 0.82, metal 0.06
   // medium-height noise + grain
@@ -192,8 +221,8 @@ export function makeAsphaltTexture() { return makeAsphaltMaps().map; }
 // SIDEWALK — concrete tiles with joints, chips, stains
 // ============================================================
 export function makeSidewalkMaps() {
-  const S = 512, T = 128;
-  const { c, g } = mk(S, S);
+  const S = 512, T = 128, PX = 1024; // v2.8: 1024px colour map (512 logical ×2); ORM detail 512
+  const { c, g } = mk(PX, PX); g.scale(PX / S, PX / S);
   const { c: dc, g: dg } = mk(S, S);
   const rnd = rngFrom(202);
   dg.fillStyle = detCss(150, 214, 8); dg.fillRect(0, 0, S, S);
@@ -238,6 +267,18 @@ export function makeSidewalkMaps() {
     dg.beginPath(); dg.moveTo(p, 0); dg.lineTo(p, S); dg.stroke();
     dg.beginPath(); dg.moveTo(0, p); dg.lineTo(S, p); dg.stroke();
   }
+  // ---- v2.8 1024px native tile micro-detail (porcelain speckle, hairline chips, edge wear)
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  for (let i = 0; i < 16000; i++) {
+    const x = rnd() * PX, y = rnd() * PX;
+    g.fillStyle = rnd() < 0.5 ? `rgba(255,255,255,${0.04 + rnd() * 0.07})` : `rgba(28,22,44,${0.05 + rnd() * 0.08})`;
+    g.fillRect(x, y, 1.4, 1.4);
+  }
+  for (let i = 0; i < 200; i++) {
+    const x = Math.round(rnd() * 4) * (T * 2) + (rnd() - 0.5) * 10, y = rnd() * PX;
+    g.strokeStyle = `rgba(24,18,40,${0.20 + rnd() * 0.25})`; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(x, y); g.lineTo(x + (rnd() - 0.5) * 8, y + 4 + rnd() * 12); g.stroke();
+  }
   const map = canvasTex(c); map.repeat.set(1, 1);
   const detail = canvasTex(dc, { srgb: false }); detail.repeat.set(1, 1);
   return { map, detail };
@@ -248,9 +289,9 @@ export function makeSidewalkTexture() { return makeSidewalkMaps().map; }
 // BOARDWALK PLANKS — richer wood + height/roughness
 // ============================================================
 export function makePlankMaps() {
-  const S = 256, PL = 32;
-  const { c, g } = mk(S, S);
-  const { c: dc, g: dg } = mk(S, S);
+  const S = 256, PL = 32, PX = 512; // v2.8: 512px (logical 256 ×2)
+  const { c, g } = mk(PX, PX); g.scale(PX / S, PX / S);
+  const { c: dc, g: dg } = mk(PX, PX); dg.scale(PX / S, PX / S);
   const rnd = rngFrom(303);
   dg.fillStyle = detCss(150, 178, 6); dg.fillRect(0, 0, S, S);
   for (let k = 0; k < 8; k++) {
@@ -290,6 +331,15 @@ export function makePlankMaps() {
       dg.fillStyle = detCss(120 + rnd() * 60, 140 + rnd() * 60, 6);
       dg.fillRect(rnd() * S, y + 4 + rnd() * (PL - 6), 8 + rnd() * 22, 1.2);
     }
+  }
+  // v2.8: fine wood-grain fibres at native 512px
+  g.setTransform(1, 0, 0, 1, 0, 0); dg.setTransform(1, 0, 0, 1, 0, 0);
+  for (let i = 0; i < 4200; i++) {
+    const x = rnd() * PX, y = rnd() * PX, w = 10 + rnd() * 46;
+    g.fillStyle = rnd() < 0.5 ? `rgba(40,20,16,${0.06 + rnd() * 0.10})` : `rgba(226,170,132,${0.05 + rnd() * 0.08})`;
+    g.fillRect(x, y, w, 1);
+    dg.fillStyle = detCss(120 + rnd() * 50, 150 + rnd() * 40, 6);
+    dg.fillRect(x, y, w, 1);
   }
   const map = canvasTex(c); map.repeat.set(1, 1);
   const detail = canvasTex(dc, { srgb: false }); detail.repeat.set(1, 1);
@@ -998,4 +1048,278 @@ export function makeGarageDoorTexture() {
 
 export function makeBuildingBanner(text, colorHex) {
   return makeSignTexture(text, colorHex, { width: 256, height: 48, fontPx: 26, panel: true });
+}
+
+// ============================================================
+// VANTA v2.8 — VantaBuildings PROCEDURAL PBR TEXTURE SET
+// Each entry: { map (sRGB albedo 512px), orm (packed R=height · G=roughness · B=metalness), tile:[tileU, tileV] metres }
+// buildings_kit.js scales UVs by real building dimensions ÷ tile so panels never stretch.
+// ============================================================
+export function makeBuildingTextureMaps() {
+  const S = 512;
+  const out = {};
+  // ---- concrete: board-formed grey concrete panels with tie holes, weathering streaks & aggregate
+  {
+    const rnd = rngFrom(7001);
+    const { c, g } = mk(S, S); const { c: oc, g: og } = mk(S, S);
+    g.fillStyle = '#7c818a'; g.fillRect(0, 0, S, S);
+    og.fillStyle = detCss(140, 214, 10); og.fillRect(0, 0, S, S);
+    for (let i = 0; i < 46; i++) {
+      const px = rnd() * S, py = rnd() * S, pr = 24 + rnd() * 96, light = rnd() < 0.5;
+      const gr = g.createRadialGradient(px, py, 2, px, py, pr);
+      gr.addColorStop(0, light ? 'rgba(198,200,206,0.16)' : 'rgba(30,34,44,0.20)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = gr; g.fillRect(px - pr, py - pr, pr * 2, pr * 2);
+      const or = og.createRadialGradient(px, py, 2, px, py, pr);
+      or.addColorStop(0, light ? 'rgba(180,196,30,0.25)' : 'rgba(90,232,20,0.25)'); or.addColorStop(1, 'rgba(0,0,0,0)');
+      og.fillStyle = or; og.fillRect(px - pr, py - pr, pr * 2, pr * 2);
+    }
+    // formwork panel seams 4×4 (1.5 m panels at tile 6 m) + tie holes
+    for (let k = 0; k <= 4; k++) {
+      const p = k * 128;
+      g.fillStyle = 'rgba(26,28,36,0.42)'; g.fillRect(p - 1.2, 0, 2.4, S); g.fillRect(0, p - 1.2, S, 2.4);
+      g.fillStyle = 'rgba(255,255,255,0.07)'; g.fillRect(p + 1.2, 0, 1, S); g.fillRect(0, p + 1.2, S, 1);
+      og.fillStyle = detCss(54, 244, 4); og.fillRect(p - 1.6, 0, 3.2, S); og.fillRect(0, p - 1.6, S, 3.2);
+      og.fillStyle = detCss(176, 196, 12); og.fillRect(p + 1.8, 0, 1.2, S); og.fillRect(0, p + 1.8, S, 1.2);
+    }
+    for (let ty = 0; ty < 4; ty++) for (let tx = 0; tx < 4; tx++) for (const [ox, oy] of [[34, 34], [94, 34], [34, 94], [94, 94]]) {
+      const x = tx * 128 + ox, y = ty * 128 + oy;
+      g.fillStyle = 'rgba(22,24,32,0.55)'; g.beginPath(); g.arc(x, y, 2.8, 0, Math.PI * 2); g.fill();
+      g.fillStyle = 'rgba(230,230,236,0.16)'; g.beginPath(); g.arc(x - 0.8, y - 0.8, 1.1, 0, Math.PI * 2); g.fill();
+      og.fillStyle = detCss(30, 250, 0); og.beginPath(); og.arc(x, y, 3.2, 0, Math.PI * 2); og.fill();
+    }
+    // rain / rust weathering streaks
+    for (let i = 0; i < 30; i++) {
+      const x = rnd() * S, w = 2 + rnd() * 8, h = 60 + rnd() * 300, y = rnd() * S;
+      const gr = g.createLinearGradient(0, y, 0, y + h);
+      gr.addColorStop(0, `rgba(34,38,48,${0.08 + rnd() * 0.12})`); gr.addColorStop(1, 'rgba(34,38,48,0)');
+      g.fillStyle = gr; g.fillRect(x, y, w, h);
+    }
+    for (let i = 0; i < 8000; i++) {
+      const v = 70 + Math.floor(rnd() * 96);
+      g.fillStyle = `rgba(${v},${v - 2},${v + 8},${0.06 + rnd() * 0.14})`;
+      g.fillRect(rnd() * S, rnd() * S, 1.2, 1.2);
+    }
+    out.concrete = { map: canvasTex(c), orm: canvasTex(oc, { srgb: false }), tile: [6, 6] };
+  }
+  // ---- dark concrete (charcoal architectural precast)
+  {
+    const rnd = rngFrom(7002);
+    const { c, g } = mk(S, S); const { c: oc, g: og } = mk(S, S);
+    g.fillStyle = '#2d323b'; g.fillRect(0, 0, S, S);
+    og.fillStyle = detCss(140, 206, 32); og.fillRect(0, 0, S, S);
+    for (let i = 0; i < 36; i++) {
+      const px = rnd() * S, py = rnd() * S, pr = 20 + rnd() * 84, light = rnd() < 0.5;
+      const gr = g.createRadialGradient(px, py, 2, px, py, pr);
+      gr.addColorStop(0, light ? 'rgba(110,120,136,0.14)' : 'rgba(8,10,16,0.26)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = gr; g.fillRect(px - pr, py - pr, pr * 2, pr * 2);
+    }
+    for (let k = 0; k <= 2; k++) {
+      const p = k * 256;
+      g.fillStyle = 'rgba(8,10,16,0.5)'; g.fillRect(p - 1.3, 0, 2.6, S); g.fillRect(0, p - 1.3, S, 2.6);
+      g.fillStyle = 'rgba(190,200,220,0.07)'; g.fillRect(p + 1.4, 0, 1, S); g.fillRect(0, p + 1.4, S, 1);
+      og.fillStyle = detCss(48, 246, 8); og.fillRect(p - 1.8, 0, 3.6, S); og.fillRect(0, p - 1.8, S, 3.6);
+    }
+    for (let i = 0; i < 7000; i++) {
+      const v = 26 + Math.floor(rnd() * 70);
+      g.fillStyle = `rgba(${v},${v + 2},${v + 10},${0.08 + rnd() * 0.14})`;
+      g.fillRect(rnd() * S, rnd() * S, 1.2, 1.2);
+    }
+    // faint sheen bands
+    for (let i = 0; i < 12; i++) {
+      const x = rnd() * S, w = 3 + rnd() * 14;
+      const gr = g.createLinearGradient(x, 0, x + w, 0);
+      gr.addColorStop(0, 'rgba(150,160,180,0)'); gr.addColorStop(0.5, 'rgba(150,160,180,0.06)'); gr.addColorStop(1, 'rgba(150,160,180,0)');
+      g.fillStyle = gr; g.fillRect(x, 0, w, S);
+    }
+    out.darkConcrete = { map: canvasTex(c), orm: canvasTex(oc, { srgb: false }), tile: [6, 6] };
+  }
+  // ---- white stucco: trowel arcs, expansion joints, soft mineral tint
+  {
+    const rnd = rngFrom(7003);
+    const { c, g } = mk(S, S); const { c: oc, g: og } = mk(S, S);
+    g.fillStyle = '#e7e7ea'; g.fillRect(0, 0, S, S);
+    og.fillStyle = detCss(152, 176, 6); og.fillRect(0, 0, S, S);
+    for (let i = 0; i < 40; i++) {
+      const px = rnd() * S, py = rnd() * S, pr = 30 + rnd() * 110;
+      const gr = g.createRadialGradient(px, py, 2, px, py, pr);
+      gr.addColorStop(0, rnd() < 0.5 ? 'rgba(255,255,255,0.20)' : 'rgba(178,178,190,0.14)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = gr; g.fillRect(px - pr, py - pr, pr * 2, pr * 2);
+    }
+    // trowel sweeps
+    for (let i = 0; i < 120; i++) {
+      const cx = rnd() * S, cy = rnd() * S, r = 24 + rnd() * 70, a0 = rnd() * Math.PI * 2, a1 = a0 + 0.4 + rnd() * 0.9;
+      g.strokeStyle = rnd() < 0.5 ? 'rgba(205,205,214,0.30)' : 'rgba(255,255,255,0.42)';
+      g.lineWidth = 1 + rnd() * 2.2; g.beginPath(); g.arc(cx, cy, r, a0, a1); g.stroke();
+      og.strokeStyle = rnd() < 0.5 ? 'rgba(120,190,10,0.35)' : 'rgba(180,166,8,0.35)';
+      og.lineWidth = 1.2 + rnd() * 2; og.beginPath(); og.arc(cx, cy, r, a0, a1); og.stroke();
+    }
+    // expansion joints
+    for (const p of [0, 256]) {
+      g.fillStyle = 'rgba(120,122,134,0.42)'; g.fillRect(p - 1, 0, 2, S); g.fillRect(0, p - 1, S, 2);
+      g.fillStyle = 'rgba(255,255,255,0.5)'; g.fillRect(p + 1.2, 0, 1, S); g.fillRect(0, p + 1.2, S, 1);
+      og.fillStyle = detCss(70, 240, 4); og.fillRect(p - 1.4, 0, 2.8, S); og.fillRect(0, p - 1.4, S, 2.8);
+    }
+    for (let i = 0; i < 9000; i++) {
+      const v = 196 + Math.floor(rnd() * 54);
+      g.fillStyle = `rgba(${v},${v},${v + 4},${0.08 + rnd() * 0.12})`;
+      g.fillRect(rnd() * S, rnd() * S, 1.3, 1.3);
+    }
+    out.white = { map: canvasTex(c), orm: canvasTex(oc, { srgb: false }), tile: [5, 5] };
+  }
+  // ---- brushed metal (vertical grain, anodised aluminium fins / mullions)
+  {
+    const rnd = rngFrom(7004);
+    const { c, g } = mk(S, S); const { c: oc, g: og } = mk(S, S);
+    g.fillStyle = '#5d636c'; g.fillRect(0, 0, S, S);
+    og.fillStyle = detCss(150, 74, 216); og.fillRect(0, 0, S, S);
+    for (let i = 0; i < 1900; i++) {
+      const x = rnd() * S, y = rnd() * S, h = 20 + rnd() * 200;
+      const l = rnd() < 0.5;
+      g.strokeStyle = l ? `rgba(220,226,236,${0.04 + rnd() * 0.10})` : `rgba(16,18,24,${0.04 + rnd() * 0.12})`;
+      g.lineWidth = 0.5 + rnd() * 1.2; g.beginPath(); g.moveTo(x, y); g.lineTo(x + (rnd() - 0.5) * 2, y + h); g.stroke();
+      og.strokeStyle = l ? `rgba(190,${40 + rnd() * 40 | 0},240,0.4)` : `rgba(90,${110 + rnd() * 50 | 0},170,0.4)`;
+      og.lineWidth = 0.7; og.beginPath(); og.moveTo(x, y); og.lineTo(x, y + h); og.stroke();
+    }
+    for (let i = 0; i < 4; i++) { g.fillStyle = 'rgba(10,12,16,0.30)'; g.fillRect(0, i * 128 - 1, S, 2); }
+    out.metal = { map: canvasTex(c), orm: canvasTex(oc, { srgb: false }), tile: [3, 1.5] };
+  }
+  // ---- glass curtain wall panels (dark reflective glass grid for office / hotel shafts)
+  {
+    const rnd = rngFrom(7005);
+    const { c, g } = mk(S, S); const { c: oc, g: og } = mk(S, S);
+    g.fillStyle = '#1b3247'; g.fillRect(0, 0, S, S);
+    og.fillStyle = detCss(96, 24, 150); og.fillRect(0, 0, S, S);
+    const N = 4, P = S / N;
+    for (let py = 0; py < N; py++) for (let px = 0; px < N; px++) {
+      const x = px * P + 5, y = py * P + 5, w = P - 10, h = P - 10;
+      const gr = g.createLinearGradient(x, y, x + w, y + h);
+      const t = 0.85 + rnd() * 0.3;
+      gr.addColorStop(0, `rgba(${Math.round(104 * t)},${Math.round(156 * t)},${Math.round(196 * t)},0.95)`);
+      gr.addColorStop(0.55, `rgba(${Math.round(58 * t)},${Math.round(104 * t)},${Math.round(148 * t)},0.95)`);
+      gr.addColorStop(1, `rgba(${Math.round(26 * t)},${Math.round(54 * t)},${Math.round(88 * t)},0.95)`);
+      g.fillStyle = gr; g.fillRect(x, y, w, h);
+      // diagonal sky sheen
+      g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip();
+      g.fillStyle = 'rgba(190,225,245,0.10)'; g.beginPath(); g.moveTo(x, y + h * (0.5 + rnd() * 0.3)); g.lineTo(x + w, y - h * 0.1); g.lineTo(x + w, y + h * 0.14); g.lineTo(x, y + h * 0.84); g.closePath(); g.fill();
+      g.restore();
+      og.fillStyle = detCss(96 + rnd() * 16, 20 + rnd() * 18, 140 + rnd() * 34); og.fillRect(x, y, w, h);
+    }
+    for (let k = 0; k <= N; k++) {
+      const p = k * P;
+      g.fillStyle = '#4d5d70'; g.fillRect(p - 4, 0, 8, S); g.fillRect(0, p - 4, S, 8);
+      g.fillStyle = 'rgba(205,228,244,0.34)'; g.fillRect(p - 4, 0, 1.5, S); g.fillRect(0, p - 4, S, 1.5);
+      og.fillStyle = detCss(150, 110, 120); og.fillRect(p - 4.5, 0, 9, S); og.fillRect(0, p - 4.5, S, 9);
+    }
+    out.curtain = { map: canvasTex(c), orm: canvasTex(oc, { srgb: false }), tile: [5, 3.6] };
+  }
+  // ---- single glass pane (subtle sky gradient + sheen) for window glass quads
+  {
+    const rnd = rngFrom(7006);
+    const { c, g } = mk(S, S); const { c: oc, g: og } = mk(S, S);
+    const gr = g.createLinearGradient(0, 0, 0, S);
+    gr.addColorStop(0, '#c4e2f0'); gr.addColorStop(0.45, '#8fbfd6'); gr.addColorStop(1, '#5588a6');
+    g.fillStyle = gr; g.fillRect(0, 0, S, S);
+    g.save(); g.globalAlpha = 0.35;
+    for (let i = 0; i < 3; i++) {
+      g.fillStyle = 'rgba(255,255,255,0.28)';
+      g.beginPath(); g.moveTo(S * (0.1 + rnd() * 0.5), 0); g.lineTo(S * (0.3 + rnd() * 0.5), 0); g.lineTo(S * (0.05 + rnd() * 0.3), S); g.lineTo(-S * 0.1, S); g.closePath(); g.fill();
+    }
+    g.restore();
+    og.fillStyle = detCss(110, 22, 150); og.fillRect(0, 0, S, S);
+    out.glass = { map: canvasTex(c), orm: canvasTex(oc, { srgb: false }), tile: [3.2, 3.2] };
+  }
+  // ---- roof bitumen / gravel
+  {
+    const rnd = rngFrom(7007);
+    const { c, g } = mk(S, S); const { c: oc, g: og } = mk(S, S);
+    g.fillStyle = '#252431'; g.fillRect(0, 0, S, S);
+    og.fillStyle = detCss(120, 232, 8); og.fillRect(0, 0, S, S);
+    for (let i = 0; i < 9000; i++) {
+      const v = 26 + Math.floor(rnd() * 52);
+      g.fillStyle = `rgba(${v},${v - 2},${v + 14},0.5)`;
+      g.fillRect(rnd() * S, rnd() * S, 1.6, 1.6);
+      og.fillStyle = detCss(80 + rnd() * 90, 210 + rnd() * 40, 8); og.fillRect(rnd() * S, rnd() * S, 1.8, 1.8);
+    }
+    for (let k = 0; k <= 2; k++) { g.fillStyle = 'rgba(8,8,14,0.55)'; g.fillRect(k * 256 - 2, 0, 4, S); g.fillRect(0, k * 256 - 2, S, 4); }
+    out.roof = { map: canvasTex(c), orm: canvasTex(oc, { srgb: false }), tile: [8, 8] };
+  }
+  return out;
+}
+
+// ============================================================
+// VANTA v2.8 — procedural EMISSIVE maps (lit interiors · signs · hospital cross · storefront)
+// ============================================================
+export function makeBuildingEmissiveMaps() {
+  const S = 256;
+  const out = {};
+  // window light atlas 2×1: [warm residential | cool office]. u∈[0,0.5] warm, [0.5,1] cool.
+  {
+    const { c, g } = mk(S * 2, S);
+    for (let v = 0; v < 2; v++) {
+      g.save(); g.translate(v * S, 0);
+      const warm = v === 0;
+      const gr = g.createLinearGradient(0, 0, 0, S);
+      if (warm) { gr.addColorStop(0, '#fff1c9'); gr.addColorStop(0.3, '#ffd58a'); gr.addColorStop(1, '#c98b3e'); }
+      else { gr.addColorStop(0, '#eef6ff'); gr.addColorStop(0.35, '#c9e2f4'); gr.addColorStop(1, '#7d9cc0'); }
+      g.fillStyle = gr; g.fillRect(0, 0, S, S);
+      // ceiling glow hotspot
+      const rg = g.createRadialGradient(S * 0.5, S * 0.12, 4, S * 0.5, S * 0.18, S * 0.7);
+      rg.addColorStop(0, 'rgba(255,255,255,0.85)'); rg.addColorStop(0.4, 'rgba(255,255,255,0.22)'); rg.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = rg; g.fillRect(0, 0, S, S);
+      g.fillStyle = warm ? 'rgba(20,10,4,0.55)' : 'rgba(8,12,22,0.55)'; g.fillRect(0, 0, S, S * 0.06);
+      if (warm) {
+        // half-drawn blinds + furniture silhouette + plant
+        g.fillStyle = 'rgba(40,22,8,0.30)';
+        for (let y = 26; y < S * 0.38; y += 14) g.fillRect(0, y, S, 5);
+        g.fillStyle = 'rgba(30,14,4,0.55)'; g.fillRect(0, S * 0.80, S, S * 0.20);
+        g.fillRect(S * 0.12, S * 0.60, S * 0.22, S * 0.24);
+        g.fillStyle = 'rgba(10,26,10,0.55)';
+        g.beginPath(); g.ellipse(S * 0.82, S * 0.64, 20, 34, 0.2, 0, Math.PI * 2); g.fill();
+        g.fillRect(S * 0.79, S * 0.66, 8, S * 0.2);
+      } else {
+        // venetian office blinds in the upper half + desk line
+        g.fillStyle = 'rgba(20,34,56,0.35)';
+        for (let y = 22; y < S * 0.46; y += 10) g.fillRect(0, y, S, 4);
+        g.fillStyle = 'rgba(16,28,48,0.5)'; g.fillRect(0, S * 0.84, S, S * 0.16);
+        g.fillRect(0, S * 0.30, 8, S); g.fillRect(S - 8, S * 0.30, 8, S);
+      }
+      g.restore();
+    }
+    out.window = canvasTex(c, { repeat: false });
+  }
+  // storefront interior glow (shelves + ceiling strip lights)
+  {
+    const { c, g } = mk(S, S);
+    const gr = g.createLinearGradient(0, 0, 0, S);
+    gr.addColorStop(0, '#fff6dc'); gr.addColorStop(0.45, '#ffe2a8'); gr.addColorStop(1, '#b97b34');
+    g.fillStyle = gr; g.fillRect(0, 0, S, S);
+    g.fillStyle = 'rgba(255,255,255,0.92)'; for (let i = 0; i < 3; i++) g.fillRect(24 + i * 80, 8, 60, 12);
+    for (let row = 0; row < 3; row++) {
+      const y = 70 + row * 56;
+      g.fillStyle = 'rgba(90,52,20,0.55)'; g.fillRect(12, y + 30, S - 24, 7);
+      const cols = ['#ff6b6b', '#ffd94a', '#4ad6ff', '#7dff9a', '#ff8ad8', '#f4f4f4', '#ff9a3c'];
+      for (let i = 0; i < 14; i++) { g.fillStyle = cols[(i + row * 3) % cols.length]; g.globalAlpha = 0.85; g.fillRect(16 + i * 16, y, 11, 28); }
+      g.globalAlpha = 1;
+    }
+    g.fillStyle = 'rgba(40,22,8,0.6)'; g.fillRect(0, S - 34, S, 34);
+    out.store = canvasTex(c, { repeat: false });
+  }
+  // hospital cross emissive (coral red with hot core)
+  {
+    const { c, g } = mk(256, 256);
+    g.fillStyle = '#000000'; g.fillRect(0, 0, 256, 256);
+    const rg = g.createRadialGradient(128, 128, 10, 128, 128, 128);
+    rg.addColorStop(0, '#ffd9dc'); rg.addColorStop(0.35, '#ff5f70'); rg.addColorStop(0.8, '#d81f3a'); rg.addColorStop(1, '#8a0c20');
+    g.fillStyle = rg;
+    g.fillRect(98, 28, 60, 200); g.fillRect(28, 98, 200, 60);
+    out.cross = canvasTex(c, { repeat: false });
+  }
+  // sign emissive mask helper: take a sign texture canvas drawn as bright text on black
+  {
+    const { c, g } = mk(512, 128);
+    g.fillStyle = '#000'; g.fillRect(0, 0, 512, 128);
+    g.fillStyle = '#fff'; g.fillRect(0, 0, 512, 10); g.fillRect(0, 118, 512, 10);
+    out.panelStrip = canvasTex(c, { repeat: false });
+  }
+  return out;
 }

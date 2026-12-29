@@ -7,11 +7,11 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<title>VANTA · NOVA CITY — 3D 오픈월드 v2.7</title>
-<meta name="description" content="VANTA v2.6 — 실시간 세계 시뮬레이션·다운타운 확장·100인 NPC AI·5챕터 스토리·메인 미션 5개·생활/경제·자동 저장·512px 일러스트 얼굴 캐릭터·다중 경찰 추격·소품 파괴를 담은 Three.js 3D 오픈월드.">
+<title>VANTA · NOVA CITY — 3D 오픈월드 v2.8</title>
+<meta name="description" content="VANTA v2.8 — VantaBuildings 건축 12종 건축 스트립·마천루 지구(30~45층 10동)·fBM 노이즈 해안 지형·고밀도 곡면 차량/캐릭터·HDRI 하늘·평면반사·그림자·시네마틱 컬러 그레이딩을 담은 Three.js 3D 오픈월드.">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><defs><linearGradient id='g' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='%23ff8a5c'/><stop offset='0.5' stop-color='%23ff3e8f'/><stop offset='1' stop-color='%235b2a9d'/></linearGradient></defs><rect width='64' height='64' rx='14' fill='url(%23g)'/><circle cx='32' cy='34' r='13' fill='%23ffe08a'/><rect y='40' width='64' height='24' fill='%23231546'/><path d='M0 44h64M0 50h64M0 56h64' stroke='%2327f4ff' stroke-width='1.5' opacity='.7'/></svg>">
-<link rel="stylesheet" href="styles.css?v=2.7">
+<link rel="stylesheet" href="styles.css?v=2.8">
 </head>
 <body>
 <!-- ================= VANTA intro splash ================= -->
@@ -41,7 +41,7 @@
   <section id="title" class="hidden">
     <div class="title-grad"></div>
     <header class="title-top">
-      <div class="pill-tag">● NOVA CITY · VANTA v2.7</div>
+      <div class="pill-tag">● NOVA CITY · VANTA v2.8</div>
       <div class="vanta-wm"><img src="assets/vanta-emblem-fade.png" alt="VANTA"><span>VANTA</span></div>
       <div class="title-quick">
         <button id="title-landscape" class="ghost-btn" title="iOS 소프트웨어 가로모드">↻ 가로 모드</button>
@@ -63,12 +63,12 @@
         <small class="cp-hint">선택 즉시 3D 캐릭터가 바뀝니다</small>
       </div>
       <div class="title-chips">
-        <span>🌦 실시간 세계 시뮬레이션</span><span>🏙 다운타운 확장</span><span>👥 100인 NPC AI</span><span>🎬 5챕터 스토리</span><span>◆ 메인 미션 5 + 자유 3</span><span>💼 생활·경제</span><span>🚗 차량 8종</span><span>✨ HDRI 하늘·평면반사</span>
+        <span>🌦 실시간 세계 시뮬레이션</span><span>🏙 다운타운 확장</span><span>👥 100인 NPC AI</span><span>🎬 5챕터 스토리</span><span>◆ 메인 미션 5 + 자유 3</span><span>💼 생활·경제</span><span>🚗 차량 8종</span><span>✨ HDRI 하늘·평면반사</span><span>🏢 건축 12종 스트립</span><span>🏙 마천루 지구 10동</span><span>🌊 fBM 해안 지형</span><span>🎨 컬러 그레이딩</span>
       </div>
     </div>
     <footer class="title-foot">
       <span><b>WASD</b> 이동·운전 · <b>E</b> 탑승/하차 · <b>Shift</b> 니트로 · <b>Space</b> 드리프트/점프</span>
-      <span>v2.7 · VANTA · Three.js r160 · NOVA CITY / Miami 25.76°N 80.19°W</span>
+      <span>v2.8 · VANTA · Three.js r160 · NOVA CITY / Miami 25.76°N 80.19°W</span>
     </footer>
   </section>
 
@@ -374,6 +374,10 @@
         <section id="tab-places" class="tab">
           <h4>도시 랜드마크 14 <small>MODERN GLASS ARCHITECTURE · 보기 / 빠른 이동</small></h4>
           <p class="tab-note" style="margin:0 0 10px">모던 콘크리트+통유리 랜드마크를 눌러 외관·내부를 확인하고, 빠른 이동으로 바로 도착하세요.</p>
+          <div id="district-hero">
+            <div class="place-card" style="--pc:#27f4ff"><div class="pc-img"><img src="assets/locations/12-office.jpg" alt="신규 건축 스트립 (12종)" loading="lazy"><span class="pc-num">NEW</span></div><div class="pc-body"><span class="pc-cat">VANTA BUILDINGS · 12 TYPES</span><b class="pc-name">신규 건축 스트립 (12종)</b><span class="pc-kr">아파트·럭셔리·편의점·레스토랑·경찰서·병원·은행·정비소·주차장·오피스·지하철·호텔</span><div class="pc-actions"><button type="button" id="strip-go" class="go">이동</button></div></div></div>
+            <div class="place-card" style="--pc:#9b7bff"><div class="pc-img"><img src="assets/locations/14-hotel.jpg" alt="마천루 지구 (Skyscraper District)" loading="lazy"><span class="pc-num">NEW</span></div><div class="pc-body"><span class="pc-cat">BRICKELL-STYLE SKYSCRAPER DISTRICT</span><b class="pc-name">마천루 지구 (Skyscraper District)</b><span class="pc-kr">32~45층 초고층 통유리 마천루 10동 · 광장·가로수·가로등</span><div class="pc-actions"><button type="button" id="sky-go" class="go">이동</button></div></div></div>
+          </div>
           <div id="places-grid"></div>
         </section>
 
@@ -464,6 +468,6 @@
     </div>
   </div>
 </div>
-<script type="module" src="js/main.js?v=2.7"></script>
+<script type="module" src="js/main.js?v=2.8"></script>
 </body>
 </html>

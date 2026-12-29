@@ -7,6 +7,8 @@ import * as THREE from '../vendor/three.module.min.js';
 const UNIT_BOX = new THREE.BoxGeometry(1, 1, 1);
 const UNIT_SPHERE = new THREE.SphereGeometry(1, 16, 12);
 const UNIT_SPHERE_LO = new THREE.SphereGeometry(1, 12, 10);
+// v2.8 HIGH-POLY: hero & cast lofts/heads use finer cross-section segmentation (×1.5) — the 100 distant citizens keep the light ×1.0 mesh
+let LOFT_DETAIL = 1;
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 
 function canvasTex(w, h, draw, { repeat = true, srgb = true } = {}) {
@@ -97,6 +99,8 @@ function addBeam(parent, p1, p2, width, depth, mat, geo = UNIT_BOX) {
 function buildLoft(rings, segs, opts = {}) {
   const open = !!opts.open, gap = opts.gap || 0;
   const pos = [], uv = [], idx = [];
+  // v2.8: hero / cast lofts are subdivided (LOFT_DETAIL ×1.5) and normals are smoothed with computeVertexNormals()
+  segs = Math.max(3, Math.round(segs * (opts.detail !== undefined ? opts.detail : LOFT_DETAIL)));
   const nR = rings.length, row = segs + 1;
   for (let i = 0; i < nR; i++) {
     const r = rings[i];
@@ -671,6 +675,7 @@ export const CAST_FACES = {
 
 // ============================================================ Player character
 export function createPlayerCharacter() {
+  LOFT_DETAIL = 1.5;
   const T = makeFabricTextures();
   const std = (o) => new THREE.MeshStandardMaterial(o);
   const mats = {
@@ -720,12 +725,12 @@ export function createPlayerCharacter() {
     const key = side === 1 ? 'L' : 'R';
     const hip = new THREE.Group(); hip.position.set(hipX * side, hipY, 0); model.add(hip);
     // upper leg: straight-cut washed black denim (smooth cylinder, no pinched capsule ends)
-    add(hip, new THREE.CylinderGeometry(0.082, 0.071, upperLen, 20, 1, false), mats.denim, 0, -upperLen / 2, 0);
+    add(hip, new THREE.CylinderGeometry(0.082, 0.071, upperLen, Math.round(20 * LOFT_DETAIL), 1, false), mats.denim, 0, -upperLen / 2, 0);
     const knee = new THREE.Group(); knee.position.set(0, -upperLen, 0); hip.add(knee);
     // knee joint ball (matches cylinder radii -> zero gap, smooth bend)
     add(knee, UNIT_SPHERE, mats.denim, 0, 0, 0, 0, 0, 0, 0.072, 0.074, 0.072);
     // lower leg
-    add(knee, new THREE.CylinderGeometry(0.071, 0.062, lowerLen, 20, 1, false), mats.denim, 0, -lowerLen / 2, 0);
+    add(knee, new THREE.CylinderGeometry(0.071, 0.062, lowerLen, Math.round(20 * LOFT_DETAIL), 1, false), mats.denim, 0, -lowerLen / 2, 0);
     // straight-leg hem resting on the sneaker
     add(knee, new THREE.CylinderGeometry(0.063, 0.072, 0.060, 20), mats.denimDark, 0, -0.409, 0);
 
@@ -890,7 +895,7 @@ export function createPlayerCharacter() {
     const shoulder = new THREE.Group();
     shoulder.position.set(side * 0.178, ly(1.489), 0); body.add(shoulder);
     // upper sleeve — smooth tapered sleeve head tucked under the jacket shoulder slope (no shoulder ball)
-    add(shoulder, new THREE.CylinderGeometry(0.057, 0.052, 0.34, 20), mats.jacketSolid, 0, -0.160, 0);
+    add(shoulder, new THREE.CylinderGeometry(0.057, 0.052, 0.34, Math.round(20 * LOFT_DETAIL)), mats.jacketSolid, 0, -0.160, 0);
     add(shoulder, UNIT_SPHERE, mats.jacketSolid, -side * 0.004, 0.002, 0, 0, 0, 0, 0.057, 0.030, 0.061);
     // Left upper-arm utility zip pocket (outer side +X)
     if (side === 1) {
@@ -903,7 +908,7 @@ export function createPlayerCharacter() {
     const elbow = new THREE.Group(); elbow.position.set(0, -0.34, 0); shoulder.add(elbow);
     add(elbow, UNIT_SPHERE, mats.jacketSolid, 0, 0, 0, 0, 0, 0, 0.0555, 0.058, 0.0555);
     // forearm sleeve
-    add(elbow, new THREE.CylinderGeometry(0.055, 0.049, 0.30, 18), mats.jacketSolid, 0, -0.15, 0);
+    add(elbow, new THREE.CylinderGeometry(0.055, 0.049, 0.30, Math.round(18 * LOFT_DETAIL)), mats.jacketSolid, 0, -0.15, 0);
     // ribbed cuff
     add(elbow, new THREE.CylinderGeometry(0.050, 0.055, 0.055, 16), mats.jacketTrim, 0, -0.305, 0);
     // wristwatch (left wrist, just below cuff)
@@ -941,7 +946,7 @@ export function createPlayerCharacter() {
   // ---------------- Head (v2.6: smooth lofted head + 512² stylized face texture — no protruding 3D features)
   const head = new THREE.Group(); head.position.set(0, ly(1.665), 0.008); body.add(head);
   {
-    const hd = buildHead(HERO_MALE_FACE, { segs: 44 });
+    const hd = buildHead(HERO_MALE_FACE, { segs: Math.round(44 * LOFT_DETAIL) });
     head.add(hd.group);
     // ear detail: inner ear shadow
     for (const sx of [1, -1]) add(head, UNIT_SPHERE, hd.earMat, sx * 0.090, 0.088, -0.006, 0, 0, 0, 0.0045, 0.013, 0.009);
@@ -1095,6 +1100,7 @@ export function createPlayerCharacter() {
 
   // gentle idle pose at start
   resetPose(); update(0, 0, { speed: 0, grounded: true });
+  LOFT_DETAIL = 1;
   return { group: root, rig: { root, model, body, head, arms, legs, hairRoot }, mats, update, resetPose, setVisible(v) { root.visible = v; } };
 }
 
@@ -1104,6 +1110,7 @@ export function createPlayerCharacter() {
 // + dark grey hood, black crop tank, double silver chain necklaces, distressed cargo jeans (cargo pockets, knee rips, right thigh strap),
 // double leather belts (waist + diagonal hip), black fingerless gloves, left wristwatch, chunky charcoal/olive combat boots, silver earrings.
 export function createFemaleCharacter() {
+  LOFT_DETAIL = 1.5;
   const rnd = (() => { let a = 135792468; return () => { a = (a * 1664525 + 1013904223) >>> 0; return a / 4294967296; }; })();
   const leatherTex = canvasTex(128, 128, (g) => {
     g.fillStyle = '#30313a'; g.fillRect(0, 0, 128, 128);
@@ -1211,7 +1218,7 @@ export function createFemaleCharacter() {
   for (const side of [1, -1]) {
     const key = side === 1 ? 'L' : 'R';
     const hip = new THREE.Group(); hip.position.set(hipX * side, hipY, 0); model.add(hip);
-    add(hip, new THREE.CylinderGeometry(0.076, 0.062, upperLen, 20, 1, false), mats.cargo, 0, -upperLen / 2, 0);
+    add(hip, new THREE.CylinderGeometry(0.076, 0.062, upperLen, Math.round(20 * LOFT_DETAIL), 1, false), mats.cargo, 0, -upperLen / 2, 0);
     // thigh fade / distressed patch
     add(hip, UNIT_BOX, mats.stitch, side * 0.028, -0.27, 0.058, 0.03, 0, 0, 0.030, 0.085, 0.004).material = std({ color: 0x3c3d44, roughness: 0.92 });
     // cargo pocket (outer thigh) with flap + button + stitching
@@ -1233,7 +1240,7 @@ export function createFemaleCharacter() {
     const knee = new THREE.Group(); knee.position.set(0, -upperLen, 0); hip.add(knee);
     add(knee, UNIT_SPHERE, mats.cargo, 0, 0, 0, 0, 0, 0, 0.0625, 0.066, 0.0625);
     // lower leg down to mid-boot, leaving room for chunky combat boots
-    add(knee, new THREE.CylinderGeometry(0.062, 0.056, lowerLen - 0.055, 20, 1, false), mats.cargo, 0, -(lowerLen - 0.055) / 2, 0);
+    add(knee, new THREE.CylinderGeometry(0.062, 0.056, lowerLen - 0.055, Math.round(20 * LOFT_DETAIL), 1, false), mats.cargo, 0, -(lowerLen - 0.055) / 2, 0);
     // bloused hem over the boot top (slight bunching)
     add(knee, new THREE.CylinderGeometry(0.058, 0.074, 0.072, 20), mats.cargo, 0, -0.372, 0);
     add(knee, new THREE.CylinderGeometry(0.076, 0.080, 0.028, 20), mats.cargoDark, 0, -0.401, 0);
@@ -1453,7 +1460,7 @@ export function createFemaleCharacter() {
   for (const side of [1, -1]) {
     const key = side === 1 ? 'L' : 'R';
     const shoulder = new THREE.Group(); shoulder.position.set(side * 0.178, ly(1.489), 0); body.add(shoulder);
-    add(shoulder, new THREE.CylinderGeometry(0.064, 0.057, 0.34, 20), mats.leatherSolid, 0, -0.162, 0);
+    add(shoulder, new THREE.CylinderGeometry(0.064, 0.057, 0.34, Math.round(20 * LOFT_DETAIL)), mats.leatherSolid, 0, -0.162, 0);
     // smooth flattened sleeve head (blends into the shell shoulder slope — no protruding ball)
     add(shoulder, UNIT_SPHERE, mats.leatherSolid, -side * 0.006, 0.000, 0, 0, 0, 0, 0.064, 0.034, 0.070);
     // leather fold / wrinkle rings for the slouchy sleeve look
@@ -1468,7 +1475,7 @@ export function createFemaleCharacter() {
     }
     const elbow = new THREE.Group(); elbow.position.set(0, -0.34, 0); shoulder.add(elbow);
     add(elbow, UNIT_SPHERE, mats.leatherSolid, 0, 0, 0, 0, 0, 0, 0.058, 0.060, 0.058);
-    add(elbow, new THREE.CylinderGeometry(0.058, 0.049, 0.29, 18), mats.leatherSolid, 0, -0.145, 0);
+    add(elbow, new THREE.CylinderGeometry(0.058, 0.049, 0.29, Math.round(18 * LOFT_DETAIL)), mats.leatherSolid, 0, -0.145, 0);
     add(elbow, new THREE.TorusGeometry(0.052, 0.008, 6, 16), mats.leatherSolid, 0, -0.215, 0, Math.PI / 2 + 0.09, 0, 0);
     // long ribbed cuff (partly covering the hand back)
     add(elbow, new THREE.CylinderGeometry(0.048, 0.054, 0.068, 18), mats.trim, 0, -0.302, 0);
@@ -1513,7 +1520,7 @@ export function createFemaleCharacter() {
   // ---------------- Head (v2.6: slim lofted head + 512² stylized face texture, silver earrings)
   const head = new THREE.Group(); head.position.set(0, ly(1.665), 0.010); body.add(head);
   {
-    const hd = buildHead(HERO_FEMALE_FACE, { segs: 44 });
+    const hd = buildHead(HERO_FEMALE_FACE, { segs: Math.round(44 * LOFT_DETAIL) });
     head.add(hd.group);
     for (const sx of [1, -1]) {
       add(head, new THREE.TorusGeometry(0.0125, 0.0022, 6, 14), mats.silver, sx * 0.079, 0.056, 0.004, 0.0, Math.PI / 2, 0.10);
@@ -1647,6 +1654,7 @@ export function createFemaleCharacter() {
   // v2.7 shadow mapping: characters now cast into the player-following sun shadow map (contact blob kept as soft grounding)
   root.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; } });
   resetPose(); update(0, 0, { speed: 0, grounded: true });
+  LOFT_DETAIL = 1;
   return { group: root, rig: { root, model, body, head, arms, legs, hairRoot }, mats, update, resetPose, setVisible(v) { root.visible = v; } };
 }
 
@@ -2232,7 +2240,7 @@ export function createCitizen(outfitOrSeed = 0) {
   }
   const head = new THREE.Group(); head.position.set(0, 0.594, 0.006); body.add(head);
   {
-    const hd = buildHead(faceSpec, { segs: 36 });
+    const hd = buildHead(faceSpec, { segs: Math.round(36 * LOFT_DETAIL) });
     head.add(hd.group);
     matsHead.skinMat = hd.skinMat;
   }
@@ -2281,7 +2289,9 @@ export function createPedestrian(seed = 0) {
 // ============================================================ VANTA cast — dedicated 3D city NPCs (reference-accurate outfits & poses)
 export function createCastNpc(id) {
   const idx = CAST_INDEX[id] !== undefined ? CAST_INDEX[id] : 0;
+  LOFT_DETAIL = 1.5; // v2.8: the 7 cast members use the high-detail loft/head segmentation
   const p = createCitizen(PED_OUTFITS[idx]);
+  LOFT_DETAIL = 1;
   p.group.name = 'castNpc-' + id;
   p.model.scale.setScalar(1.045);
   if (id === 'danny') {

@@ -1,7 +1,7 @@
 {
-  "name": "VANTA v2.7 — NOVA CITY 3D 오픈월드",
-  "short_name": "VANTA v2.7",
-  "description": "실시간 세계 시뮬레이션·다운타운 확장·100인 NPC AI·5챕터 스토리·메인 미션 5개·생활/경제·자동 저장을 담은 Three.js 3D 오픈월드 드라이빙 게임 (v2.7 Poly Haven HDRI 하늘·바다/젖은 도로 평면반사·태양 갓레이·헤드라이트 볼류메트릭 빔)",
+  "name": "VANTA v2.8 — NOVA CITY 3D 오픈월드",
+  "short_name": "VANTA v2.8",
+  "description": "VantaBuildings 건축 12종 스트립·30~45층 마천루 지구 10동·fBM 노이즈 해안 지형·고밀도 곡면 차량·HDRI 하늘·평면반사·그림자·시네마틱 컬러 그레이딩을 담은 Three.js 3D 오픈월드 (v2.8)",
   "start_url": "./index.html",
   "display": "fullscreen",
   "orientation": "landscape",

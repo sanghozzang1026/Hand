@@ -127,12 +127,28 @@ export function resolveCarStatic(car, colliders) {
 
 export function clampCarBounds(car) {
   const BX_MIN = -268, BX_MAX = 331.0, BZ_CITY = 161.0, BZ_BEACH = 176.0, EDGE_X = -191.0;
+  // v2.8 eastern districts (strip + skyscraper district): x 331..697, z -233.5..14.3
+  const EAST_Z_MIN = -233.5, EAST_Z_MAX = 14.3, EAST_X_MAX = 697.0;
   let hit = null;
   if (car.x > 191.0) {
-    // DOWNTOWN DISTRICT extension bounds
     if (car.x > BX_MAX) {
-      const impact = Math.max(0, car.vx);
-      car.x = BX_MAX; if (car.vx > 0) car.vx *= -0.18;
+      // --- eastern districts: clamp to their slab footprint
+      if (car.z > EAST_Z_MAX) {
+        const impact = Math.max(0, car.vz); car.z = EAST_Z_MAX; if (car.vz > 0) car.vz *= -0.18;
+        if (!hit && impact > 1.5) hit = { impact, nx: 0, nz: -1, collider: { id: 'bound-strip-south' } };
+      } else if (car.z < EAST_Z_MIN) {
+        const impact = Math.max(0, -car.vz); car.z = EAST_Z_MIN; if (car.vz < 0) car.vz *= -0.18;
+        if (!hit && impact > 1.5) hit = { impact, nx: 0, nz: 1, collider: { id: 'bound-sky-north' } };
+      }
+      if (car.x > EAST_X_MAX) {
+        const impact = Math.max(0, car.vx); car.x = EAST_X_MAX; if (car.vx > 0) car.vx *= -0.18;
+        if (impact > 1.5) hit = { impact, nx: -1, nz: 0, collider: { id: 'bound-east-districts' } };
+      }
+      return hit;
+    }
+    // --- DOWNTOWN DISTRICT extension bounds (x 191..331, z ±141); east gateway only within the strip corridor
+    if (car.x > BX_MAX - 3.0 && (car.z > EAST_Z_MAX || car.z < EAST_Z_MIN)) {
+      const impact = Math.max(0, car.vx); car.x = BX_MAX - 3.0; if (car.vx > 0) car.vx *= -0.18;
       if (impact > 1.5) hit = { impact, nx: -1, nz: 0, collider: { id: 'bound-downtown-east' } };
     }
     if (car.z > 141.0) {

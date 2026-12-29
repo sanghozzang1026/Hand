@@ -4,9 +4,9 @@ import { WORLD, VEHICLE_DEFS, VEHICLE_LIST, QUALITY_PRESETS, MISSION_DEFS, PAINT
 import {
   buildLayout, auditLayout, groundHeight, samplePedPath, spawnVsCollider, circleVsObb, colliderVsCollider, pointToCollider,
 } from './layout.js';
-import { createWorld } from './world.js?v=2.7';
-import { createPlayerCharacter, createFemaleCharacter, createPedestrian, createCastNpc } from './character.js?v=2.7';
-import { createProps } from './props.js?v=2.7';
+import { createWorld } from './world.js?v=2.8';
+import { createPlayerCharacter, createFemaleCharacter, createPedestrian, createCastNpc } from './character.js?v=2.8';
+import { createProps } from './props.js?v=2.8';
 import { LOCATIONS, buildLandmarkSystem } from './locations.js';
 import {
   makeCar, syncCarMesh, stepCarPhysics, collideCars, updateTrafficCar, stepPoliceCar, carCircles, normalizeAngle,
@@ -14,9 +14,9 @@ import {
 import { initVehicleAssets, setVehicleEnv } from './car_models.js';
 import { createMarkerSystem } from './markers.js';
 import { createFX } from './fx.js';
-import { GameAudio } from './audio.js?v=2.7';
+import { GameAudio } from './audio.js?v=2.8';
 import { createUI } from './ui.js';
-import { createDowntown } from './downtown.js?v=2.7';
+import { createDowntown } from './downtown.js?v=2.8';
 import { createWorldSim, WEATHERS, WEATHER_LIST, SEASONS } from './worldsim.js';
 import { createNpcAI } from './npc_ai.js';
 import { createStorySystem } from './story.js';
@@ -24,6 +24,12 @@ import { createMissionSystem } from './missions.js';
 import { createEconomy } from './economy.js';
 import { createSaveSystem } from './save.js';
 import { createGallery } from './gallery.js';
+import { createBuildingsStrip } from './buildings_strip.js?v=2.8';
+import { VantaBuildings } from './buildings_kit.js?v=2.8';
+import { STRIP_SPOTS } from './buildings_strip_data.js';
+import { setGlobalAnisotropy } from './textures.js?v=2.8';
+import { createColorGrading } from './color_grading.js?v=2.8';
+import { createTerrain } from './terrain.js?v=2.8';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -34,6 +40,7 @@ const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r()));
 let renderer, scene, camera, world, fx, markers, playerChar, ui, layout, audit;
 let viewerKey, viewerRim, viewerFill, propsSys, landmarkSys = null;
 let worldSim = null, downtown = null, npcAI = null, storySys = null, missionSys = null, economySys = null, saveSys = null, gallerySys = null;
+let buildingsStrip = null, colorGrade = null, terrain = null;
 let envUiBound = false, hudEnvCache = { at: 0, text: '' };
 let maleChar = null, femaleChar = null;
 const chars = {};
@@ -178,6 +185,7 @@ function setQuality(qId, silent = false) {
   try { localStorage.setItem('sunset-vice-quality', qId); } catch (e) {}
   world.applyQuality(qId);
   if (downtown) downtown.setQuality(qId);
+  if (colorGrade) colorGrade.setQuality(qId);
   if (worldSim) { worldSim.state.dirty = true; }
   if (fx) fx.setQuality(QUALITY_PRESETS[qId]);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, QUALITY_PRESETS[qId].pixelRatio));
@@ -264,7 +272,8 @@ function addCash(amount, reason = '') {
   if (saveSys) saveSys.requestSave('cash');
 }
 function pointInDrivable(x, z) {
-  if (x < -267 || x > 331.5) return false;
+  if (x < -267 || x > 696.8) return false;
+  if (x > 331.5) return z >= -233.2 && z <= 17.3; // v2.8 eastern districts (strip + skyscraper district)
   if (x > 191) return Math.abs(z) <= 141.5; // DOWNTOWN DISTRICT extension (x 192..334, z ±144)
   if (Math.abs(z) > 174.5) return false;
   if (Math.abs(z) > 160.5 && x > -191) return false;
@@ -327,7 +336,8 @@ function isPlayerSpotFree(x, z) {
   // bounds
   if (x < -270) return false;
   if (x > 191) {
-    if (x > 331.5 || Math.abs(z) > 141.5) return false;
+    if (x > 331.5) { if (x > 695.5 || z < -232.5 || z > 16.5) return false; }
+    else if (Math.abs(z) > 141.5) return false;
   } else {
     if (Math.abs(z) > 175.5) return false;
     if (Math.abs(z) > 161.2 && x > -191) return false;
@@ -431,7 +441,12 @@ function nearestRoadPointClear(x, z, r) {
 }
 function copCandidates(tx, tz) {
   const pts = [];
-  if (tx > 190) {
+  if (tx > 330) {
+    // v2.8 eastern districts: architecture strip boulevard (z=0) + skyscraper district plaza (z=-140)
+    for (let x = 348; x <= 686; x += 12) pts.push({ x, z: 0 });
+    for (let x = 360; x <= 680; x += 14) pts.push({ x, z: -140 });
+    for (let x = 372; x <= 668; x += 16) { pts.push({ x, z: -104 }); pts.push({ x, z: -170 }); }
+  } else if (tx > 190) {
     // DOWNTOWN: VANTA BOULEVARD (z=0, x 196..330) & PARK AVENUE (x=262, z -138..138)
     for (let x = 204; x <= 330; x += 12) pts.push({ x, z: 0 });
     for (let z = -132; z <= 132; z += 14) pts.push({ x: 262, z });
@@ -962,6 +977,14 @@ function resolvePlayerStatic() {
 function clampPlayerBounds() {
   const p = state.player;
   if (p.x > 191) {
+    // v2.8 eastern districts (architecture strip + skyscraper district): x 331.5..696.6, z -233.5..17.2
+    const inEastZ = p.z >= -233.5 && p.z <= 17.2;
+    if (p.x > 331.5 && inEastZ) {
+      if (p.x > 696.6) p.x = 696.6;
+      if (p.z < -233.5) p.z = -233.5;
+      if (p.z > 17.2) p.z = 17.2;
+      return;
+    }
     // DOWNTOWN DISTRICT extension (x 192..334, z ±144), plus the gateway strip at z=0
     if (p.x > 331.5) p.x = 331.5;
     if (Math.abs(p.z) > 141.5) {
@@ -1600,6 +1623,8 @@ function initPlacesUI() {
       if (b.dataset.act === 'view') openPlaceModal(b.dataset.loc); else travelToPlace(b.dataset.loc);
     });
   }
+  const stripGo = $('strip-go'); if (stripGo) stripGo.addEventListener('click', () => { if (audio && audio.uiClick) audio.uiClick(); travelToDistrict('strip'); });
+  const skyGo = $('sky-go'); if (skyGo) skyGo.addEventListener('click', () => { if (audio && audio.uiClick) audio.uiClick(); travelToDistrict('sky'); });
   const on = (id, fn) => { const el = $(id); if (el) el.addEventListener('click', fn); };
   on('pm-close', closePlaceModal); on('pm-close2', closePlaceModal); on('pm-backdrop', closePlaceModal);
   on('pm-travel', () => { const t = $('pm-travel').dataset.target || state.placeModal; if (t) travelToPlace(t); });
@@ -1830,6 +1855,25 @@ function travelToPlace(id) {
   return snapshot();
 }
 
+function travelToDistrict(kind) {
+  const spot = kind === 'sky' ? STRIP_SPOTS.skyArrival : STRIP_SPOTS.arrival;
+  if (state.mode !== 'play') startPlay();
+  if (state.driving) { const c = state.driving; c.speed = 0; c.vx = 0; c.vz = 0; exitCar(); }
+  ui.closeDrawer();
+  const p = state.player;
+  p.x = spot.x; p.z = spot.z; p.y = groundHeight(p.x, p.z); p.yaw = spot.yaw; p.vx = 0; p.vz = 0; p.vy = 0; p.yOff = 0; p.grounded = true; p.speed = 0;
+  state.camYaw = spot.yaw; state.camSnap = true;
+  if (playerChar) {
+    playerChar.setVisible(true);
+    playerChar.group.position.set(p.x, p.y, p.z);
+    playerChar.group.rotation.set(0, p.yaw, 0, 'YXZ');
+  }
+  applySceneSync(0.016); updateCamera(0.016, true); refreshHud(0.016, true);
+  if (ui && ui.toast) ui.toast(kind === 'sky' ? '🏙 마천루 지구 (Skyscraper District) 도착' : '🏢 신규 건축 스트립 (12종) 도착', '', 2200);
+  renderer.render(scene, camera);
+  return snapshot();
+}
+
 const _npcV = new THREE.Vector3();
 function updateNpcLabels() {
   if (!state.castNpcs.length) return;
@@ -1852,6 +1896,10 @@ function updateNpcLabels() {
 }
 
 function districtName(x, z) {
+  if (x >= 334) {
+    if (z >= -40) return z < -7 ? 'VANTA ARCHITECTURE STRIP' : (z < 7 ? 'ARCHITECTURE STRIP · BLVD' : 'ARCHITECTURE STRIP · PROMENADE');
+    return 'SKYSCRAPER DISTRICT · BRICKELL ROW';
+  }
   if (x >= 192) {
     if (Math.abs(z) < 10) return 'VANTA BOULEVARD';
     if (z < 0) return 'DOWNTOWN · FINANCIAL DISTRICT';
@@ -2215,11 +2263,19 @@ function tickV2(dt) {
   if (worldSim) worldSim.update(dt, focusVec);
   if (downtown) downtown.update(dt, camera, focusVec);
   if (npcAI) npcAI.updateBubbles();
-  if (world && world.envState) setVehicleEnv(world.envState.night, world.envState.wetness, state.quality, world.envState.day);
+  if (world && world.envState) {
+    setVehicleEnv(world.envState.night, world.envState.wetness, state.quality, world.envState.day);
+    if (buildingsStrip) {
+      buildingsStrip.setNight(world.envState.night);
+      buildingsStrip.update(world.envState, renderer, camera, state.quality, world.atmosphere ? world.atmosphere.roadGroup : null);
+    }
+    if (colorGrade) colorGrade.apply(world.envState, state.quality);
+  }
 }
 function frame(now) {
   const dt = Math.min(0.05, Math.max(0.0001, (now - lastT) / 1000 || 0.016));
   lastT = now;
+  if (state.shotHold) { requestAnimationFrame(frame); return; } // v2.8 QA: remote/CI screenshot hold (no renders while frozen)
   state.worldTime += dt;
 
   if (propsSys) propsSys.update(state.worldTime);
@@ -2293,6 +2349,10 @@ async function boot() {
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  // v2.8: global anisotropic filtering for every procedural texture (asphalt, sidewalk, plank, sand, curtain wall, building kit)
+  const maxAniso = renderer.capabilities && renderer.capabilities.getMaxAnisotropy ? renderer.capabilities.getMaxAnisotropy() : 4;
+  setGlobalAnisotropy(Math.max(4, Math.min(8, maxAniso)));
+  colorGrade = createColorGrading({ canvas, app: document.getElementById('app') });
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(58, 16 / 9, 0.1, 1700);
 
@@ -2352,7 +2412,9 @@ async function boot() {
   ui.setLoading(36, '선셋 스카이 · 해변 · 다운타운 건설…');
   await nextFrame();
   world = createWorld(renderer, scene, layout, state.quality, camera);
+  terrain = createTerrain(scene);
   downtown = createDowntown(scene, layout, state.quality);
+  buildingsStrip = createBuildingsStrip(scene, layout, state.quality);
   worldSim = createWorldSim({ scene, world, renderer, camera, layout, audio, downtown });
   initVehicleAssets({ glowTex: world.glowTex, underTex: world.underTex });
   fx = createFX(scene, { glowTex: world.glowTex, underTex: world.underTex });
@@ -2586,6 +2648,7 @@ const debug = {
   snapshot,
   audit: () => auditLayout(layout),
   freeze(on) { state.debugFrozen = !!on; if (typeof on === 'boolean' && !on) state.paused = false; return state.debugFrozen; },
+  shotHold(on = true) { state.shotHold = !!on; return state.shotHold; },
   render() {
     this.frameSync(0.016, true);
     return snapshot();
@@ -2719,6 +2782,31 @@ const debug = {
   openPlace(id) { openPlaceModal(id); return snapshot(); },
   closePlace() { closePlaceModal(); return snapshot(); },
   travelPlace(id) { travelToPlace(id); return snapshot(); },
+  travelStrip() { return travelToDistrict('strip'); },
+  travelSky() { return travelToDistrict('sky'); },
+  buildingsInfo() {
+    if (!buildingsStrip) return null;
+    const info = buildingsStrip.info();
+    const r = renderer.info;
+    return {
+      ...info,
+      vanta: VantaBuildings.info(),
+      night: VantaBuildings.getNight(),
+      render: { calls: r.render.calls, triangles: r.render.triangles, points: r.render.points, lines: r.render.lines, geometries: r.memory.geometries, textures: r.memory.textures },
+      windowVisible: buildingsStrip.strip.meshes.windowLight ? buildingsStrip.strip.meshes.windowLight.visible : null,
+      skyWindowVisible: buildingsStrip.sky.meshes.windowLight ? buildingsStrip.sky.meshes.windowLight.visible : null,
+      materials: {
+        glass: { isPhysical: !!VantaBuildings.materials.glass.isMeshPhysicalMaterial, transmission: VantaBuildings.materials.glass.transmission, opacity: VantaBuildings.materials.glass.opacity, envMapIntensity: VantaBuildings.materials.glass.envMapIntensity, clearcoat: VantaBuildings.materials.glass.clearcoat, metalness: VantaBuildings.materials.glass.metalness, roughness: VantaBuildings.materials.glass.roughness },
+        darkGlass: { transmission: VantaBuildings.materials.darkGlass.transmission, envMapIntensity: VantaBuildings.materials.darkGlass.envMapIntensity, clearcoat: VantaBuildings.materials.darkGlass.clearcoat },
+        windowLight: { emissiveIntensity: VantaBuildings.materials.windowLight.emissiveIntensity, hasEmissiveMap: !!VantaBuildings.materials.windowLight.emissiveMap },
+        storeGlow: { emissiveIntensity: VantaBuildings.materials.storeGlow.emissiveIntensity, hasEmissiveMap: !!VantaBuildings.materials.storeGlow.emissiveMap },
+        cross: { emissiveIntensity: VantaBuildings.materials.crossEmissive.emissiveIntensity, hasEmissiveMap: !!VantaBuildings.materials.crossEmissive.emissiveMap },
+      },
+      textures: (() => { const T = VantaBuildings.textures; const out = {}; for (const k of Object.keys(T)) out[k] = { map: [T[k].map.image.width, T[k].map.image.height], orm: [T[k].orm.image.width, T[k].orm.image.height], tile: T[k].tile, aniso: T[k].map.anisotropy }; return out; })(),
+    };
+  },
+  colorGradeInfo() { return colorGrade ? colorGrade.getState() : null; },
+  terrainInfo() { return terrain ? terrain.info : null; },
   placesInfo() { return landmarkSys ? landmarkSys.entries.map((e) => ({ id: e.loc.id, spot: { x: +e.spot.x.toFixed(1), z: +e.spot.z.toFixed(1) }, building: e.rt ? e.rt.building.id : null, face: e.rt ? e.rt.face.key : null })) : []; },
   npcLineup(on = true) {
     if (on) {
@@ -2812,6 +2900,7 @@ const debug = {
 };
 
 window.__vice = { state, debug, audio };
+window.VantaBuildings = VantaBuildings; // v2.8: console API — VantaBuildings.create('hotel', { floors: 15 }) etc.
 // expose live getters once booted
 Object.defineProperties(window.__vice, {
   layout: { get: () => layout }, audit: { get: () => audit }, camera: { get: () => camera }, renderer: { get: () => renderer },
@@ -2821,6 +2910,7 @@ Object.defineProperties(window.__vice, {
   story: { get: () => storySys }, missions: { get: () => missionSys }, economy: { get: () => economySys },
   save: { get: () => saveSys }, gallery: { get: () => gallerySys }, chars: { get: () => chars },
   atmosphere: { get: () => (world ? world.atmosphere : null) },
+  buildings: { get: () => buildingsStrip }, colorGrade: { get: () => colorGrade }, terrain: { get: () => terrain },
 });
 
 // VANTA splash: tap/key anywhere to skip, otherwise auto-dismiss after 2.2 s with a soft fade

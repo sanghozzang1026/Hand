@@ -806,3 +806,8 @@ html.force-landscape .drawer-tabs button { padding: 6px 8px; font-size: 10px; }
 .pm-police-view { flex: 0 0 auto; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 5px 9px; border-radius: 9px; font-size: 9.5px; font-weight: 700; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.14); color: rgba(255,238,250,0.78); white-space: nowrap; }
 .pm-police-view span { font-family: var(--font-mono); font-size: 8px; color: #4f8dff; }
 .pm-police-view.active { border-color: #4f8dff; background: rgba(79,141,255,0.18); color: #fff; }
+
+/* VANTA v2.8 — district quick-travel hero cards (메뉴 → 장소) */
+#district-hero { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+#district-hero .place-card { margin: 0; }
+@media (max-width: 640px) { #district-hero { grid-template-columns: 1fr; } }
