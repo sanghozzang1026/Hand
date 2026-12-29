@@ -6,7 +6,8 @@ import {
   makeAsphaltMaps, makeSidewalkMaps, makePlankMaps, makeSandTexture, makeRoofTexture,
   makeGlowTexture, makeLightPoolTexture, makeFacadeTextures, makeSignTexture, makeGarageDoorTexture,
   makeUnderbodyTexture, makeConeTexture, makeStreakTexture, makeCloudTexture, makeStorefrontTextures, applyVolumetricConeShader,
-} from './textures.js?v=2.6';
+} from './textures.js?v=2.7';
+import { createAtmosphere } from './atmosphere.js?v=2.7';
 
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
@@ -127,6 +128,12 @@ uniform float uTime;
 uniform float uDetail;
 uniform float uWeather;
 uniform float uStorm;
+uniform sampler2D uReflTex;
+uniform mat4 uReflMatrix;
+uniform float uReflStrength;
+uniform float uReflDistort;
+uniform float uReflReady;
+uniform vec3 uReflTint;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float noise(vec2 p) {
   vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -147,9 +154,44 @@ void main() {
   col = mix(col, shoreCol, shoreMix * shoreMix * 0.75);
   col *= mix(vec3(1.0), vec3(0.62, 0.68, 0.74), clamp(uWeather * 0.5, 0.0, 0.55));
   col += vec3(0.55, 0.34, 0.62) * waveAmp * (w1 * 0.15 + w2 * 0.08 + n * 0.10) * (0.35 + 0.65 * shoreMix);
-  // horizon band reflects sunset
+  // ---- v2.7 planar reflection (ocean mirror RT): wave-normal distortion + fresnel blend ----
+  float reflW = 0.0;
+  if (uReflReady > 0.5 && uReflStrength > 0.01) {
+    float tR = uTime;
+    float dist = length(cameraPosition - vWorld);
+    // distance LOD: high-frequency wavelets fade out far away so grazing grazing reflections don't alias into lace
+    float f2 = exp(-dist * 0.0032), f3 = exp(-dist * 0.013), f4 = exp(-dist * 0.007);
+    float c1 = cos(p.x * 0.16 + p.y * 0.10 + tR * 0.85 * (1.0 + uStorm * 0.5));
+    float c2 = cos(p.x * 0.48 - p.y * 0.31 + tR * 1.55 * (1.0 + uStorm * 0.4));
+    float c3 = cos(p.x * 1.35 + p.y * 2.55 + tR * 2.2);
+    float c4 = cos(p.x * 0.31 + p.y * 0.47 + tR * 0.62);
+    // analytic slope of the wave field (x,z) → perturbed water normal
+    vec2 slope = vec2(c1 * 0.080 + c2 * 0.240 * f2 + c3 * 0.162 * f3 + c4 * 0.109 * f4,
+                      c1 * 0.050 - c2 * 0.155 * f2 + c3 * 0.306 * f3 + c4 * 0.165 * f4) * waveAmp;
+    vec3 Vw = normalize(cameraPosition - vWorld);
+    // fresnel uses the SMOOTH surface normal plus a gentle wave modulation (prevents harsh banding at grazing angles)
+    float ndvS = clamp(Vw.y, 0.0, 1.0);
+    float waveMod = clamp(-(slope.x * Vw.x + slope.y * Vw.z) * 0.9, -0.22, 0.22);
+    float fres = 0.04 + 0.96 * pow(1.0 - clamp(ndvS + waveMod * 0.07, 0.0, 1.0), 4.6);
+    vec4 proj = uReflMatrix * vec4(vWorld, 1.0);
+    vec2 ruv = proj.xy / max(proj.w, 1e-4);
+    vec2 dUv = slope * (uReflDistort * 2.6 / max(8.0, dist * 0.085));
+    // two-tap smear along the wave slope: ripples break the mirror image into soft wobbling bands
+    vec3 refl = texture2D(uReflTex, clamp(ruv + dUv, 0.002, 0.998)).rgb * 0.68
+              + texture2D(uReflTex, clamp(ruv + dUv * 2.2, 0.002, 0.998)).rgb * 0.32;
+    // fade the reflection where the projected uv falls outside the mirror target
+    vec2 edge = smoothstep(vec2(0.0), vec2(0.025), ruv) * (1.0 - smoothstep(vec2(0.975), vec2(1.0), ruv));
+    refl *= edge.x * edge.y;
+    // linear HDR RT → ACES-ish filmic + gamma so it sits in the same display space as the hand-authored sea colours
+    refl = max(refl * uReflTint, 0.0);
+    refl = (refl * (2.51 * refl + 0.03)) / (refl * (2.43 * refl + 0.59) + 0.14);
+    refl = pow(clamp(refl, 0.0, 1.0), vec3(1.0 / 2.2));
+    reflW = clamp(fres * uReflStrength, 0.0, 0.96) * edge.x * edge.y;
+    col = mix(col, refl, reflW);
+  }
+  // horizon band reflects sunset (skip where the real reflection already paints the horizon)
   float horiz = 1.0 - smoothstep(-1500.0, -320.0, p.x);
-  col = mix(col, vec3(0.95, 0.46, 0.50), horiz * 0.42);
+  col = mix(col, vec3(0.95, 0.46, 0.50), horiz * 0.42 * (1.0 - reflW * 0.88));
   // sun glitter path running from shore toward horizon near z≈0
   float width = 13.0 + abs(p.x + 300.0) * 0.16;
   float path = exp(-pow((p.y - 6.0) / width, 2.0));
@@ -300,7 +342,7 @@ function makeBarkTexture() {
 }
 
 // ============================================================ createWorld
-export function createWorld(renderer, scene, layout, qualityId = 'high') {
+export function createWorld(renderer, scene, layout, qualityId = 'high', camera = null) {
   const quality = QUALITY_PRESETS[qualityId] || QUALITY_PRESETS.high;
   const sunDir = new THREE.Vector3(...WORLD.SUN_DIR).normalize();
   const glowTex = makeGlowTexture();
@@ -375,11 +417,19 @@ export function createWorld(renderer, scene, layout, qualityId = 'high') {
   scene.add(hemi);
   const sunLight = new THREE.DirectionalLight(0xffb072, 2.95);
   sunLight.castShadow = true;
+  // v2.7 shadow mapping: tight orthographic frustum that follows the player, high-res depth map per preset
   sunLight.shadow.mapSize.set(quality.shadowSize, quality.shadowSize);
-  sunLight.shadow.camera.left = -66; sunLight.shadow.camera.right = 66;
-  sunLight.shadow.camera.top = 66; sunLight.shadow.camera.bottom = -66;
-  sunLight.shadow.camera.near = 20; sunLight.shadow.camera.far = 420;
-  sunLight.shadow.bias = -0.0005; sunLight.shadow.normalBias = 0.45;
+  const _shadowCfg = { half: quality.shadowHalf || 64 };
+  function applyShadowFrustum(half) {
+    _shadowCfg.half = half;
+    const c = sunLight.shadow.camera;
+    c.left = -half; c.right = half;
+    c.top = half * 1.95; c.bottom = -half * 1.15; // headroom so low-sun tower shadows stay inside the map
+    c.near = 36; c.far = 430;
+    c.updateProjectionMatrix();
+    sunLight.shadow.bias = -0.00035; sunLight.shadow.normalBias = 0.42; // no acne stripes, no peter-panning
+  }
+  applyShadowFrustum(_shadowCfg.half);
   scene.add(sunLight); scene.add(sunLight.target);
   const fill = new THREE.DirectionalLight(0x8a78ff, 0.68);
   fill.position.set(80, 60, 70);
@@ -390,14 +440,19 @@ export function createWorld(renderer, scene, layout, qualityId = 'high') {
   // ---------- Ocean
   const waterMat = new THREE.ShaderMaterial({
     vertexShader: WATER_VERT, fragmentShader: WATER_FRAG,
-    uniforms: { uTime: { value: 0 }, uDetail: { value: quality.water || 1 }, uWeather: { value: 0 }, uStorm: { value: 0 } },
+    uniforms: { uTime: { value: 0 }, uDetail: { value: quality.water || 1 }, uWeather: { value: 0 }, uStorm: { value: 0 },
+      uReflTex: { value: null }, uReflMatrix: { value: new THREE.Matrix4() }, uReflStrength: { value: 0 }, uReflDistort: { value: 0.016 }, uReflReady: { value: 0 }, uReflTint: { value: new THREE.Color(1, 1, 1) } },
     fog: false, toneMapped: false,
   });
   const waterGeo = new THREE.PlaneGeometry(3400, 3400, 1, 1);
   waterGeo.rotateX(-Math.PI / 2);
   const water = new THREE.Mesh(waterGeo, waterMat);
   water.position.set(-900, -0.32, 0);
+  water.userData.mirrorSelf = true;
   scene.add(water);
+
+  // ---------- v2.7 atmosphere: HDRI sky + planar reflections + sun god rays
+  const atmo = createAtmosphere({ scene, renderer, camera, layout, qualityId, waterMat, sunDir });
 
   // ---------- City base asphalt (PBR: grain, cracks, tar patches, manholes + puddle roughness patches)
   const baseAsphalt = asphaltTex.clone(); baseAsphalt.needsUpdate = true; baseAsphalt.repeat.set(30, 24);
@@ -405,8 +460,8 @@ export function createWorld(renderer, scene, layout, qualityId = 'high') {
   const baseAsphaltWet = asphaltDetailWet.clone(); baseAsphaltWet.needsUpdate = true; baseAsphaltWet.repeat.set(30, 24);
   const baseMat = new THREE.MeshStandardMaterial({
     map: baseAsphalt, color: 0xd9d4ee, roughness: 1.0, metalness: 1.0,
-    bumpMap: baseAsphaltDetail, bumpScale: 0.85, roughnessMap: baseAsphaltDetail, metalnessMap: baseAsphaltDetail,
-    envMapIntensity: 0.45,
+    bumpMap: baseAsphaltDetail, bumpScale: 1.05, roughnessMap: baseAsphaltDetail, metalnessMap: baseAsphaltDetail,
+    envMapIntensity: 0.42,
   });
   const roadBase = makePlaneTop(384, 324, baseMat, 0, 0, 0);
   scene.add(roadBase);
@@ -418,7 +473,7 @@ export function createWorld(renderer, scene, layout, qualityId = 'high') {
     const d = sidewalkDetail.clone(); d.needsUpdate = true; d.repeat.set(rx, ry);
     return new THREE.MeshStandardMaterial({
       map: t, color: 0xece6f6, roughness: 1.0, metalness: 1.0,
-      bumpMap: d, bumpScale: 0.45, roughnessMap: d, metalnessMap: d, envMapIntensity: 0.5,
+      bumpMap: d, bumpScale: 0.62, roughnessMap: d, metalnessMap: d, envMapIntensity: 0.55,
     });
   }
   const slabTopMat = makeWalkMaterial(5.5, 5.5);
@@ -486,7 +541,7 @@ export function createWorld(renderer, scene, layout, qualityId = 'high') {
 
   // sand
   const sandT = sandTex.clone(); sandT.needsUpdate = true; sandT.repeat.set(6.4, 38);
-  const sandMat = new THREE.MeshStandardMaterial({ map: sandT, color: 0xffe4d8, roughness: 0.9, metalness: 0.0, envMapIntensity: 0.3 });
+  const sandMat = new THREE.MeshStandardMaterial({ map: sandT, color: 0xffe4d8, roughness: 0.86, metalness: 0.0, envMapIntensity: 0.34, bumpMap: sandT, bumpScale: 0.18 });
   const sandMesh = makePlaneTop(64, 380, sandMat, -244, 0.012, 0);
   scene.add(sandMesh);
   // wet sand strip (glossy tide line)
@@ -834,7 +889,7 @@ export function createWorld(renderer, scene, layout, qualityId = 'high') {
   });
   poles.instanceMatrix.needsUpdate = true; bases.instanceMatrix.needsUpdate = true; arms.instanceMatrix.needsUpdate = true; heads.instanceMatrix.needsUpdate = true; pools.instanceMatrix.needsUpdate = true;
   heads.instanceColor.needsUpdate = true; pools.instanceColor.needsUpdate = true; cones.instanceMatrix.needsUpdate = true; if (cones.instanceColor) cones.instanceColor.needsUpdate = true;
-  poles.castShadow = false; poles.frustumCulled = false; bases.frustumCulled = false; arms.frustumCulled = false; heads.frustumCulled = false; pools.frustumCulled = false; cones.frustumCulled = false;
+  poles.castShadow = true; poles.frustumCulled = false; // v2.7: ocean-drive lamp posts cast alongside downtown lamps bases.frustumCulled = false; arms.frustumCulled = false; heads.frustumCulled = false; pools.frustumCulled = false; cones.frustumCulled = false;
   pools.renderOrder = 2; cones.renderOrder = 4;
   scene.add(poles, bases, arms, heads, pools, cones);
 
@@ -1025,12 +1080,18 @@ export function createWorld(renderer, scene, layout, qualityId = 'high') {
     envState.fogDensity = q.fogNear;
     scene.fog.density = envState.fogDensity;
     waterMat.uniforms.uDetail.value = q.water || 1;
+    atmo.setQuality(qId);
     sunLight.castShadow = q.shadows;
-    if (q.shadows) {
-      if (sunLight.shadow.mapSize.x !== q.shadowSize) {
-        sunLight.shadow.mapSize.set(q.shadowSize, q.shadowSize);
-        if (sunLight.shadow.map) { sunLight.shadow.map.dispose(); sunLight.shadow.map = null; }
-      }
+    applyShadowFrustum(q.shadowHalf || 64);
+    if (sunLight.shadow.mapSize.x !== q.shadowSize) {
+      // re-allocate the depth target for the new preset resolution immediately (never leave shadow.map null while
+      // shadow-casting programs are active — three only re-creates the map when it is null)
+      const sh = sunLight.shadow;
+      if (sh.map) { sh.map.dispose(); sh.map = null; }
+      sh.mapSize.set(q.shadowSize, q.shadowSize);
+      sh.map = new THREE.WebGLRenderTarget(q.shadowSize, q.shadowSize, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+      sh.map.texture.name = sunLight.name + '.shadowMap';
+      sh.camera.updateProjectionMatrix();
     }
     hemi.intensity = (q.id === 'low' ? 1.3 : 1.15) * envState.hemiIntensity;
     renderer.shadowMap.enabled = q.shadows;
@@ -1073,19 +1134,21 @@ export function createWorld(renderer, scene, layout, qualityId = 'high') {
     baseMat.roughness = 1.0 - wet * 0.62;
     baseMat.metalness = 0.03 + wet * 0.68;
     baseMat.color.setRGB(0.85 - wet * 0.16, 0.83 - wet * 0.14, 0.93 - wet * 0.12);
-    baseMat.envMapIntensity = 0.35 + wet * 2.0 + night * 0.15;
+    baseMat.bumpScale = 1.05 + wet * 0.22; // HDRI env + stronger height detail → crisp cracks & grain
+    baseMat.envMapIntensity = 0.42 + wet * 1.95 + night * 0.10;
     for (const wm of walkMats) {
       wm.roughness = 1.0 - wet * 0.38;
       wm.metalness = 1.0 + wet * 2.2;
-      wm.envMapIntensity = 0.5 + wet * 0.9 + night * 0.15;
+      wm.bumpScale = 0.62 + wet * 0.16;
+      wm.envMapIntensity = 0.55 + wet * 0.9 + night * 0.10;
     }
     // ---- facade window & neon glow
     for (const id in styleMats) {
       const m = styleMats[id];
       m.emissiveIntensity = 0.30 + night * 1.75 + envState.overcast * 0.10;
-      m.envMapIntensity = (GLASSY.has(id) ? 1.25 : 0.45) + wet * 0.55 + night * 0.20;
+      m.envMapIntensity = (GLASSY.has(id) ? 1.42 : 0.48) + wet * 0.50 + night * 0.16;
     }
-    if (storeMat) { storeMat.emissiveIntensity = 0.10 + night * 1.45 + envState.overcast * 0.05; storeMat.envMapIntensity = 0.8 + wet * 0.5; }
+    if (storeMat) { storeMat.emissiveIntensity = 0.10 + night * 1.45 + envState.overcast * 0.05; storeMat.envMapIntensity = 0.95 + wet * 0.45; }
     // ---- glow family (lamps, cones, neon halo, ground pools, wet streaks, clouds, sun disc)
     glowMat.size = 6.4;
     const lampVis = night > 0.03 || wet > 0.03;
@@ -1095,7 +1158,10 @@ export function createWorld(renderer, scene, layout, qualityId = 'high') {
     glowHalo.visible = lampVis && glowHaloMat.opacity > 0.02;
     if (neonGlowMat) neonGlowMat.opacity = (0.16 + night * 0.62 + envState.overcast * 0.06) * q.glow;
     poolMat.opacity = (0.05 + 0.50 * night) * q.glow * (0.8 + wet * 0.35);
-    coneMat.opacity = (night * 0.30 + wet * (0.05 + night * 0.08)) * q.glow * envState.glowScale;
+    // v2.7: rain/fog scatter tuning — softer warm sodium pillars that bloom with wet haze
+    const fogScatW = clamp01(envState.overcast * (0.35 + night * 0.65));
+    coneMat.opacity = Math.min(0.52, (night * 0.32 + wet * (0.06 + night * 0.10) + fogScatW * (0.05 + night * 0.06))) * q.glow * envState.glowScale;
+    coneMat.color.setRGB(1.0, 0.905 - fogScatW * 0.075, 0.755 - fogScatW * 0.17);
     cones.visible = lampVis && coneMat.opacity > 0.008;
     if (streakMat) {
       streakMat.opacity = Math.min(0.85, wet * (0.20 + night * 0.62)) * q.glow;
@@ -1116,18 +1182,25 @@ export function createWorld(renderer, scene, layout, qualityId = 'high') {
     // grass / park / pond sheen
     waterMat.uniforms.uWeather.value = envState.waterWeather;
     waterMat.uniforms.uStorm.value = envState.storm;
+    // ---- v2.7 HDRI sky / god rays / wet-road mirror state
+    atmo.setEnv(envState);
+    sky.visible = !atmo.hdri.active;
+    if (cloudGroup) cloudGroup.visible = !atmo.hdri.active;
+    if (sunSprite) sunSprite.visible = !atmo.hdri.active;
     if (frondMat.userData.shader) {
       frondMat.userData.shader.uniforms.uWind.value = envState.wind;
       frondMat.userData.shader.uniforms.uTime.value = 0;
     }
     // request a throttled env-map re-bake only when the sky actually moved (not every 450 ms)
     envWantedSig = envSignature();
-    envDirty = envWantedSig !== envBakedSig;
+    envDirty = !atmo.hdri.active && envWantedSig !== envBakedSig;
   }
+  atmo.setOnReady(() => { try { applyEnv({}); } catch (e) {} });
   applyQuality(qualityId);
   applyEnv({});
 
   const focus = new THREE.Vector3();
+  const _shUp = new THREE.Vector3(0, 1, 0), _shOff = new THREE.Vector3(), _shDir = new THREE.Vector3(), _shRight = new THREE.Vector3(), _shUpL = new THREE.Vector3(), _shSnap = new THREE.Vector3();
   function update(dt, time, focusPos) {
     skyMat.uniforms.uTime.value = time;
     waterMat.uniforms.uTime.value = time;
@@ -1137,15 +1210,27 @@ export function createWorld(renderer, scene, layout, qualityId = 'high') {
     }
     if (focusPos) focus.copy(focusPos);
     // dynamic PMREM environment map (throttled: only when the sky/weather state moved)
-    if (envDirty) {
+    if (envDirty && !atmo.hdri.active) {
       const nowMs = (typeof performance !== 'undefined' ? performance.now() : Date.now());
       if (lastEnvBakeMs < 0 || nowMs - lastEnvBakeMs > 650) bakeEnvMap();
     }
     // (applyQuality/applyEnv may have marked dirty; re-check the wanted signature)
     if (!envDirty && envWantedSig && envWantedSig !== envBakedSig) envDirty = true;
     const sd = envState.skyDir;
-    sunLight.position.set(focus.x + sd.x * 170, Math.max(40, sd.y * 170 + 62), focus.z + sd.z * 170);
-    sunLight.target.position.set(focus.x, 0, focus.z);
+    // ---- v2.7 shadow frustum follows the player; snap the target to the shadow-map texel grid (no swimming/shimmer)
+    const offX = sd.x * 170, offY = Math.max(40, sd.y * 170 + 62), offZ = sd.z * 170;
+    _shOff.set(offX, offY, offZ);
+    _shDir.copy(_shOff).normalize();
+    _shRight.crossVectors(_shUp, _shDir);
+    if (_shRight.lengthSq() < 1e-5) _shRight.set(1, 0, 0); else _shRight.normalize();
+    _shUpL.crossVectors(_shDir, _shRight).normalize();
+    const texel = (2 * _shadowCfg.half) / Math.max(1, sunLight.shadow.mapSize.x);
+    const aR = Math.round(focus.dot(_shRight) / texel) * texel;
+    const aU = Math.round(focus.dot(_shUpL) / texel) * texel;
+    const aL = focus.dot(_shDir);
+    _shSnap.set(0, 0, 0).addScaledVector(_shRight, aR).addScaledVector(_shUpL, aU).addScaledVector(_shDir, aL);
+    sunLight.position.copy(_shSnap).add(_shOff);
+    sunLight.target.position.copy(_shSnap);
     sunLight.target.updateMatrixWorld();
     rim.position.set(focus.x - sd.x * 150, 78, focus.z - sd.z * 150);
     rim.target.position.set(focus.x, 0, focus.z);
@@ -1159,6 +1244,10 @@ export function createWorld(renderer, scene, layout, qualityId = 'high') {
     }
     // subtle neon breathing on signs
     for (let i = 0; i < signMats.length; i++) signMats[i].color.setScalar(0.82 + 0.18 * Math.sin(time * 1.7 + i * 1.3));
+    // v2.7 atmosphere: sun god-ray fan follows camera + sun, then mirror RTs render just before the main pass.
+    // If the shadow map was just (re)allocated for a quality switch, let the main pass build it first.
+    atmo.update(dt, time, camera);
+    if (!(sunLight.castShadow && !sunLight.shadow.map)) atmo.renderReflections(camera);
   }
 
   return {
@@ -1169,6 +1258,9 @@ export function createWorld(renderer, scene, layout, qualityId = 'high') {
     applyQuality, applyEnv, update,
     get quality() { return currentQuality; },
     get envState() { return envState; },
-    disposeEnv() { if (envRT) envRT.dispose(); if (pmrem) pmrem.dispose(); },
+    atmosphere: atmo,
+    get hdriActive() { return atmo.hdri.active; },
+    get hdriInfo() { return atmo.getInfo(); },
+    disposeEnv() { if (envRT) envRT.dispose(); if (pmrem) pmrem.dispose(); atmo.dispose(); },
   };
 }

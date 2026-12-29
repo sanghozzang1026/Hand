@@ -1,6 +1,6 @@
-# VANTA v2.6 · NOVA CITY Layout & Overlap Audit (v2.0 layout, re-verified in v2.5 / v2.6)
+# VANTA v2.7 · NOVA CITY Layout & Overlap Audit (v2.0 layout, re-verified in v2.5 / v2.6 / v2.7)
 
-Deterministic layout audit (`auditLayout()` in `js/layout.js`) runs in the browser on every boot and is exposed at `window.__vice.audit`. Final machine-readable QA copy: `work/vanta_v2_qa.json` (key `audit`; v2.6 전용 검증은 `work/vanta_v26_qa.json`). 레이아웃·콜라이더 수는 v2.5와 동일하며, v2.6 에서는 소품을 파괴할 때만 런타임에 해당 소품 콜라이더 1개가 제거됩니다(초기 감사 1,009 그대로).
+Deterministic layout audit (`auditLayout()` in `js/layout.js`) runs in the browser on every boot and is exposed at `window.__vice.audit`. Final machine-readable QA copy: `work/vanta_v27_qa.json` (key `audit`; v2.7 전용 검증은 `work/vanta_v27_test.json`). v2.7의 HDRI 스카이 돔·평면반사 오버레이·갓레이·볼류메트릭 빔은 모두 렌더 전용 시각 레이어(콜라이더 추가 0)여서 레이아웃·충돌 검사는 v2.0과 동일하게 **0 overlaps / 542,086 checks / 1,009 colliders**로 재검증되었습니다. 레이아웃·콜라이더 수는 v2.5와 동일하며, v2.6 에서는 소품을 파괴할 때만 런타임에 해당 소품 콜라이더 1개가 제거됩니다(초기 감사 1,009 그대로).
 
 ## Result — PASSED (0 overlaps)
 

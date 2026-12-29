@@ -1005,7 +1005,8 @@ export function createPlayerCharacter() {
   }
 
   // ---------------- Animation
-  root.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
+  // v2.7 shadow mapping: characters now cast into the player-following sun shadow map (contact blob kept as soft grounding)
+  root.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; } });
   let phase = 0, jumpBlend = 0, enterBlend = 0;
 
   function update(dt, time, opts = {}) {
@@ -1643,7 +1644,8 @@ export function createFemaleCharacter() {
       arms[k].shoulder.rotation.set(0, 0, k === 'L' ? 0.085 : -0.085); arms[k].elbow.rotation.set(-0.24, 0, 0); arms[k].hand.rotation.set(0.08, 0, 0);
     }
   }
-  root.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
+  // v2.7 shadow mapping: characters now cast into the player-following sun shadow map (contact blob kept as soft grounding)
+  root.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; } });
   resetPose(); update(0, 0, { speed: 0, grounded: true });
   return { group: root, rig: { root, model, body, head, arms, legs, hairRoot }, mats, update, resetPose, setVisible(v) { root.visible = v; } };
 }
@@ -2247,7 +2249,7 @@ export function createCitizen(outfitOrSeed = 0) {
 
   let phase = (typeof o.id === 'string' ? o.id.charCodeAt(o.id.length - 1) : 0) * 0.7;
   let armOverride = null;
-  root.traverse((m) => { if (m.isMesh) m.castShadow = false; });
+  root.traverse((m) => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = false; } }); // v2.7: citizens/cast NPCs cast real sun shadows
   return {
     group: root, model, body, head, arms, legs, hairRoot, cast: o, face: faceSpec, shadow,
     setPose(fn) { armOverride = fn; },

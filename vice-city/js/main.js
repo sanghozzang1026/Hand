@@ -4,9 +4,9 @@ import { WORLD, VEHICLE_DEFS, VEHICLE_LIST, QUALITY_PRESETS, MISSION_DEFS, PAINT
 import {
   buildLayout, auditLayout, groundHeight, samplePedPath, spawnVsCollider, circleVsObb, colliderVsCollider, pointToCollider,
 } from './layout.js';
-import { createWorld } from './world.js?v=2.6';
-import { createPlayerCharacter, createFemaleCharacter, createPedestrian, createCastNpc } from './character.js?v=2.6';
-import { createProps } from './props.js?v=2.6';
+import { createWorld } from './world.js?v=2.7';
+import { createPlayerCharacter, createFemaleCharacter, createPedestrian, createCastNpc } from './character.js?v=2.7';
+import { createProps } from './props.js?v=2.7';
 import { LOCATIONS, buildLandmarkSystem } from './locations.js';
 import {
   makeCar, syncCarMesh, stepCarPhysics, collideCars, updateTrafficCar, stepPoliceCar, carCircles, normalizeAngle,
@@ -14,9 +14,9 @@ import {
 import { initVehicleAssets, setVehicleEnv } from './car_models.js';
 import { createMarkerSystem } from './markers.js';
 import { createFX } from './fx.js';
-import { GameAudio } from './audio.js?v=2.6';
+import { GameAudio } from './audio.js?v=2.7';
 import { createUI } from './ui.js';
-import { createDowntown } from './downtown.js?v=2.6';
+import { createDowntown } from './downtown.js?v=2.7';
 import { createWorldSim, WEATHERS, WEATHER_LIST, SEASONS } from './worldsim.js';
 import { createNpcAI } from './npc_ai.js';
 import { createStorySystem } from './story.js';
@@ -1408,7 +1408,7 @@ function stepGame(dt, opt = {}) {
 
 // ---------------------------------------------------------------- scene sync / audio / camera
 function applySceneSync(dt) {
-  if (world && world.envState) setVehicleEnv(world.envState.night, world.envState.wetness, state.quality);
+  if (world && world.envState) setVehicleEnv(world.envState.night, world.envState.wetness, state.quality, world.envState.day);
   for (const ai of state.traffic) syncCarMesh(ai.car, dt, state.worldTime);
   for (const cop of state.police) syncCarMesh(cop.car, dt, state.worldTime);
   for (const car of state.vehicles) {
@@ -2215,7 +2215,7 @@ function tickV2(dt) {
   if (worldSim) worldSim.update(dt, focusVec);
   if (downtown) downtown.update(dt, camera, focusVec);
   if (npcAI) npcAI.updateBubbles();
-  if (world && world.envState) setVehicleEnv(world.envState.night, world.envState.wetness, state.quality);
+  if (world && world.envState) setVehicleEnv(world.envState.night, world.envState.wetness, state.quality, world.envState.day);
 }
 function frame(now) {
   const dt = Math.min(0.05, Math.max(0.0001, (now - lastT) / 1000 || 0.016));
@@ -2351,7 +2351,7 @@ async function boot() {
 
   ui.setLoading(36, '선셋 스카이 · 해변 · 다운타운 건설…');
   await nextFrame();
-  world = createWorld(renderer, scene, layout, state.quality);
+  world = createWorld(renderer, scene, layout, state.quality, camera);
   downtown = createDowntown(scene, layout, state.quality);
   worldSim = createWorldSim({ scene, world, renderer, camera, layout, audio, downtown });
   initVehicleAssets({ glowTex: world.glowTex, underTex: world.underTex });
@@ -2820,6 +2820,7 @@ Object.defineProperties(window.__vice, {
   worldSim: { get: () => worldSim }, downtown: { get: () => downtown }, npcAI: { get: () => npcAI },
   story: { get: () => storySys }, missions: { get: () => missionSys }, economy: { get: () => economySys },
   save: { get: () => saveSys }, gallery: { get: () => gallerySys }, chars: { get: () => chars },
+  atmosphere: { get: () => (world ? world.atmosphere : null) },
 });
 
 // VANTA splash: tap/key anywhere to skip, otherwise auto-dismiss after 2.2 s with a soft fade

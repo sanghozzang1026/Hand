@@ -87,10 +87,10 @@ export const VEHICLE_DEFS = {
 export const VEHICLE_LIST = ['sedan', 'suv', 'pickup', 'van', 'police', 'taxi', 'moto', 'supercar'];
 
 export const QUALITY_PRESETS = {
-  low: { id: 'low', label: 'LOW', pixelRatio: 0.8, shadows: false, shadowSize: 512, glow: 0.55, particleScale: 0.5, fogNear: 0.0022, water: 0, npcs: 28, towersHigh: 0 },
-  medium: { id: 'medium', label: 'MEDIUM', pixelRatio: 1.0, shadows: true, shadowSize: 1024, glow: 0.85, particleScale: 0.75, fogNear: 0.0018, water: 1, npcs: 50, towersHigh: 8 },
-  high: { id: 'high', label: 'HIGH', pixelRatio: 1.5, shadows: true, shadowSize: 1536, glow: 1.0, particleScale: 1.0, fogNear: 0.00155, water: 1, npcs: 75, towersHigh: 99 },
-  ultra: { id: 'ultra', label: 'ULTRA', pixelRatio: 2.0, shadows: true, shadowSize: 2048, glow: 1.25, particleScale: 1.35, fogNear: 0.00135, water: 2, npcs: 100, towersHigh: 99 },
+  low: { id: 'low', label: 'LOW', pixelRatio: 0.8, shadows: false, shadowSize: 1024, shadowHalf: 50, glow: 0.55, particleScale: 0.5, fogNear: 0.0022, water: 0, npcs: 28, towersHigh: 0 },
+  medium: { id: 'medium', label: 'MEDIUM', pixelRatio: 1.0, shadows: true, shadowSize: 2048, shadowHalf: 58, glow: 0.85, particleScale: 0.75, fogNear: 0.0018, water: 1, npcs: 50, towersHigh: 8 },
+  high: { id: 'high', label: 'HIGH', pixelRatio: 1.5, shadows: true, shadowSize: 2048, shadowHalf: 64, glow: 1.0, particleScale: 1.0, fogNear: 0.00155, water: 1, npcs: 75, towersHigh: 99 },
+  ultra: { id: 'ultra', label: 'ULTRA', pixelRatio: 2.0, shadows: true, shadowSize: 4096, shadowHalf: 64, glow: 1.25, particleScale: 1.35, fogNear: 0.00135, water: 2, npcs: 100, towersHigh: 99 },
 };
 
 export const MISSION_DEFS = {

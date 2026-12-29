@@ -78,13 +78,40 @@ function makePrism(bw, bl, tw, tl, h, opts = {}) {
 // ---------------------------------------------------------------- shared assets
 let SHARED = null;
 const wheelCache = new Map();
-const VEHICLE_ENV = { night: 0, wetness: 0, quality: 'high' };
+const VEHICLE_ENV = { night: 0, wetness: 0, quality: 'high', day: 1 };
 
-export function setVehicleEnv(night = 0, wetness = 0, quality = 'high') {
-  VEHICLE_ENV.night = night; VEHICLE_ENV.wetness = wetness; VEHICLE_ENV.quality = quality;
+// v2.7 — headlight volumetric beam shading: view-angle rim fade + exponential distance attenuation along the cone
+// + drifting rain-mist break-up (applied on top of the shared cone gradient texture)
+function applyHeadlightBeamShader(mat, beamTime) {
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uBeamTime = beamTime;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vBeamN; varying vec3 vBeamV; varying float vBeamZ;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBeamN = normalize(normalMatrix * normal); vBeamZ = position.z;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvBeamV = normalize(-mvPosition.xyz);');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vBeamN; varying vec3 vBeamV; varying float vBeamZ;\nuniform float uBeamTime;')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        float beamFacing = clamp(abs(dot(normalize(vBeamN), normalize(vBeamV))), 0.0, 1.0);
+        float beamT = clamp(vBeamZ / 8.2, 0.0, 1.0);
+        float beamAtt = exp(-beamT * 1.15) * (1.0 - smoothstep(0.72, 1.0, beamT)) * (0.42 + 0.58 * smoothstep(0.0, 0.10, beamT));
+        float mist = 0.82 + 0.18 * sin(vBeamZ * 2.4 - uBeamTime * 2.2 + vBeamV.x * 4.0 + vBeamV.y * 2.0);
+        diffuseColor.a *= pow(beamFacing, 1.05) * beamAtt * mist;
+      `);
+  };
+  mat.customProgramCacheKey = () => 'vantaHeadBeamV27';
+  mat.needsUpdate = true;
+  return mat;
+}
+
+export function setVehicleEnv(night = 0, wetness = 0, quality = 'high', day = 1) {
+  VEHICLE_ENV.night = night; VEHICLE_ENV.wetness = wetness; VEHICLE_ENV.quality = quality; VEHICLE_ENV.day = day;
   if (!SHARED) return;
-  SHARED.beamMat.opacity = Math.min(0.42, 0.035 + night * 0.19 + wetness * night * 0.08);
-  SHARED.headPoolMat.opacity = Math.min(0.75, 0.03 + night * 0.34 + wetness * night * 0.10);
+  // dusk/sunset band (day ≈ 0.18..0.48) and heavy rain also switch the headlights on
+  const dusk = Math.max(0, 1 - Math.abs(day - 0.30) / 0.24);
+  SHARED.beamTime.value = (typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.001;
+  SHARED.beamMat.opacity = Math.min(0.72, 0.045 + night * 0.36 + wetness * (0.16 + night * 0.12) + Math.min(1, dusk) * 0.22);
+  SHARED.headPoolMat.opacity = Math.min(0.78, 0.03 + night * 0.34 + wetness * night * 0.10 + dusk * 0.10);
   SHARED.headSpriteMat.opacity = 0.55 + night * 0.35;
   SHARED.tailSpriteMat.opacity = 0.46 + night * 0.34;
 }
@@ -107,12 +134,13 @@ export function initVehicleAssets(assets) {
     unitBox: new THREE.BoxGeometry(1, 1, 1),
     unitCyl: new THREE.CylinderGeometry(1, 1, 1, 12),
     unitSph: new THREE.SphereGeometry(1, 12, 10),
-    detailMat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.55, envMapIntensity: 1.3 }),
-    glassMat: new THREE.MeshPhysicalMaterial({ color: 0x060b14, roughness: 0.035, metalness: 0.35, clearcoat: 1.0, clearcoatRoughness: 0.03, envMapIntensity: 2.2 }),
-    wheelMat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.52, envMapIntensity: 1.25 }),
+    detailMat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.36, metalness: 0.56, envMapIntensity: 1.45 }),
+    glassMat: new THREE.MeshPhysicalMaterial({ color: 0x060b14, roughness: 0.03, metalness: 0.35, clearcoat: 1.0, clearcoatRoughness: 0.03, envMapIntensity: 2.4 }),
+    wheelMat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.40, metalness: 0.52, envMapIntensity: 1.36 }),
     headMat: new THREE.MeshBasicMaterial({ color: 0xfff0c6, toneMapped: false }),
     headSpriteMat: new THREE.SpriteMaterial({ map: glowTex, color: 0xffe9b8, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }),
     tailSpriteMat: new THREE.SpriteMaterial({ map: glowTex, color: 0xff3048, transparent: true, opacity: 0.62, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }),
+    beamTime: { value: 0 },
     beamMat: new THREE.MeshBasicMaterial({ map: coneTex, color: 0xffe4b0, transparent: true, opacity: 0.05, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false, fog: false }),
     headPoolMat: new THREE.MeshBasicMaterial({ map: headPoolTex, color: 0xffdf9c, transparent: true, opacity: 0.05, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }),
     underMatBase: new THREE.MeshBasicMaterial({ map: underTex, color: 0x19e8ff, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }),
@@ -123,6 +151,7 @@ export function initVehicleAssets(assets) {
     plateTex: makePlateTexture('VICE 86'),
     policeDoorMat: null, checkerMat: null, taxiMat: null, plateMat: null,
   };
+  applyHeadlightBeamShader(SHARED.beamMat, SHARED.beamTime);
   SHARED.policeDoorMat = new THREE.MeshStandardMaterial({ map: SHARED.policeDoorTex, roughness: 0.45, metalness: 0.12 });
   SHARED.checkerMat = new THREE.MeshStandardMaterial({ map: SHARED.checkerTex, roughness: 0.5, metalness: 0.1 });
   SHARED.taxiMat = new THREE.MeshBasicMaterial({ map: SHARED.taxiRoofTex, toneMapped: false });
@@ -168,7 +197,7 @@ export function buildVehicleModel(type, opts = {}) {
   group.rotation.order = 'YXZ';
   const paintColor = opts.color !== undefined ? opts.color : def.defaultColor;
   const paintMat = new THREE.MeshPhysicalMaterial({
-    color: paintColor, roughness: 0.22, metalness: 0.55, clearcoat: 1.0, clearcoatRoughness: 0.05, envMapIntensity: 1.85,
+    color: paintColor, roughness: 0.20, metalness: 0.60, clearcoat: 1.0, clearcoatRoughness: 0.035, envMapIntensity: 2.05, // v2.7 PBR clearcoat tuned to the HDRI environment
   });
   const tailMat = new THREE.MeshBasicMaterial({ color: 0xd0142c, toneMapped: false });
   const neonMat = new THREE.MeshBasicMaterial({ color: type === 'police' ? 0x3b7bff : type === 'taxi' ? 0xffd35c : type === 'moto' ? 0xff2a38 : def.accent, toneMapped: false });
@@ -509,7 +538,7 @@ export function buildVehicleModel(type, opts = {}) {
   // -------- headlight volumetric beams + ground light pool (night / rain)
   let beamMesh = null, headPool = null;
   if (headPositions.length) {
-    const len = isBike ? 4.6 : 6.8, rEnd = isBike ? 0.72 : 1.32;
+    const len = isBike ? 5.4 : 8.2, rEnd = isBike ? 0.92 : 1.68; // v2.7: longer, wider volumetric beam
     const srcCone = new THREE.ConeGeometry(rEnd, len, 10, 1, true);
     srcCone.rotateX(-Math.PI / 2); srcCone.translate(0, 0, len / 2);
     const sc = srcCone.index ? srcCone.toNonIndexed() : srcCone;
@@ -528,7 +557,7 @@ export function buildVehicleModel(type, opts = {}) {
     beamGeo.setAttribute('normal', new THREE.Float32BufferAttribute(bNor, 3));
     beamGeo.setAttribute('uv', new THREE.Float32BufferAttribute(bUv, 2));
     beamMesh = new THREE.Mesh(beamGeo, S.beamMat);
-    beamMesh.renderOrder = 4; beamMesh.frustumCulled = false; group.add(beamMesh);
+    beamMesh.renderOrder = 4; beamMesh.frustumCulled = false; beamMesh.userData.noReflect = true; group.add(beamMesh);
     headPool = new THREE.Mesh(new THREE.PlaneGeometry(isBike ? 1.5 : def.width * 2.2, isBike ? 3.4 : 5.6), S.headPoolMat);
     headPool.rotation.x = -Math.PI / 2;
     headPool.position.set(0, 0.058, isBike ? 1.9 : def.length / 2 + 2.5);
@@ -580,7 +609,7 @@ export function buildVehicleModel(type, opts = {}) {
     // brake light brightness
     if (state.brake) tailMat.color.setHex(0xff5c72); else tailMat.color.setHex(0xd0142c);
     if (underglowMat) underglowMat.opacity = (0.42 + 0.10 * Math.sin(time * 2.6)) * (state.glowScale ?? 1) * (0.62 + VEHICLE_ENV.night * 0.5);
-    const lightsOn = VEHICLE_ENV.night > 0.10 || (VEHICLE_ENV.wetness > 0.55 && VEHICLE_ENV.night > 0.02) || VEHICLE_ENV.night > 0.0;
+    const lightsOn = VEHICLE_ENV.night > 0.04 || VEHICLE_ENV.wetness > 0.5 || (VEHICLE_ENV.day !== undefined && VEHICLE_ENV.day < 0.52); // v2.7: night / rain / sunset-dusk
     if (beamMesh) { beamMesh.visible = lightsOn; headPool.visible = lightsOn; }
     for (const nm of nitroMeshes) {
       nm.visible = !!state.boosting;

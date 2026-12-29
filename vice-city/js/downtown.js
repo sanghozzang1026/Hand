@@ -1,7 +1,7 @@
 // VANTA v2.5 — DOWNTOWN DISTRICT 3D builder (PBR glass towers, central park, multi-level parking, LOD/frustum culling)
 import * as THREE from '../vendor/three.module.min.js';
 import { DOWNTOWN_BOUNDS } from './downtown_data.js';
-import { makeCurtainWallMaps, makeAsphaltMaps, makeSidewalkMaps, makeGlowTexture, makeConeTexture, makeStreakTexture, applyVolumetricConeShader } from './textures.js?v=2.6';
+import { makeCurtainWallMaps, makeAsphaltMaps, makeSidewalkMaps, makeGlowTexture, makeConeTexture, makeStreakTexture, applyVolumetricConeShader } from './textures.js?v=2.7';
 
 // tower facade styles (fed to the shared curtain-wall PBR generator)
 const TOWER_DEFS = {
@@ -53,14 +53,14 @@ export function createDowntown(scene, layout, qualityId = 'high') {
   const streakTex = makeStreakTexture();
 
   // ---------------- shared materials
-  const slabsMat = new THREE.MeshStandardMaterial({ color: 0x7d7a8e, roughness: 0.82, metalness: 0.12, envMapIntensity: 0.5 });
+  const slabsMat = new THREE.MeshStandardMaterial({ color: 0x7d7a8e, roughness: 0.78, metalness: 0.12, envMapIntensity: 0.56 });
   const asphaltMaps = makeAsphaltMaps();
   const asphaltMap = asphaltMaps.map.clone(); asphaltMap.needsUpdate = true; asphaltMap.repeat.set(11, 1.4);
   const asphaltDet = asphaltMaps.detail.clone(); asphaltDet.needsUpdate = true; asphaltDet.repeat.set(11, 1.4);
   const asphaltWetDet = asphaltMaps.detailWet.clone(); asphaltWetDet.needsUpdate = true; asphaltWetDet.repeat.set(11, 1.4);
   const asphaltMat = new THREE.MeshStandardMaterial({
     map: asphaltMap, color: 0xd9d4ee, roughness: 1.0, metalness: 1.0,
-    bumpMap: asphaltDet, bumpScale: 0.8, roughnessMap: asphaltDet, metalnessMap: asphaltDet, envMapIntensity: 0.5,
+    bumpMap: asphaltDet, bumpScale: 1.05, roughnessMap: asphaltDet, metalnessMap: asphaltDet, envMapIntensity: 0.42,
   });
   const asphaltMat2 = asphaltMat.clone();
   asphaltMat2.map = asphaltMaps.map.clone(); asphaltMat2.map.needsUpdate = true; asphaltMat2.map.repeat.set(1.1, 22);
@@ -80,9 +80,9 @@ export function createDowntown(scene, layout, qualityId = 'high') {
   const parkGrassMat = new THREE.MeshStandardMaterial({ color: 0x2d7a4a, roughness: 0.92, metalness: 0.0, envMapIntensity: 0.25 });
   const pathMat = new THREE.MeshStandardMaterial({ color: 0xb7ad9d, roughness: 0.88, metalness: 0.03 });
   const pondMat = new THREE.MeshStandardMaterial({ color: 0x16527a, roughness: 0.06, metalness: 0.72, envMapIntensity: 1.9 });
-  const metalMat = new THREE.MeshStandardMaterial({ color: 0x2a2c40, roughness: 0.42, metalness: 0.78, envMapIntensity: 0.9 });
-  const concreteMat = new THREE.MeshStandardMaterial({ color: 0x9c9890, roughness: 0.82, metalness: 0.06, envMapIntensity: 0.45 });
-  const darkGlassMat = new THREE.MeshStandardMaterial({ color: 0x1c2b42, roughness: 0.10, metalness: 0.85, envMapIntensity: 1.5 });
+  const metalMat = new THREE.MeshStandardMaterial({ color: 0x2a2c40, roughness: 0.34, metalness: 0.80, envMapIntensity: 1.22 });
+  const concreteMat = new THREE.MeshStandardMaterial({ color: 0x9c9890, roughness: 0.78, metalness: 0.06, envMapIntensity: 0.52 });
+  const darkGlassMat = new THREE.MeshStandardMaterial({ color: 0x1c2b42, roughness: 0.08, metalness: 0.86, envMapIntensity: 1.72 });
   const crownMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
   const towerMats = {};
   const TOWER_IDS = Object.keys(TOWER_DEFS);
@@ -90,8 +90,8 @@ export function createDowntown(scene, layout, qualityId = 'high') {
     const maps = makeCurtainWallMaps(TOWER_DEFS[sid], 900 + i * 17);
     towerMats[sid] = new THREE.MeshStandardMaterial({
       map: maps.map, emissiveMap: maps.emissive, emissive: 0xffffff, emissiveIntensity: 1.0,
-      bumpMap: maps.detail, bumpScale: 0.55, roughnessMap: maps.detail, roughness: 1.0, metalnessMap: maps.detail, metalness: 1.0,
-      envMapIntensity: 1.35,
+      bumpMap: maps.detail, bumpScale: 0.82, roughnessMap: maps.detail, roughness: 1.0, metalnessMap: maps.detail, metalness: 1.0,
+      envMapIntensity: 1.5,
     });
   });
   const windowMats = towerMats;
@@ -225,7 +225,9 @@ export function createDowntown(scene, layout, qualityId = 'high') {
     hi.add(roofUnit);
     const antH = 4 + (ti % 4) * 2.2;
     hi.add(boxMesh(0.16, antH, 0.16, metalMat, T.hw * 0.35, baseY + T.h + 1.6 + antH / 2, -T.hd * 0.25));
-    hi.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
+    // v2.7: towers now cast into the player-following shadow map (crisp sunset/downtown skyline shadows)
+    hi.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; } });
+    low.castShadow = true; low.receiveShadow = false;
     hi.visible = false;
     towerGroup.add(hi);
     // beacons on antenna tip + crown corners glow
@@ -389,6 +391,7 @@ export function createDowntown(scene, layout, qualityId = 'high') {
     cones.instanceMatrix.needsUpdate = true; if (cones.instanceColor) cones.instanceColor.needsUpdate = true;
     streaks.instanceMatrix.needsUpdate = true; if (streaks.instanceColor) streaks.instanceColor.needsUpdate = true;
     cones.frustumCulled = false; streaks.frustumCulled = false; streaks.renderOrder = 3; streaks.visible = false; cones.renderOrder = 4;
+    pole.castShadow = true; pole.receiveShadow = false; // v2.7: lamp posts drop crisp shadows into the sun shadow map
     group.add(pole, bulb, cones, streaks);
     // lamp glow halos
     const gg = new THREE.BufferGeometry();
@@ -419,17 +422,21 @@ export function createDowntown(scene, layout, qualityId = 'high') {
     night = n; overcast = o; if (w !== undefined) wet = w;
     const e = 0.28 + n * 1.75 + o * 0.10;
     for (const k in windowMats) windowMats[k].emissiveIntensity = e;
-    for (const k in windowMats) windowMats[k].envMapIntensity = 1.25 + wet * 0.55 + n * 0.2;
+    for (const k in windowMats) { windowMats[k].envMapIntensity = 1.42 + wet * 0.50 + n * 0.16; windowMats[k].bumpScale = 0.82 + wet * 0.12; }
     if (neonGlowMat) neonGlowMat.opacity = 0.18 + n * 0.62 + o * 0.06;
     // v2.6: lamps are fully off during a clear day; volumetric pillars only glow at night / sunset / rain
     const lampOn = Math.max(Math.min(1, n * 1.15), Math.min(1, wet * 0.85));
+    // v2.7: rain/fog atmosphere scatter — soft exponential pillar with a warm sodium-amber tint
+    const fogScat = Math.max(0, Math.min(1, o * (0.35 + n * 0.65)));
     if (coneMat) {
-      coneMat.opacity = (0.02 + n * 0.34 + wet * (0.05 + n * 0.08)) * (n > 0.02 || wet > 0.02 ? 1 : 0);
+      const base = 0.02 + n * 0.34 + wet * (0.06 + n * 0.10) + fogScat * (0.05 + n * 0.06);
+      coneMat.opacity = Math.min(0.58, base) * (n > 0.02 || wet > 0.02 ? 1 : 0);
+      coneMat.color.setRGB(1.0, 0.905 - fogScat * 0.075, 0.755 - fogScat * 0.17);
       if (cones) cones.visible = coneMat.opacity > 0.012;
     }
-    if (lampGlowMat) lampGlowMat.opacity = Math.min(1, n * 0.78 + wet * 0.20) * (lampOn > 0 ? 1 : 0);
+    if (lampGlowMat) { lampGlowMat.opacity = Math.min(1, n * 0.78 + wet * 0.20) * (lampOn > 0 ? 1 : 0); lampGlowMat.color.setRGB(1.0, 1.0 - fogScat * 0.05, 1.0 - fogScat * 0.13); }
+    if (bulbMat) bulbMat.color.setRGB(1.0 - n * 0.10, 0.89 - n * 0.06 - fogScat * 0.07, 0.66 - n * 0.02 - fogScat * 0.15);
     if (lampGlowPoints) lampGlowPoints.visible = lampGlowMat ? lampGlowMat.opacity > 0.03 : false;
-    if (bulbMat) bulbMat.color.setRGB(1.0 - n * 0.10, 0.89 - n * 0.06, 0.66 - n * 0.02);
     if (streakMat) {
       streakMat.opacity = Math.min(0.85, wet * (0.20 + n * 0.62));
       streaks.visible = wet > 0.03 && streakMat.opacity > 0.015;
@@ -442,11 +449,13 @@ export function createDowntown(scene, layout, qualityId = 'high') {
       m2.roughness = 1.0 - wet * 0.62;
       m2.metalness = 0.03 + wet * 0.68;
       m2.color.setRGB(0.85 - wet * 0.16, 0.83 - wet * 0.14, 0.93 - wet * 0.12);
-      m2.envMapIntensity = 0.45 + wet * 2.0 + n * 0.15;
+      m2.bumpScale = 1.05 + wet * 0.22;
+      m2.envMapIntensity = 0.42 + wet * 1.95 + n * 0.10;
     }
     sidewalkMat.roughness = 1.0 - wet * 0.38;
     sidewalkMat.metalness = 1.0 + wet * 2.2;
-    sidewalkMat.envMapIntensity = 0.5 + wet * 0.9 + n * 0.15;
+    sidewalkMat.bumpScale = 1.15 + wet * 0.16;
+    sidewalkMat.envMapIntensity = 0.56 + wet * 0.9 + n * 0.10;
   }
   function update(dt, camera, focus) {
     clock += dt;

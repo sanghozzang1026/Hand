@@ -275,10 +275,11 @@ export function createWorldSim({ scene, world, renderer, camera, layout, audio, 
   })();
   const rainMat = new THREE.PointsMaterial({ map: rainTex, color: 0xb9dcff, size: 0.40, sizeAttenuation: true, transparent: true, opacity: 0.78, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, fog: false, alphaTest: 0.02 });
   const rainPoints = new THREE.Points(rainGeo, rainMat); rainPoints.frustumCulled = false; rainPoints.visible = false; rainPoints.renderOrder = 5;
+  rainPoints.userData.noReflect = true; // v2.7: rain excluded from planar mirror passes
   scene.add(rainPoints);
 
   // ---------------- rain puddles (soft-masked mirror patches, fade with wetness)
-  const puddleGroup = new THREE.Group(); puddleGroup.name = 'puddles'; scene.add(puddleGroup);
+  const puddleGroup = new THREE.Group(); puddleGroup.name = 'puddles'; puddleGroup.userData.noReflect = true; scene.add(puddleGroup);
   const puddleMat = new THREE.MeshStandardMaterial({
     color: 0x9fd2f2, roughness: 0.035, metalness: 0.80, envMapIntensity: 2.0, transparent: true, opacity: 0, depthWrite: false,
     alphaMap: makePuddleMask(),
@@ -366,10 +367,17 @@ export function createWorldSim({ scene, world, renderer, camera, layout, audio, 
       exposure: night > 0.5 ? 1.04 : (dusk > 0.35 ? 1.16 : 1.05),
     });
     if (downtown) downtown.setEnv(night, w.overcast, w.wetness);
-    // puddles
+    // puddles (v2.7: when the wet-road planar mirror is active it replaces these env-map puddle discs)
     puddleMat.opacity = clamp(w.wetness * 0.55, 0, 0.62);
     puddleMat.envMapIntensity = 1.5 + night * 0.9;
-    puddleGroup.visible = w.wetness > 0.04;
+    const planarRoad = !!(world.atmosphere && world.atmosphere.roadPlanarActive());
+    puddleGroup.visible = w.wetness > 0.04 && !planarRoad;
+    // v2.7 HDRI: the real night-sky HDRI replaces the procedural star field when active
+    if (starGroup) {
+      const hdriOn = !!world.hdriActive;
+      starGroup.visible = state.solarPos.elevationDeg < 2 && !hdriOn;
+      for (const k in constellationGroups) constellationGroups[k].visible = starGroup.visible && state.season.id === k && !w.lightning;
+    }
     // rain particles
     const scale = q.particleScale || 1;
     const dropCount = Math.floor(maxDrops * clamp(w.rain, 0, 1) * scale);
