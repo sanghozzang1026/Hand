@@ -4,11 +4,12 @@
 // Everything repeated is GPU-instanced (THREE.InstancedMesh): building parts inside buildings_kit.js, and the
 // seeded street furniture here (lamps, trees, benches, bins, bollards, planters) with setColorAt tint variation.
 import * as THREE from '../vendor/three.module.min.js';
-import { VantaBuildings } from './buildings_kit.js?v=2.8';
-import { makeAsphaltMaps, makeSidewalkMaps, makeGlowTexture } from './textures.js?v=2.8';
+import { VantaBuildings } from './buildings_kit.js?v=2.9';
+import { makeAsphaltMaps, makeSidewalkMaps, makeGlowTexture } from './textures.js?v=2.9';
+import { createLandmarkDistrict } from './landmarks.js?v=2.9';
 import {
   STRIP_BOUNDS, STRIP_ROAD, STRIP_PROMENADE_Z, STRIP_BUILDINGS, STRIP_PROPS,
-  SKY_BOUNDS, SKY_TOWERS, SKY_PROPS, SKY_PLAZA_Z,
+  SKY_BOUNDS, SKY_TOWERS, SKY_LANDMARKS, SKY_PROPS, SKY_PLAZA_Z,
 } from './buildings_strip_data.js';
 
 function scaleBoxUV(geo, w, h, d, tileW = 8, tileH = 8) {
@@ -181,7 +182,8 @@ export function createBuildingsStrip(scene, layout, qualityId = 'high') {
   const glowTex = makeGlowTexture();
   const group = new THREE.Group(); group.name = 'vantaEasternDistricts'; scene.add(group);
   const S = layout.strip || { bounds: STRIP_BOUNDS, buildings: STRIP_BUILDINGS, props: STRIP_PROPS };
-  const K = layout.sky || { bounds: SKY_BOUNDS, towers: SKY_TOWERS, props: SKY_PROPS };
+  const K = layout.sky || { bounds: SKY_BOUNDS, towers: SKY_TOWERS, landmarks: SKY_LANDMARKS, props: SKY_PROPS };
+  const KL = K.landmarks || SKY_LANDMARKS;
 
   // ---------- shared PBR materials for the two slabs
   const asphaltMaps = makeAsphaltMaps();
@@ -253,14 +255,22 @@ export function createBuildingsStrip(scene, layout, qualityId = 'high') {
       const pad = new THREE.Mesh(scaleBoxUV(new THREE.BoxGeometry(t.podiumW + 4, 0.03, t.podiumD + 4), t.podiumW + 4, 0.03, t.podiumD + 4, 6, 6), plazaMat);
       pad.position.set(t.x, B.slabY + 0.015, t.z); pad.receiveShadow = true; group.add(pad);
     }
+    // v2.9 — landmark tower plinths (stone pads) at the base of each world landmark
+    for (const l of KL) {
+      const pw = l.padW + 4, pd = l.padD + 4;
+      const pad = new THREE.Mesh(scaleBoxUV(new THREE.BoxGeometry(pw, 0.03, pd), pw, 0.03, pd, 6, 6), plazaMat);
+      pad.position.set(l.x, B.slabY + 0.015, l.z); pad.receiveShadow = true; group.add(pad);
+    }
   }
 
   // ================= VantaBuildings 12 types — GPU instanced strip
   const stripInst = VantaBuildings.createInstanced(S.buildings);
   group.add(stripInst.group);
-  // ================= Skyscraper District — 10 supertalls (GPU instanced)
+  // ================= Skyscraper District — 2 classic supertalls (GPU instanced) + 8 WORLD LANDMARK TOWERS (v2.9)
   const skyInst = VantaBuildings.createSkyscraperDistrict(K.towers);
   group.add(skyInst.group);
+  const landmarkSys = createLandmarkDistrict(scene, KL);
+  group.add(landmarkSys.group);
 
   // ================= seeded street furniture (InstancedMesh + setColorAt) for both districts
   const furn = buildFurniture(group, S.props, K.props, glowTex);
@@ -347,9 +357,12 @@ export function createBuildingsStrip(scene, layout, qualityId = 'high') {
     return true;
   }
   let mirrorPendingHide = [];
+  let lastTime = 0;
   function update(env, renderer, camera, quality, externalRoadGroup = null) {
     const wet = Math.max(0, Math.min(1, (env && env.wetness) || 0));
     const night = Math.max(0, Math.min(1, (env && env.night) || 0));
+    lastTime += 0.016;
+    landmarkSys.update(lastTime);
     const qSize = mirrorSizes[quality] ?? 512;
     const want = qSize > 0 && wet > 0.08;
     if (mirror.size !== qSize) { mirror.size = qSize; if (qSize > 0) mirror.rt.setSize(qSize, qSize); }
@@ -392,6 +405,7 @@ export function createBuildingsStrip(scene, layout, qualityId = 'high') {
     const n = Math.max(0, Math.min(1, Number(f) || 0));
     state.night = n;
     VantaBuildings.setNight(n);
+    landmarkSys.setNight(n);
     const k = n > 0.04 ? Math.min(1, (n - 0.04) / 0.36) : 0;
     localMats.lampBulb.color.setRGB(0.42 + 0.58 * k, 0.36 + 0.5 * k, 0.26 + 0.3 * k);
     localMats.lampGlow.opacity = 0.05 + 0.6 * k;
@@ -406,12 +420,13 @@ export function createBuildingsStrip(scene, layout, qualityId = 'high') {
     group.traverse((o) => { if (o.isMesh && !o.isInstancedMesh) meshes++; });
     return {
       strip: stripInst.stats, sky: skyInst.stats,
+      landmarks: landmarkSys.info(),
       districtInstancedMeshes: instanced, districtInstances: instances, districtPlainMeshes: meshes,
       furniture: furn._counts, night: state.night,
       mirror: { active: mirror.active, size: mirror.size, updates: mirror.updates, rtType: mirror.rt.texture.type === THREE.HalfFloatType ? 'HalfFloatType' : 'UnsignedByteType' },
-      buildings: S.buildings.length, skyscrapers: K.towers.length,
+      buildings: S.buildings.length, skyscrapers: K.towers.length, landmarkBuildings: KL.length,
     };
   }
 
-  return { group, strip: stripInst, sky: skyInst, furniture: furn, setNight, info, stats: info(), update, mirror };
+  return { group, strip: stripInst, sky: skyInst, landmarks: landmarkSys, furniture: furn, setNight, info, stats: info(), update, mirror };
 }

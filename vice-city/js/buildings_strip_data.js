@@ -83,20 +83,45 @@ function buildStripProps() {
 }
 export const STRIP_PROPS = buildStripProps();
 
-// ================================================================ SKYSCRAPER DISTRICT (Brickell-style supertalls)
+// ================================================================ SKYSCRAPER DISTRICT — v2.9 WORLD LANDMARK TOWERS
 export const SKY_BOUNDS = { xMin: 340, xMax: 700, zMin: -236, zMax: -40, slabY: 0.15 };
 export const SKY_PLAZA_Z = -140; // central plaza axis
+
+// v2.9 — 8 world-famous supertall landmarks replace 8 of the 10 v2.8 skyscraper slots (the last two stay as classic towers).
+// Each landmark is a bespoke sculpted geometry (see js/landmarks.js); this file only carries the pure-data footprint,
+// podium apron and collider shapes so auditLayout() can verify everything without Three.js.
+//   kind, id, name, kr, x, z, height (m, pinnacle), yaw, padW, padD (podium apron), colliders (relative to x/z)
+const LANDMARK_SPECS = [
+  { kind: 'taipei101', id: 'landmark-taipei101', name: 'TAIPEI 101', kr: '타이베이 101', x: 382, z: -80, height: 218, yaw: 0, padW: 36, padD: 34,
+    colliders: [{ dx: 0, dz: 0, shape: 'box', hw: 17, hd: 16, top: 218 }] },
+  { kind: 'lotte', id: 'landmark-lotte', name: 'LOTTE WORLD TOWER', kr: '롯데월드타워', x: 452, z: -80, height: 240, yaw: 0, padW: 42, padD: 36,
+    colliders: [{ dx: 0, dz: 0, shape: 'box', hw: 18.5, hd: 15.5, top: 240 }] },
+  { kind: 'pearl', id: 'landmark-pearl', name: 'ORIENTAL PEARL TOWER', kr: '동방명주', x: 522, z: -80, height: 205, yaw: 0, padW: 32, padD: 32,
+    colliders: [{ dx: 0, dz: 0, shape: 'circle', r: 15.2 }] },
+  { kind: 'mbs', id: 'landmark-mbs', name: 'MARINA BAY SANDS', kr: '마리나 베이 샌즈', x: 592, z: -80, height: 122, yaw: 0, padW: 40, padD: 24,
+    colliders: [
+      { dx: -25, dz: 0, shape: 'box', hw: 6.8, hd: 8.6, top: 112 },
+      { dx: 0, dz: 0, shape: 'box', hw: 6.8, hd: 8.6, top: 112 },
+      { dx: 25, dz: 0, shape: 'box', hw: 6.8, hd: 8.6, top: 112 },
+    ] },
+  { kind: 'wtc', id: 'landmark-wtc', name: 'ONE WORLD TRADE CENTER', kr: '원 월드 트레이드 센터', x: 592, z: -200, height: 258, yaw: 0, padW: 34, padD: 34,
+    colliders: [{ dx: 0, dz: 0, shape: 'box', hw: 14.4, hd: 14.4, top: 258 }] },
+  { kind: 'burj', id: 'landmark-burj', name: 'BURJ KHALIFA', kr: '부르즈 할리파', x: 382, z: -200, height: 300, yaw: 0, padW: 48, padD: 48,
+    colliders: [{ dx: 0, dz: 0, shape: 'circle', r: 20 }] },
+  { kind: 'gherkin', id: 'landmark-gherkin', name: 'THE GHERKIN', kr: '거킨 타워', x: 452, z: -200, height: 140, yaw: 0, padW: 32, padD: 32,
+    colliders: [{ dx: 0, dz: 0, shape: 'circle', r: 13.4 }] },
+  { kind: 'torso', id: 'landmark-torso', name: 'TURNING TORSO', kr: '터닝 토르소', x: 522, z: -200, height: 152, yaw: 0, padW: 28, padD: 28,
+    colliders: [{ dx: 0, dz: 0, shape: 'circle', r: 10.2 }] },
+];
+export const SKY_LANDMARKS = LANDMARK_SPECS.map((l) => ({
+  ...l, type: 'landmark', collisionId: l.id, y: SKY_BOUNDS.slabY, ry: 0,
+  colliders: l.colliders.map((c, i) => ({ ...c, id: `${l.id}-base${i}` })),
+}));
+
+// 2 remaining classic Brickell-style supertalls (north row, east half) keep the district's density
 const SKY_SPECS = [
   // id, name, x, z, floors, width, depth, podiumW, podiumD, podiumFloors, tiers (setback ratios), seed
-  ['sky-s1', 'BRICKELL ONE', 382, -80, 38, 24, 20, 36, 28, 2, [0.62, 0.24, 0.14], 8101],
-  ['sky-s2', 'VANTA SKY', 452, -80, 44, 22, 20, 36, 28, 2, [0.55, 0.30, 0.15], 8102],
-  ['sky-s3', 'CORAL TOWER', 522, -80, 33, 26, 22, 36, 28, 2, [0.68, 0.20, 0.12], 8103],
-  ['sky-s4', 'ATLANTIC PLAZA', 592, -80, 45, 22, 20, 36, 28, 2, [0.58, 0.27, 0.15], 8104],
   ['sky-s5', 'SOLARIS II', 662, -80, 36, 24, 20, 36, 28, 2, [0.64, 0.22, 0.14], 8105],
-  ['sky-n1', 'NOVA HEIGHTS', 382, -200, 32, 24, 20, 36, 28, 2, [0.66, 0.22, 0.12], 8201],
-  ['sky-n2', 'MARINA CROWN', 452, -200, 41, 22, 20, 36, 28, 2, [0.56, 0.28, 0.16], 8202],
-  ['sky-n3', 'OCEAN GATE II', 522, -200, 45, 22, 20, 36, 28, 2, [0.54, 0.30, 0.16], 8203],
-  ['sky-n4', 'PALM EXCHANGE', 592, -200, 34, 24, 20, 36, 28, 2, [0.68, 0.20, 0.12], 8204],
   ['sky-n5', 'SKYLINE 45', 662, -200, 40, 24, 20, 36, 28, 2, [0.60, 0.26, 0.14], 8205],
 ];
 export const SKY_FLOOR_HEIGHT = 3.6;
@@ -135,6 +160,8 @@ export const STRIP_SPOTS = {
   center: { x: 520, z: 10.5, yaw: Math.PI, name: '건축 스트립 중앙' },
   skyArrival: { x: 520, z: -106, yaw: Math.PI, name: '마천루 지구' },      // plaza between the two tower rows, looking north
   skyPlaza: { x: 520, z: -140, yaw: Math.PI, name: '마천루 지구 광장' },
+  // v2.9 — east end of the landmark boulevard, looking west: 7 landmarks + 1 tower recede down the plaza corridor
+  landmarkSky: { x: 676, z: -140.5, yaw: -Math.PI / 2, name: '랜드마크 스카이라인' },
 };
 
 // ---------------------------------------------------------------- layout compilers
@@ -161,9 +188,16 @@ export function generateSkyLayout() {
   for (const t of SKY_TOWERS) {
     colliders.push({ id: t.collisionId, kind: 'skyscraper', shape: 'box', x: t.x, z: t.z, hw: t.podiumW / 2, hd: t.podiumD / 2, top: r1(SKY_BOUNDS.slabY + t.height), rot: 0 });
   }
+  // v2.9 — landmark tower colliders (box hw/hd or circle r), one per tower base (MBS has 3 tower legs)
+  for (const l of SKY_LANDMARKS) {
+    for (const c of l.colliders) {
+      if (c.shape === 'circle') colliders.push({ id: c.id, kind: 'landmark', shape: 'circle', x: l.x + c.dx, z: l.z + c.dz, r: c.r });
+      else colliders.push({ id: c.id, kind: 'landmark', shape: 'box', x: l.x + c.dx, z: l.z + c.dz, hw: c.hw, hd: c.hd, top: r1(SKY_BOUNDS.slabY + (c.top || l.height)), rot: 0 });
+    }
+  }
   for (const p of SKY_PROPS) {
     if (p.collider.r) colliders.push({ id: p.id, kind: p.kind, shape: 'circle', x: p.x, z: p.z, r: p.collider.r });
     else if (p.collider.box) colliders.push({ id: p.id, kind: p.kind, shape: 'box', x: p.x, z: p.z, hw: p.collider.box.hw, hd: p.collider.box.hd, top: r1(p.baseY + (p.collider.top || 1.0)), rot: 0 });
   }
-  return { bounds: SKY_BOUNDS, towers: SKY_TOWERS, props: SKY_PROPS, colliders, spots: { arrival: STRIP_SPOTS.skyArrival, plaza: STRIP_SPOTS.skyPlaza } };
+  return { bounds: SKY_BOUNDS, towers: SKY_TOWERS, landmarks: SKY_LANDMARKS, props: SKY_PROPS, colliders, spots: { arrival: STRIP_SPOTS.skyArrival, plaza: STRIP_SPOTS.skyPlaza, landmarkSky: STRIP_SPOTS.landmarkSky } };
 }

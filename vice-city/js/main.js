@@ -4,9 +4,9 @@ import { WORLD, VEHICLE_DEFS, VEHICLE_LIST, QUALITY_PRESETS, MISSION_DEFS, PAINT
 import {
   buildLayout, auditLayout, groundHeight, samplePedPath, spawnVsCollider, circleVsObb, colliderVsCollider, pointToCollider,
 } from './layout.js';
-import { createWorld } from './world.js?v=2.8';
-import { createPlayerCharacter, createFemaleCharacter, createPedestrian, createCastNpc } from './character.js?v=2.8';
-import { createProps } from './props.js?v=2.8';
+import { createWorld } from './world.js?v=2.9';
+import { createPlayerCharacter, createFemaleCharacter, createPedestrian, createCastNpc } from './character.js?v=2.9';
+import { createProps } from './props.js?v=2.9';
 import { LOCATIONS, buildLandmarkSystem } from './locations.js';
 import {
   makeCar, syncCarMesh, stepCarPhysics, collideCars, updateTrafficCar, stepPoliceCar, carCircles, normalizeAngle,
@@ -14,9 +14,9 @@ import {
 import { initVehicleAssets, setVehicleEnv } from './car_models.js';
 import { createMarkerSystem } from './markers.js';
 import { createFX } from './fx.js';
-import { GameAudio } from './audio.js?v=2.8';
+import { GameAudio } from './audio.js?v=2.9';
 import { createUI } from './ui.js';
-import { createDowntown } from './downtown.js?v=2.8';
+import { createDowntown } from './downtown.js?v=2.9';
 import { createWorldSim, WEATHERS, WEATHER_LIST, SEASONS } from './worldsim.js';
 import { createNpcAI } from './npc_ai.js';
 import { createStorySystem } from './story.js';
@@ -24,12 +24,12 @@ import { createMissionSystem } from './missions.js';
 import { createEconomy } from './economy.js';
 import { createSaveSystem } from './save.js';
 import { createGallery } from './gallery.js';
-import { createBuildingsStrip } from './buildings_strip.js?v=2.8';
-import { VantaBuildings } from './buildings_kit.js?v=2.8';
+import { createBuildingsStrip } from './buildings_strip.js?v=2.9';
+import { VantaBuildings } from './buildings_kit.js?v=2.9';
 import { STRIP_SPOTS } from './buildings_strip_data.js';
-import { setGlobalAnisotropy } from './textures.js?v=2.8';
-import { createColorGrading } from './color_grading.js?v=2.8';
-import { createTerrain } from './terrain.js?v=2.8';
+import { setGlobalAnisotropy } from './textures.js?v=2.9';
+import { createColorGrading } from './color_grading.js?v=2.9';
+import { createTerrain } from './terrain.js?v=2.9';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -56,7 +56,7 @@ const CHARACTER_META = {
     viewerDesc: 'MA-1 BOMBER · HEATHER HOODIE · WASHED BLACK DENIM · OFF-WHITE LOW-TOPS · WRISTWATCH',
   },
 };
-const TITLE_SPOT = { x: -202.8, z: 14.2, yaw: 1.36 }; // character standing on the boardwalk in the title view, 3/4 to camera
+const TITLE_SPOT = { x: 676.6, z: -140.6, yaw: 1.05 }; // v2.9: character standing on the landmark boulevard, 3/4 to camera, world landmark skyline behind
 const audio = new GameAudio();
 
 const savedQuality = (() => { try { return localStorage.getItem('sunset-vice-quality'); } catch (e) { return null; } })();
@@ -1517,12 +1517,13 @@ function collideCamera(target, desired) {
 }
 const _desired = new THREE.Vector3(), _lookTarget = new THREE.Vector3();
 function updateTitleCamera(dt) {
+  // v2.9 — title framing looks west down the landmark boulevard: 7 world landmarks + the plaza corridor recede into the sunset
   const t = state.worldTime;
-  camera.fov = 54;
-  const cx = -194.5 + Math.sin(t * 0.035) * 1.2;
-  const cz = 12.0 + Math.sin(t * 0.045) * 4.5;
-  camera.position.set(cx, 2.9 + Math.sin(t * 0.05) * 0.25, cz);
-  camera.lookAt(-268, 4.6, 34 + Math.sin(t * 0.03) * 4);
+  camera.fov = 58;
+  const cx = 684.6 + Math.sin(t * 0.035) * 0.7;
+  const cz = -138.9 + Math.sin(t * 0.045) * 2.4;
+  camera.position.set(cx, 2.35 + Math.sin(t * 0.05) * 0.14, cz);
+  camera.lookAt(540, 28.5 + Math.sin(t * 0.03) * 2.2, -144.5 + Math.sin(t * 0.03) * 1.5);
   camera.updateProjectionMatrix();
 }
 function updateViewerMode(dt) {
@@ -1625,6 +1626,7 @@ function initPlacesUI() {
   }
   const stripGo = $('strip-go'); if (stripGo) stripGo.addEventListener('click', () => { if (audio && audio.uiClick) audio.uiClick(); travelToDistrict('strip'); });
   const skyGo = $('sky-go'); if (skyGo) skyGo.addEventListener('click', () => { if (audio && audio.uiClick) audio.uiClick(); travelToDistrict('sky'); });
+  const landmarkGo = $('landmark-go'); if (landmarkGo) landmarkGo.addEventListener('click', () => { if (audio && audio.uiClick) audio.uiClick(); travelToDistrict('landmarks'); });
   const on = (id, fn) => { const el = $(id); if (el) el.addEventListener('click', fn); };
   on('pm-close', closePlaceModal); on('pm-close2', closePlaceModal); on('pm-backdrop', closePlaceModal);
   on('pm-travel', () => { const t = $('pm-travel').dataset.target || state.placeModal; if (t) travelToPlace(t); });
@@ -1842,7 +1844,7 @@ function travelToPlace(id) {
   if (entry && entry.rt && entry.rt.face) yaw = Math.atan2(-entry.rt.face.nx, -entry.rt.face.nz);
   const p = state.player;
   p.x = spot.x; p.z = spot.z; p.y = groundHeight(p.x, p.z); p.yaw = yaw; p.vx = 0; p.vz = 0; p.vy = 0; p.yOff = 0; p.grounded = true; p.speed = 0;
-  state.camYaw = yaw; state.camSnap = true;
+  state.camYaw = yaw; state.camSnap = true; state.camPitch = 0.22;
   if (playerChar) {
     playerChar.setVisible(true);
     playerChar.group.position.set(p.x, p.y, p.z);
@@ -1856,20 +1858,23 @@ function travelToPlace(id) {
 }
 
 function travelToDistrict(kind) {
-  const spot = kind === 'sky' ? STRIP_SPOTS.skyArrival : STRIP_SPOTS.arrival;
+  const spot = kind === 'sky' ? STRIP_SPOTS.skyArrival : (kind === 'landmarks' ? STRIP_SPOTS.landmarkSky : STRIP_SPOTS.arrival);
   if (state.mode !== 'play') startPlay();
   if (state.driving) { const c = state.driving; c.speed = 0; c.vx = 0; c.vz = 0; exitCar(); }
   ui.closeDrawer();
   const p = state.player;
   p.x = spot.x; p.z = spot.z; p.y = groundHeight(p.x, p.z); p.yaw = spot.yaw; p.vx = 0; p.vz = 0; p.vy = 0; p.yOff = 0; p.grounded = true; p.speed = 0;
   state.camYaw = spot.yaw; state.camSnap = true;
+  // v2.9: at the landmark skyline viewpoint drop the camera low and tilt it up so the towers soar above the player
+  state.camPitch = kind === 'landmarks' ? 0.05 : 0.22;
+  state.cameraMode = 0;
   if (playerChar) {
     playerChar.setVisible(true);
     playerChar.group.position.set(p.x, p.y, p.z);
     playerChar.group.rotation.set(0, p.yaw, 0, 'YXZ');
   }
   applySceneSync(0.016); updateCamera(0.016, true); refreshHud(0.016, true);
-  if (ui && ui.toast) ui.toast(kind === 'sky' ? '🏙 마천루 지구 (Skyscraper District) 도착' : '🏢 신규 건축 스트립 (12종) 도착', '', 2200);
+  if (ui && ui.toast) ui.toast(kind === 'sky' ? '🏙 마천루 지구 (Skyscraper District) 도착' : (kind === 'landmarks' ? '🏙 세계 랜드마크 스카이라인 8종 도착' : '🏢 신규 건축 스트립 (12종) 도착'), '', 2200);
   renderer.render(scene, camera);
   return snapshot();
 }
@@ -1898,7 +1903,7 @@ function updateNpcLabels() {
 function districtName(x, z) {
   if (x >= 334) {
     if (z >= -40) return z < -7 ? 'VANTA ARCHITECTURE STRIP' : (z < 7 ? 'ARCHITECTURE STRIP · BLVD' : 'ARCHITECTURE STRIP · PROMENADE');
-    return 'SKYSCRAPER DISTRICT · BRICKELL ROW';
+    return 'LANDMARK SKYLINE · WORLD TOWERS';
   }
   if (x >= 192) {
     if (Math.abs(z) < 10) return 'VANTA BOULEVARD';
@@ -2784,6 +2789,7 @@ const debug = {
   travelPlace(id) { travelToPlace(id); return snapshot(); },
   travelStrip() { return travelToDistrict('strip'); },
   travelSky() { return travelToDistrict('sky'); },
+  travelLandmarks() { return travelToDistrict('landmarks'); },
   buildingsInfo() {
     if (!buildingsStrip) return null;
     const info = buildingsStrip.info();

@@ -1,7 +1,7 @@
 // VANTA v2.5 — DOWNTOWN DISTRICT 3D builder (PBR glass towers, central park, multi-level parking, LOD/frustum culling)
 import * as THREE from '../vendor/three.module.min.js';
 import { DOWNTOWN_BOUNDS } from './downtown_data.js';
-import { makeCurtainWallMaps, makeAsphaltMaps, makeSidewalkMaps, makeGlowTexture, makeConeTexture, makeStreakTexture, applyVolumetricConeShader } from './textures.js?v=2.8';
+import { makeCurtainWallMaps, makeAsphaltMaps, makeSidewalkMaps, makeGlowTexture, makeConeTexture, makeStreakTexture, applyVolumetricConeShader } from './textures.js?v=2.9';
 
 // tower facade styles (fed to the shared curtain-wall PBR generator)
 const TOWER_DEFS = {

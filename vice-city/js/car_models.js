@@ -4,7 +4,7 @@ import { VEHICLE_DEFS } from './config.js';
 import {
   makePoliceDoorTexture, makeCheckerTexture, makeTaxiRoofTexture, makePlateTexture,
   makeConeTexture, makeLightPoolTexture,
-} from './textures.js?v=2.8';
+} from './textures.js?v=2.9';
 
 // ---------------------------------------------------------------- geometry batching
 class GeoBatch {
