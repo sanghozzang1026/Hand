@@ -84,7 +84,8 @@ function buildStripProps() {
 export const STRIP_PROPS = buildStripProps();
 
 // ================================================================ SKYSCRAPER DISTRICT — v2.9 WORLD LANDMARK TOWERS
-export const SKY_BOUNDS = { xMin: 340, xMax: 700, zMin: -236, zMax: -40, slabY: 0.15 };
+// v2.9.1: xMin 340 → 334 so the skyscraper/landmark slab meets the downtown slab (ends x 334) — no 6 m seam between districts
+export const SKY_BOUNDS = { xMin: 334, xMax: 700, zMin: -236, zMax: -40, slabY: 0.15 };
 export const SKY_PLAZA_Z = -140; // central plaza axis
 
 // v2.9 — 8 world-famous supertall landmarks replace 8 of the 10 v2.8 skyscraper slots (the last two stay as classic towers).

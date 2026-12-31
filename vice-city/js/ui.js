@@ -280,6 +280,7 @@ export function createUI(handlers) {
   on('btn-landscape', 'click', () => handlers.onLandscape && handlers.onLandscape());
   on('btn-fullscreen', 'click', () => handlers.onFullscreen && handlers.onFullscreen());
   on('btn-mute', 'click', () => handlers.onMute && handlers.onMute());
+  on('btn-lookup', 'click', () => handlers.onLookUp && handlers.onLookUp());
   on('btn-menu', 'click', () => api.toggleDrawer());
   on('drawer-close', 'click', () => api.closeDrawer());
   on('drawer-backdrop', 'click', () => api.closeDrawer());
@@ -290,6 +291,7 @@ export function createUI(handlers) {
   on('set-mute', 'click', () => handlers.onMute && handlers.onMute());
   on('set-bgm', 'click', () => handlers.onBgm && handlers.onBgm());
   on('set-camera', 'click', () => handlers.onCamera && handlers.onCamera());
+  on('set-lookup', 'click', () => handlers.onLookUp && handlers.onLookUp());
   on('set-landscape', 'click', () => handlers.onLandscape && handlers.onLandscape());
   on('set-fullscreen', 'click', () => handlers.onFullscreen && handlers.onFullscreen());
   if (el.viewerSpin) el.viewerSpin.addEventListener('click', () => { api.setViewerSpin(!state.viewerSpin); handlers.onViewerSpin && handlers.onViewerSpin(state.viewerSpin); });
@@ -322,6 +324,27 @@ export function createUI(handlers) {
     ctx.fillStyle = '#a56f52'; ctx.fillRect(-336, -4.5, 124, 9);
     // city ground (roads)
     ctx.fillStyle = '#221c40'; ctx.fillRect(-192, -162, 384, 324);
+    // v2.9.1: eastern districts on the minimap (downtown slab · architecture strip · skyscraper/landmark district)
+    if (L.downtown || L.strip || L.sky) {
+      ctx.fillStyle = '#221c40';
+      ctx.fillRect(192, -144, 142, 288);
+      ctx.fillRect(334, -40, 360, 58);
+      ctx.fillRect(340, -236, 360, 196);
+      if (L.downtown) {
+        ctx.fillStyle = '#2f2754';
+        for (const b of L.downtown.blocks) ctx.fillRect(b.x0, b.z0, b.x1 - b.x0, b.z1 - b.z0);
+        ctx.fillStyle = '#43396f';
+        for (const t of L.downtown.towers) ctx.fillRect(t.x - t.hw, t.z - t.hd, t.hw * 2, t.hd * 2);
+        ctx.fillStyle = '#2d6a83'; const pk = L.downtown.parking; if (pk) ctx.fillRect(pk.x - pk.hw, pk.z - pk.hd, pk.hw * 2, pk.hd * 2);
+      }
+      if (L.strip) { ctx.fillStyle = '#43396f'; for (const b of L.strip.buildings) ctx.fillRect(b.x - b.width / 2, b.z - b.depth / 2, b.width, b.depth); }
+      if (L.sky) {
+        ctx.fillStyle = '#43396f';
+        for (const t of L.sky.towers) ctx.fillRect(t.x - t.podiumW / 2, t.z - t.podiumD / 2, t.podiumW, t.podiumD);
+        ctx.fillStyle = '#5a4b9c';
+        for (const l of (L.sky.landmarks || [])) ctx.fillRect(l.x - l.padW / 2, l.z - l.padD / 2, l.padW, l.padD);
+      }
+    }
     // blocks + buildings
     ctx.fillStyle = '#2f2754';
     for (const b of L.blocks) ctx.fillRect(b.x0, b.z0, b.size, b.size);

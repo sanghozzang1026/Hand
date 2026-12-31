@@ -27,7 +27,7 @@
 //  · Emissive maps: window light atlas (warm/cool), storefront interior, hospital cross, panel strips —
 //    emissiveIntensity tied to the GameClock night factor.
 import * as THREE from '../vendor/three.module.min.js';
-import { makeBuildingTextureMaps, makeBuildingEmissiveMaps, makeSignTexture, makeGlowTexture } from './textures.js?v=2.9';
+import { makeBuildingTextureMaps, makeBuildingEmissiveMaps, makeSignTexture, makeGlowTexture } from './textures.js?v=2.9.1';
 
 // ---------------------------------------------------------------- deterministic PRNG (seeded procedural variation)
 function mulberry32(seed) {

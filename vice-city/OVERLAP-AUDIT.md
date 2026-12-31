@@ -1,6 +1,10 @@
-# VANTA v2.9 · NOVA CITY Layout & Overlap Audit (v2.0 layout, re-verified in v2.5 → v2.9)
+# VANTA v2.9.1 · NOVA CITY Layout & Overlap Audit (v2.0 layout, re-verified in v2.5 → v2.9.1)
 
 Deterministic layout audit (`auditLayout()` in `js/layout.js`) runs in the browser on every boot and is exposed at `window.__vice.audit`. Machine-readable copies: `work/vanta_v29_test.json` (key `audit`), `work/vanta_v29_regress.json`, `work/vanta_v29_shots.json` (v2.8: `work/vanta_v28_test.json`, `vanta_v28_qa.json`, `vanta_v28_regress.json`).
+
+## v2.9.1 — hotfix re-audit (camera / geometry / bounds)
+
+**Result — PASSED (0 overlaps), unchanged numbers**: `passed: true` · `overlaps: 0` · **colliderCount 1,204** · **totalChecks 764,191** · buildings 168 · landmarks 8 (+2 classic skyscrapers) · landmarkColliders 10 · minPedClearance 0.394 m. (`work/vanta_v291_test.json` → `audit`.) No collider was added or removed: the v2.9.1 fixes touch camera pitch math, loft cap centres (geometry only), downtown light/instance culling, slab bounds (DOWNTOWN xMin 192.6→192.0, SKY xMin 340→334 — both slabs only meet adjacent ones, no overlap) and the on-foot bounds resolver (`WALK_RECTS`: CITY edge / DOWNTOWN x 191..333.6 |z|≤141.5 / STRIP x 331.5..696.6 z -40..17.2 / SKY+LANDMARKS x 333.2..696.6 z -233.5..-40). Gateway check: colliders intersecting x 190..200, |z| ≤ 6 = **0**.
 
 ## v2.9 — WORLD LANDMARK TOWERS (8 bespoke supertalls replace 8 of the 10 skyscraper slots)
 

@@ -6,8 +6,8 @@ import {
   makeAsphaltMaps, makeSidewalkMaps, makePlankMaps, makeSandTexture, makeRoofTexture,
   makeGlowTexture, makeLightPoolTexture, makeFacadeTextures, makeSignTexture, makeGarageDoorTexture,
   makeUnderbodyTexture, makeConeTexture, makeStreakTexture, makeCloudTexture, makeStorefrontTextures, applyVolumetricConeShader,
-} from './textures.js?v=2.9';
-import { createAtmosphere } from './atmosphere.js?v=2.9';
+} from './textures.js?v=2.9.1';
+import { createAtmosphere } from './atmosphere.js?v=2.9.1';
 
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 

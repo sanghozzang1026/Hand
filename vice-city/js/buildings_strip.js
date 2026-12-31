@@ -4,9 +4,9 @@
 // Everything repeated is GPU-instanced (THREE.InstancedMesh): building parts inside buildings_kit.js, and the
 // seeded street furniture here (lamps, trees, benches, bins, bollards, planters) with setColorAt tint variation.
 import * as THREE from '../vendor/three.module.min.js';
-import { VantaBuildings } from './buildings_kit.js?v=2.9';
-import { makeAsphaltMaps, makeSidewalkMaps, makeGlowTexture } from './textures.js?v=2.9';
-import { createLandmarkDistrict } from './landmarks.js?v=2.9';
+import { VantaBuildings } from './buildings_kit.js?v=2.9.1';
+import { makeAsphaltMaps, makeSidewalkMaps, makeGlowTexture } from './textures.js?v=2.9.1';
+import { createLandmarkDistrict } from './landmarks.js?v=2.9.1';
 import {
   STRIP_BOUNDS, STRIP_ROAD, STRIP_PROMENADE_Z, STRIP_BUILDINGS, STRIP_PROPS,
   SKY_BOUNDS, SKY_TOWERS, SKY_LANDMARKS, SKY_PROPS, SKY_PLAZA_Z,

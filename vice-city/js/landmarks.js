@@ -293,8 +293,11 @@ function makeLoft(rings, { tileU = 8, tileV = 8, capTop = false, capBottom = fal
   if (capTop || capBottom) {
     const cg = [];
     const top = rings[S - 1], bot = rings[0];
+    // v2.9.1: fan centre = ring centroid (MBS towers are offset ±25 m from the group origin — a (0,0) hub made caps
+    // radiate across the gaps between towers and show through the SkyPark underside)
+    const centroid = (pts) => { let sx = 0, sz = 0; for (const p of pts) { sx += p[0]; sz += p[1]; } return [sx / pts.length, sz / pts.length]; };
     if (capTop) {
-      const cy = top.y, cx = 0, cz = 0;
+      const cy = top.y; const [cx, cz] = centroid(top.pts);
       const vp = [], vn = [], vu = [];
       for (let i = 0; i < N; i++) {
         const a = top.pts[i], b = top.pts[(i + 1) % N];
@@ -309,11 +312,11 @@ function makeLoft(rings, { tileU = 8, tileV = 8, capTop = false, capBottom = fal
       cg.push(g3);
     }
     if (capBottom) {
-      const cy = bot.y;
+      const cy = bot.y; const [cx, cz] = centroid(bot.pts);
       const vp = [], vn = [], vu = [];
       for (let i = 0; i < N; i++) {
         const a = bot.pts[i], b = bot.pts[(i + 1) % N];
-        vp.push(0, cy, 0, a[0], cy, a[1], b[0], cy, b[1]);
+        vp.push(cx, cy, cz, a[0], cy, a[1], b[0], cy, b[1]);
         vn.push(0, -1, 0, 0, -1, 0, 0, -1, 0);
         vu.push(0.5, 0.5, (a[0] + 50) / tileU, (a[1] + 50) / tileV, (b[0] + 50) / tileU, (b[1] + 50) / tileV);
       }
@@ -843,13 +846,14 @@ function buildMBS(P) {
     const rings = [];
     const STN = 9;
     for (let i = 0; i <= STN; i++) {
-      const f = i / STN, y = f * 111.5;
+      const f = i / STN, y = f * 112.4; // v2.9.1: top runs 0.7 m up into the SkyPark hull (bottom 111.7) — no coplanar faces
       const xc = dx + sign * 3.4 * Math.pow(1 - f, 1.7);
       const zc = (ti === 1 ? 0 : (ti === 0 ? 0.6 : -0.6)) * Math.sin(f * Math.PI);
       const a = 5.7 - 0.95 * f, b = 8.1 - 1.15 * f;
       rings.push({ y, pts: shiftPts(superPts(a, b, 5.2, 24), xc, zc) });
     }
-    g.add(mesh(makeLoft(rings, { tileU: t[0], tileV: t[1], capTop: true }), M.mbsGlass, { name: 'mbs-tower' + ti }));
+    // v2.9.1: no top cap — the towers end inside the SkyPark hull; the old mis-centred cap was the white triangle on the underside
+    g.add(mesh(makeLoft(rings, { tileU: t[0], tileV: t[1] }), M.mbsGlass, { name: 'mbs-tower' + ti }));
   }
 
   // --- SkyPark: boat-shaped cantilever deck spanning the three towers (bow overhangs east)

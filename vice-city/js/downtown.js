@@ -1,7 +1,7 @@
 // VANTA v2.5 — DOWNTOWN DISTRICT 3D builder (PBR glass towers, central park, multi-level parking, LOD/frustum culling)
 import * as THREE from '../vendor/three.module.min.js';
 import { DOWNTOWN_BOUNDS } from './downtown_data.js';
-import { makeCurtainWallMaps, makeAsphaltMaps, makeSidewalkMaps, makeGlowTexture, makeConeTexture, makeStreakTexture, applyVolumetricConeShader } from './textures.js?v=2.9';
+import { makeCurtainWallMaps, makeAsphaltMaps, makeSidewalkMaps, makeGlowTexture, makeConeTexture, makeStreakTexture, applyVolumetricConeShader } from './textures.js?v=2.9.1';
 
 // tower facade styles (fed to the shared curtain-wall PBR generator)
 const TOWER_DEFS = {
@@ -151,6 +151,10 @@ export function createDowntown(scene, layout, qualityId = 'high') {
   const gate = makeSignPlane('DOWNTOWN DISTRICT', 0x27f4ff, 12, 2.6);
   const gateSign = gate.mesh;
   gateSign.position.set(199, B.slabY + 5.4, 7.6); gateSign.rotation.y = Math.PI / 2; group.add(gateSign);
+  // v2.9.1: the sign plane is DoubleSide, so from the city side (EAST SIDE gateway, looking east) the text used to read
+  // mirrored — a second west-facing plane 0.15 m in front makes "DOWNTOWN DISTRICT" readable from both directions.
+  const gateSignW = makeSignPlane('DOWNTOWN DISTRICT', 0x27f4ff, 12, 2.6).mesh;
+  gateSignW.position.set(198.84, B.slabY + 5.4, 7.6); gateSignW.rotation.y = -Math.PI / 2; group.add(gateSignW);
   for (const z of [7.6, -7.6]) {
     group.add(boxMesh(0.5, 6.4, 0.5, metalMat, 198.7, B.slabY + 3.2, z));
   }
@@ -247,18 +251,22 @@ export function createDowntown(scene, layout, qualityId = 'high') {
     ti++;
   }
   // instanced crown strips + rooftop units
+  let crownMesh = null, roofMesh = null;
+  const crownBase = [], roofBase = [];
+  const composeBase = (it) => new THREE.Matrix4().compose(new THREE.Vector3(it.x, it.y, it.z), new THREE.Quaternion(), new THREE.Vector3(it.sx, it.sy, it.sz));
   if (crownItems.length) {
     const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), crownItems.length);
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(), col = new THREE.Color();
-    crownItems.forEach((it, i) => { p.set(it.x, it.y, it.z); s.set(it.sx, it.sy, it.sz); m4.compose(p, q, s); mesh.setMatrixAt(i, m4); col.set(it.color); mesh.setColorAt(i, col); });
-    mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true; group.add(mesh);
+    crownItems.forEach((it, i) => { p.set(it.x, it.y, it.z); s.set(it.sx, it.sy, it.sz); m4.compose(p, q, s); mesh.setMatrixAt(i, m4); crownBase.push(m4.clone()); col.set(it.color); mesh.setColorAt(i, col); });
+    mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true; group.add(mesh); crownMesh = mesh;
   }
   if (roofItems.length) {
     const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: 0x8c889c, roughness: 0.85, metalness: 0.25 }), roofItems.length);
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3();
-    roofItems.forEach((it, i) => { p.set(it.x, it.y, it.z); s.set(it.sx, it.sy, it.sz); m4.compose(p, q, s); mesh.setMatrixAt(i, m4); });
-    mesh.instanceMatrix.needsUpdate = true; group.add(mesh);
+    roofItems.forEach((it, i) => { p.set(it.x, it.y, it.z); s.set(it.sx, it.sy, it.sz); m4.compose(p, q, s); mesh.setMatrixAt(i, m4); roofBase.push(m4.clone()); });
+    mesh.instanceMatrix.needsUpdate = true; group.add(mesh); roofMesh = mesh;
   }
+  const HIDDEN_M = new THREE.Matrix4().makeScale(0, 0, 0);
   // crown neon halos + aviation beacons for the district
   const neonGlowGeo = new THREE.BufferGeometry();
   neonGlowGeo.setAttribute('position', new THREE.Float32BufferAttribute(neonGlowPos, 3));
@@ -270,6 +278,11 @@ export function createDowntown(scene, layout, qualityId = 'high') {
   beaconGeo.setAttribute('color', new THREE.Float32BufferAttribute(beaconCol, 3));
   const beaconMat = new THREE.PointsMaterial({ map: glowTex, size: 4.2, sizeAttenuation: true, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, vertexColors: true, toneMapped: false, fog: false });
   const beaconPoints = new THREE.Points(beaconGeo, beaconMat); beaconPoints.frustumCulled = false; beaconPoints.renderOrder = 6; group.add(beaconPoints);
+  // v2.9.1: crown halos + beacons are parented to the district, not to a single tower. When the LOD pass culls towers
+  // (dist > 330 m) their light points used to stay in the sky as floating dots (e.g. seen from the landmark boulevard).
+  // Per-tower vertex colours are zeroed while a tower is culled — additive blending makes black → invisible.
+  const glowColArr = neonGlowGeo.attributes.color, beaconColArr = beaconGeo.attributes.color;
+  const glowBase = new Float32Array(glowColArr.array), beaconBase = new Float32Array(beaconColArr.array);
 
   // ---------------- Central Park
   const P = D.park;
@@ -469,7 +482,10 @@ export function createDowntown(scene, layout, qualityId = 'high') {
     projScreen.copy(_m); frustum.setFromProjectionMatrix(projScreen);
     const fx = focus ? focus.x : 0, fz = focus ? focus.z : 0;
     let high = 0, low = 0, culled = 0, hiCount = 0;
-    for (const t of towersRuntime) {
+    let lightsDirty = false, instDirty = false;
+    const bArr = beaconColArr.array, gArr = glowColArr.array;
+    for (let ti = 0; ti < towersRuntime.length; ti++) {
+      const t = towersRuntime[ti];
       const dx = t.def.x - fx, dz = t.def.z - fz;
       t.dist = Math.hypot(dx, dz);
       const inView = t.dist < 390 && frustum.intersectsSphere(t.sphere);
@@ -484,7 +500,19 @@ export function createDowntown(scene, layout, qualityId = 'high') {
       } else {
         t.high.visible = false; t.low.visible = false; t.lod = 'culled'; culled++;
       }
+      const lit = t.high.visible || t.low.visible;
+      for (let k = 0; k < 3; k++) { const v = lit ? beaconBase[ti * 3 + k] : 0; if (bArr[ti * 3 + k] !== v) { bArr[ti * 3 + k] = v; lightsDirty = true; } }
+      for (let k = 0; k < 12; k++) { const v = lit ? glowBase[ti * 12 + k] : 0; if (gArr[ti * 12 + k] !== v) { gArr[ti * 12 + k] = v; lightsDirty = true; } }
+      // v2.9.1: crown neon strips & rooftop units are shared InstancedMeshes — collapse a culled tower's instances (zero scale)
+      if (t.litState !== lit) {
+        t.litState = lit;
+        if (crownMesh) for (let s = 0; s < 2; s++) { const i = ti * 2 + s; if (crownBase[i]) crownMesh.setMatrixAt(i, lit ? crownBase[i] : HIDDEN_M); }
+        if (roofMesh && roofBase[ti]) roofMesh.setMatrixAt(ti, lit ? roofBase[ti] : HIDDEN_M);
+        instDirty = true;
+      }
     }
+    if (lightsDirty) { beaconColArr.needsUpdate = true; glowColArr.needsUpdate = true; }
+    if (instDirty) { if (crownMesh) crownMesh.instanceMatrix.needsUpdate = true; if (roofMesh) roofMesh.instanceMatrix.needsUpdate = true; }
     stats.high = high; stats.low = low; stats.culled = culled; stats.maxHigh = maxHigh; stats.phase = 'active';
   }
   setQuality(qualityId); setEnv(0.35, 0);

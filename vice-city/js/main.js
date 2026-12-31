@@ -4,9 +4,9 @@ import { WORLD, VEHICLE_DEFS, VEHICLE_LIST, QUALITY_PRESETS, MISSION_DEFS, PAINT
 import {
   buildLayout, auditLayout, groundHeight, samplePedPath, spawnVsCollider, circleVsObb, colliderVsCollider, pointToCollider,
 } from './layout.js';
-import { createWorld } from './world.js?v=2.9';
-import { createPlayerCharacter, createFemaleCharacter, createPedestrian, createCastNpc } from './character.js?v=2.9';
-import { createProps } from './props.js?v=2.9';
+import { createWorld } from './world.js?v=2.9.1';
+import { createPlayerCharacter, createFemaleCharacter, createPedestrian, createCastNpc } from './character.js?v=2.9.1';
+import { createProps } from './props.js?v=2.9.1';
 import { LOCATIONS, buildLandmarkSystem } from './locations.js';
 import {
   makeCar, syncCarMesh, stepCarPhysics, collideCars, updateTrafficCar, stepPoliceCar, carCircles, normalizeAngle,
@@ -14,9 +14,9 @@ import {
 import { initVehicleAssets, setVehicleEnv } from './car_models.js';
 import { createMarkerSystem } from './markers.js';
 import { createFX } from './fx.js';
-import { GameAudio } from './audio.js?v=2.9';
+import { GameAudio } from './audio.js?v=2.9.1';
 import { createUI } from './ui.js';
-import { createDowntown } from './downtown.js?v=2.9';
+import { createDowntown } from './downtown.js?v=2.9.1';
 import { createWorldSim, WEATHERS, WEATHER_LIST, SEASONS } from './worldsim.js';
 import { createNpcAI } from './npc_ai.js';
 import { createStorySystem } from './story.js';
@@ -24,12 +24,12 @@ import { createMissionSystem } from './missions.js';
 import { createEconomy } from './economy.js';
 import { createSaveSystem } from './save.js';
 import { createGallery } from './gallery.js';
-import { createBuildingsStrip } from './buildings_strip.js?v=2.9';
-import { VantaBuildings } from './buildings_kit.js?v=2.9';
+import { createBuildingsStrip } from './buildings_strip.js?v=2.9.1';
+import { VantaBuildings } from './buildings_kit.js?v=2.9.1';
 import { STRIP_SPOTS } from './buildings_strip_data.js';
-import { setGlobalAnisotropy } from './textures.js?v=2.9';
-import { createColorGrading } from './color_grading.js?v=2.9';
-import { createTerrain } from './terrain.js?v=2.9';
+import { setGlobalAnisotropy } from './textures.js?v=2.9.1';
+import { createColorGrading } from './color_grading.js?v=2.9.1';
+import { createTerrain } from './terrain.js?v=2.9.1';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -887,7 +887,8 @@ function finishEnterCar(car) {
   state.player.onFoot = false;
   state.player.x = car.x; state.player.z = car.z; state.player.y = car.y;
   playerChar.setVisible(false);
-  state.camSnap = true; state.camOrbit = 0; state.camPitch = 0.24;
+  state.camSnap = true; state.camOrbit = 0; state.camPitch = CAM_PITCH.driveNeutral;
+  updateLookUpUI();
   ui.setMode(false);
   if (wasAI || wasPolice) {
     if (!state.wantedLocked) addWanted(1, wasPolice ? '경찰차 탈취!' : '차량 탈취!');
@@ -918,7 +919,8 @@ function exitCar() {
   state.driving = null;
   state.player.onFoot = true;
   Object.assign(state.player, { x: sx, z: sz, y: groundHeight(sx, sz), yaw: car.yaw, vx: 0, vz: 0, vy: 0, yOff: 0, grounded: true, speed: 0 });
-  state.camYaw = car.yaw; state.camPitch = 0.22; state.camSnap = true; state.camOrbit = 0;
+  state.camYaw = car.yaw; state.camPitch = CAM_PITCH.footNeutral; state.camSnap = true; state.camOrbit = 0;
+  updateLookUpUI();
   playerChar.setVisible(true); ui.setMode(true);
   ui.setCameraLabel(['CHASE', 'FAR', 'CLOSE'][state.cameraMode]);
   audio.uiClick();
@@ -974,23 +976,30 @@ function resolvePlayerStatic() {
     }
   }
 }
+// v2.9.1 — walkable union east of the original city. Rectangles overlap so crossing from one district to the next is seamless:
+//   CITY      x -191..191        |z| ≤ 161.2
+//   DOWNTOWN  x 191..333.6       |z| ≤ 141.5   (slab x 192..334, VANTA BOULEVARD along z=0)
+//   STRIP     x 331.5..696.6     z  -40..17.2  (VANTA ARCHITECTURE STRIP, slab z -40..18)
+//   SKY+LMs   x 333.2..696.6     z -233.5..-40 (SKYSCRAPER + WORLD LANDMARK DISTRICT, slab z -236..-40)
+// v2.9.1 fix: x 191..192.5 used to snap straight back to 191 — an invisible wall at the EAST SIDE edge (user report).
+// Rectangles overlap by ≥0.4 m so the nearest-point resolver always lets you step across a seam (no invisible seam walls).
+const WALK_RECTS = [
+  { x0: 191.0, x1: 333.6, z0: -141.5, z1: 141.5 },   // DOWNTOWN DISTRICT (slab x 192..334, z -144..144)
+  { x0: 331.5, x1: 696.6, z0: -40.0, z1: 17.2 },      // VANTA ARCHITECTURE STRIP (x 334..694, z -40..18)
+  { x0: 333.2, x1: 696.6, z0: -233.5, z1: -40.0 },    // SKYSCRAPER + WORLD LANDMARK DISTRICT (x 334..700, z -236..-40)
+  { x0: 190.5, x1: 191.0, z0: -161.2, z1: 161.2 },    // city east edge — stays put instead of teleporting when blocked
+];
 function clampPlayerBounds() {
   const p = state.player;
   if (p.x > 191) {
-    // v2.8 eastern districts (architecture strip + skyscraper district): x 331.5..696.6, z -233.5..17.2
-    const inEastZ = p.z >= -233.5 && p.z <= 17.2;
-    if (p.x > 331.5 && inEastZ) {
-      if (p.x > 696.6) p.x = 696.6;
-      if (p.z < -233.5) p.z = -233.5;
-      if (p.z > 17.2) p.z = 17.2;
-      return;
+    let bx = p.x, bz = p.z, bd = Infinity;
+    for (const r of WALK_RECTS) {
+      const cx = clamp(p.x, r.x0, r.x1), cz = clamp(p.z, r.z0, r.z1);
+      const d = (cx - p.x) * (cx - p.x) + (cz - p.z) * (cz - p.z);
+      if (d < bd) { bd = d; bx = cx; bz = cz; }
     }
-    // DOWNTOWN DISTRICT extension (x 192..334, z ±144), plus the gateway strip at z=0
-    if (p.x > 331.5) p.x = 331.5;
-    if (Math.abs(p.z) > 141.5) {
-      if (Math.abs(p.z) > 7.5) p.z = Math.sign(p.z) * 141.5;
-    }
-    if (p.x > 192.5) { p.z = clamp(p.z, -141.5, 141.5); return; }
+    p.x = bx; p.z = bz;
+    return;
   }
   if (Math.abs(p.z) > 161.2 && p.x > -191) p.x = -191;
   if (p.x > 191) p.x = 191;
@@ -1497,7 +1506,7 @@ function rayBox2D(ox, oz, dx, dz, minx, maxx, minz, maxz) {
   else { let t1 = (minz - oz) / dz, t2 = (maxz - oz) / dz; if (t1 > t2) { const t = t1; t1 = t2; t2 = t; } tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2); if (tmin > tmax) return null; }
   return tmin;
 }
-function collideCamera(target, desired) {
+function collideCamera(target, desired, lift = 1) {
   const dx = desired.x - target.x, dz = desired.z - target.z;
   let tMin = 1;
   for (const c of layout.colliders) {
@@ -1512,10 +1521,36 @@ function collideCamera(target, desired) {
     const f = Math.max(0.22, tMin - 0.035);
     desired.x = target.x + dx * f;
     desired.z = target.z + dz * f;
-    desired.y += (1 - f) * 2.6;
+    desired.y += (1 - f) * 2.6 * lift; // v2.9.1: lift fades out while looking up so the camera stays low
   }
 }
-const _desired = new THREE.Vector3(), _lookTarget = new THREE.Vector3();
+const _desired = new THREE.Vector3(), _lookTarget = new THREE.Vector3(), _camAnchor = new THREE.Vector3();
+// v2.9.1 — SKY LOOK-UP rig. camPitch ≥ neutral is the classic third-person camera (camera rises, looks down).
+// Below neutral the camera sinks toward the street (never under groundY + floorMargin) and the look-at target climbs with
+// pitch, so the view tilts up to the sky (on foot 70° / in a car 56° above the horizon — enough for a 300 m spire).
+const CAM_PITCH = { max: 0.62, footNeutral: 0.22, driveNeutral: 0.24, footMin: -1.18, driveMin: -1.0, footSkyDeg: 70, driveSkyDeg: 56, floorMargin: 0.38 };
+const CAM_DEG = Math.PI / 180;
+function camPitchMin() { return state.driving ? CAM_PITCH.driveMin : CAM_PITCH.footMin; }
+function camPitchNeutral() { return state.driving ? CAM_PITCH.driveNeutral : CAM_PITCH.footNeutral; }
+function camLookUpAmount(pitch = state.camPitch) { const n = camPitchNeutral(); return pitch >= n ? 0 : Math.min(1, (n - pitch) / (n - camPitchMin())); }
+function isLookingUp() { const n = camPitchNeutral(); return state.camPitch < n - (n - camPitchMin()) * 0.35; }
+function setLookUp(on) {
+  state.camPitch = clamp(on ? camPitchMin() : camPitchNeutral(), camPitchMin(), CAM_PITCH.max);
+  updateLookUpUI();
+  return state.camPitch;
+}
+function toggleLookUp() {
+  ensureAudio(); if (audio && audio.uiClick) audio.uiClick();
+  const on = !isLookingUp();
+  setLookUp(on);
+  if (state.mode === 'play') { state.camSnap = false; ui.toast(on ? '↑ 올려다보기 — 하늘과 타워 꼭대기' : '📷 기본 시점', '', 1300); }
+  return state.camPitch;
+}
+function updateLookUpUI() {
+  const on = isLookingUp();
+  const b = $('btn-lookup'); if (b) b.classList.toggle('active', on);
+  const s = $('set-lookup'); if (s) { s.classList.toggle('on', on); s.textContent = on ? 'ON' : 'OFF'; }
+}
 function updateTitleCamera(dt) {
   // v2.9 — title framing looks west down the landmark boulevard: 7 world landmarks + the plaza corridor recede into the sunset
   const t = state.worldTime;
@@ -1572,10 +1607,24 @@ function updateCamera(dt, snap = false) {
     }
     const dist = mode === 1 ? 11.8 : 7.4;
     const baseH = mode === 1 ? 5.1 : 3.05;
-    const h = baseH + (state.camPitch - 0.24) * (mode === 1 ? 5 : 3.4);
-    _desired.set(car.x - fx * dist, car.y + h, car.z - fz * dist);
-    _lookTarget.set(car.x + Math.sin(car.yaw) * 3.0, car.y + 1.12, car.z + Math.cos(car.yaw) * 3.0);
-    collideCamera(_lookTarget, _desired);
+    const pitch = clamp(state.camPitch, CAM_PITCH.driveMin, CAM_PITCH.max);
+    if (pitch >= CAM_PITCH.driveNeutral) {
+      const h = baseH + (pitch - CAM_PITCH.driveNeutral) * (mode === 1 ? 5 : 3.4);
+      _desired.set(car.x - fx * dist, car.y + h, car.z - fz * dist);
+      _lookTarget.set(car.x + Math.sin(car.yaw) * 3.0, car.y + 1.12, car.z + Math.cos(car.yaw) * 3.0);
+      collideCamera(_lookTarget, _desired);
+    } else {
+      // v2.9.1 sky look-up — chase camera drops to bumper height behind the car and tilts up over the roof
+      const t = (CAM_PITCH.driveNeutral - pitch) / (CAM_PITCH.driveNeutral - CAM_PITCH.driveMin);
+      const lookH = dist + 3.0;
+      const e = lerp(Math.atan2(1.12 - baseH, lookH), CAM_PITCH.driveSkyDeg * CAM_DEG, t);
+      _camAnchor.set(car.x, car.y + 1.1, car.z);
+      _desired.set(car.x - fx * dist, car.y + lerp(baseH, mode === 1 ? 1.5 : 0.85, t), car.z - fz * dist);
+      collideCamera(_camAnchor, _desired, 1 - t);
+      const gy = groundHeight(_desired.x, _desired.z) + CAM_PITCH.floorMargin;
+      if (_desired.y < gy) _desired.y = gy;
+      _lookTarget.set(car.x + fx * 3.0, _desired.y + Math.tan(e) * lookH, car.z + fz * 3.0);
+    }
     fov = 59 + Math.min(10, Math.abs(car.speed) / 35.5 * 8) + (car.boosting ? 6 : 0);
   } else {
     const p = state.player;
@@ -1583,10 +1632,25 @@ function updateCamera(dt, snap = false) {
     const fx = Math.sin(yaw), fz = Math.cos(yaw);
     const dist = mode === 1 ? 7.2 : (mode === 2 ? 3.15 : 4.65);
     const baseH = mode === 1 ? 3.7 : (mode === 2 ? 1.85 : 2.15);
-    const h = baseH + (state.camPitch - 0.22) * (mode === 1 ? 5 : 3.4);
-    _desired.set(p.x - fx * dist, p.y + p.yOff * 0.5 + h, p.z - fz * dist);
-    _lookTarget.set(p.x + fx * 0.9, p.y + p.yOff + 1.36, p.z + fz * 0.9);
-    collideCamera(_lookTarget, _desired);
+    const pitch = clamp(state.camPitch, CAM_PITCH.footMin, CAM_PITCH.max);
+    if (pitch >= CAM_PITCH.footNeutral) {
+      const h = baseH + (pitch - CAM_PITCH.footNeutral) * (mode === 1 ? 5 : 3.4);
+      _desired.set(p.x - fx * dist, p.y + p.yOff * 0.5 + h, p.z - fz * dist);
+      _lookTarget.set(p.x + fx * 0.9, p.y + p.yOff + 1.36, p.z + fz * 0.9);
+      collideCamera(_lookTarget, _desired);
+    } else {
+      // v2.9.1 sky look-up — camera sinks to street level behind the player and the look target climbs to the sky
+      const t = (CAM_PITCH.footNeutral - pitch) / (CAM_PITCH.footNeutral - CAM_PITCH.footMin);
+      const lookH = dist + 0.9;
+      const e = lerp(Math.atan2(1.36 - baseH, lookH), CAM_PITCH.footSkyDeg * CAM_DEG, t);
+      const minH = mode === 2 ? 1.25 : (mode === 1 ? 0.8 : 0.55);
+      _camAnchor.set(p.x, p.y + p.yOff + 1.2, p.z);
+      _desired.set(p.x - fx * dist, p.y + p.yOff * 0.5 + lerp(baseH, minH, t), p.z - fz * dist);
+      collideCamera(_camAnchor, _desired, 1 - t);
+      const gy = groundHeight(_desired.x, _desired.z) + CAM_PITCH.floorMargin;
+      if (_desired.y < gy) _desired.y = gy;
+      _lookTarget.set(p.x + fx * 0.9, _desired.y + Math.tan(e) * lookH, p.z + fz * 0.9);
+    }
     fov = mode === 2 ? 54 : 60;
   }
   if (state.shake > 0.002) {
@@ -1865,9 +1929,10 @@ function travelToDistrict(kind) {
   const p = state.player;
   p.x = spot.x; p.z = spot.z; p.y = groundHeight(p.x, p.z); p.yaw = spot.yaw; p.vx = 0; p.vz = 0; p.vy = 0; p.yOff = 0; p.grounded = true; p.speed = 0;
   state.camYaw = spot.yaw; state.camSnap = true;
-  // v2.9: at the landmark skyline viewpoint drop the camera low and tilt it up so the towers soar above the player
-  state.camPitch = kind === 'landmarks' ? 0.05 : 0.22;
+  // v2.9.1: at the landmark skyline viewpoint start low and already tilted up so the whole tower row soars into frame
+  state.camPitch = kind === 'landmarks' ? -0.36 : CAM_PITCH.footNeutral;
   state.cameraMode = 0;
+  updateLookUpUI();
   if (playerChar) {
     playerChar.setVisible(true);
     playerChar.group.position.set(p.x, p.y, p.z);
@@ -2000,7 +2065,8 @@ function startPlay() {
     ui.setMode(true);
     const sp = WORLD.SPAWN_PLAYER;
     Object.assign(state.player, { x: sp.x, z: sp.z, y: groundHeight(sp.x, sp.z), yaw: sp.yaw, vx: 0, vz: 0, vy: 0, yOff: 0, grounded: true, speed: 0, onFoot: true });
-    state.camYaw = sp.yaw; state.camPitch = 0.22; state.camOrbit = 0;
+    state.camYaw = sp.yaw; state.camPitch = CAM_PITCH.footNeutral; state.camOrbit = 0;
+    updateLookUpUI();
     playerChar.setVisible(true);
     state.driving = null; state.wanted = 0; state.wantedLocked = 0; state.evadeT = 0; state.bustT = 0;
     clearPolice();
@@ -2128,11 +2194,12 @@ function bindInput() {
       state.lastDragTime = state.time;
       if (state.driving) {
         state.camOrbit = clamp(state.camOrbit - dx * 0.0055, -1.6, 1.6);
-        state.camPitch = clamp(state.camPitch + dy * 0.003, 0.05, 0.62);
+        state.camPitch = clamp(state.camPitch + dy * 0.0038, CAM_PITCH.driveMin, CAM_PITCH.max);
       } else {
         state.camYaw -= dx * 0.0062;
-        state.camPitch = clamp(state.camPitch + dy * 0.0035, 0.05, 0.62);
+        state.camPitch = clamp(state.camPitch + dy * 0.0048, CAM_PITCH.footMin, CAM_PITCH.max);
       }
+      updateLookUpUI();
     }
   });
   const endLook = (e) => { if (e.pointerId === look.id) { look.active = false; look.id = null; } };
@@ -2141,7 +2208,15 @@ function bindInput() {
   canvas.addEventListener('wheel', (e) => {
     if (state.mode !== 'play' || state.paused) return;
     e.preventDefault();
-    if (state.driving) state.camOrbit = clamp(state.camOrbit - Math.sign(e.deltaY) * 0.08, -1.6, 1.6);
+    const dir = Math.sign(e.deltaY);
+    if (!dir) return;
+    // v2.9.1: wheel tilts the camera (scroll up = look up to the sky). In a car Shift+wheel / horizontal wheel still orbits.
+    if (state.driving && (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY))) {
+      state.camOrbit = clamp(state.camOrbit - Math.sign(e.deltaX || e.deltaY) * 0.08, -1.6, 1.6);
+      return;
+    }
+    state.camPitch = clamp(state.camPitch + dir * 0.07, camPitchMin(), CAM_PITCH.max);
+    updateLookUpUI();
   }, { passive: false });
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
@@ -2172,6 +2247,7 @@ function bindInput() {
     if (state.mode !== 'play' || state.paused) return;
     if (code === 'KeyE') interact();
     else if (code === 'KeyC') cycleCamera();
+    else if (code === 'KeyT') toggleLookUp();
     else if (code === 'KeyH') { if (state.driving) audio.horn(); }
     else if (code === 'Space') { if (!state.driving) doJump(); }
   });
@@ -2383,6 +2459,7 @@ async function boot() {
     onCamera: cycleCamera,
     onLandscape: toggleLandscape,
     onFullscreen: toggleFullscreen,
+    onLookUp: toggleLookUp,
     onAbortMission: abortMission,
     onUiSound: () => { ensureAudio(); audio.uiClick(); },
     onTabChange: (tab) => {
@@ -2790,6 +2867,10 @@ const debug = {
   travelStrip() { return travelToDistrict('strip'); },
   travelSky() { return travelToDistrict('sky'); },
   travelLandmarks() { return travelToDistrict('landmarks'); },
+  // v2.9.1 — sky look-up camera helpers
+  lookUp(on = true) { setLookUp(!!on); return { camPitch: +state.camPitch.toFixed(3), lookUp: isLookingUp(), elevDeg: +(Math.asin(clamp(camera.getWorldDirection(new THREE.Vector3()).y, -1, 1)) * 180 / Math.PI).toFixed(1) }; },
+  setCamPitch(v) { state.camPitch = clamp(v, camPitchMin(), CAM_PITCH.max); updateLookUpUI(); return state.camPitch; },
+  camPitchInfo() { const d = camera.getWorldDirection(new THREE.Vector3()); return { camPitch: +state.camPitch.toFixed(3), elevDeg: +(Math.asin(clamp(d.y, -1, 1)) * 180 / Math.PI).toFixed(1), lookUp: isLookingUp(), camY: +camera.position.y.toFixed(2), camX: +camera.position.x.toFixed(1), camZ: +camera.position.z.toFixed(1), floorY: +(groundHeight(camera.position.x, camera.position.z) + CAM_PITCH.floorMargin).toFixed(2), driving: !!state.driving, mode: state.cameraMode, limits: [camPitchMin(), CAM_PITCH.max], lookUpAmount: +camLookUpAmount().toFixed(3) }; },
   buildingsInfo() {
     if (!buildingsStrip) return null;
     const info = buildingsStrip.info();

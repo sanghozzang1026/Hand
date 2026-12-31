@@ -1,7 +1,8 @@
 // VANTA v2 — DOWNTOWN DISTRICT pure layout data (no Three.js dependency; audited by auditLayout()).
 // Expanded skyline district east of the original city: x 196..336, z -150..150.
 
-export const DOWNTOWN_BOUNDS = { xMin: 192.6, xMax: 334, zMin: -144, zMax: 144, slabY: 0.15 };
+// v2.9.1: xMin 192.6 → 192.0 so the downtown slab meets the original city's east sidewalk (x 188..192) flush — no 0.6 m crack at the EAST SIDE gateway.
+export const DOWNTOWN_BOUNDS = { xMin: 192.0, xMax: 334, zMin: -144, zMax: 144, slabY: 0.15 };
 
 const TOWER_SPECS = [
   // id, x, z, hw, hd, height, style, zone, label
@@ -86,7 +87,7 @@ export function generateDowntownLayout() {
     { id: 'downtown-residential-se', x0: 272, x1: 326, z0: 12, z1: 140, zone: 'residential', label: 'MARINA HEIGHTS' },
   ];
   const roads = [
-    { id: 'vanta-blvd', name: 'VANTA BOULEVARD', axis: 'x', x0: 192.6, x1: 334, z: 0, halfWidth: 6.5 },
+    { id: 'vanta-blvd', name: 'VANTA BOULEVARD', axis: 'x', x0: 192.0, x1: 334, z: 0, halfWidth: 6.5 },
     { id: 'park-ave', name: 'PARK AVENUE', axis: 'z', x: 262, z0: -144, z1: 144, halfWidth: 5.5 },
   ];
   // free open plaza / walkable reference points (for NPCs, missions, respawns)
