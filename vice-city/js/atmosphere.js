@@ -4,7 +4,7 @@
 //  3) Volumetric light: sun god-ray shafts (AdditiveBlending · depthWrite:false · fog:false · rim-fade) for day/sunset
 import * as THREE from '../vendor/three.module.min.js';
 import { RGBELoader } from '../vendor/RGBELoader.js';
-import { makeAsphaltMaps } from './textures.js?v=2.9.1';
+import { makeAsphaltMaps } from './textures.js?v=2.9.2';
 import { STRIP_BOUNDS, STRIP_ROAD } from './buildings_strip_data.js';
 import { DOWNTOWN_BOUNDS } from './downtown_data.js';
 

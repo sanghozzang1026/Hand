@@ -4,9 +4,9 @@ import { WORLD, VEHICLE_DEFS, VEHICLE_LIST, QUALITY_PRESETS, MISSION_DEFS, PAINT
 import {
   buildLayout, auditLayout, groundHeight, samplePedPath, spawnVsCollider, circleVsObb, colliderVsCollider, pointToCollider,
 } from './layout.js';
-import { createWorld } from './world.js?v=2.9.1';
-import { createPlayerCharacter, createFemaleCharacter, createPedestrian, createCastNpc } from './character.js?v=2.9.1';
-import { createProps } from './props.js?v=2.9.1';
+import { createWorld } from './world.js?v=2.9.2';
+import { createPlayerCharacter, createFemaleCharacter, createPedestrian, createCastNpc } from './character.js?v=2.9.2';
+import { createProps } from './props.js?v=2.9.2';
 import { LOCATIONS, buildLandmarkSystem } from './locations.js';
 import {
   makeCar, syncCarMesh, stepCarPhysics, collideCars, updateTrafficCar, stepPoliceCar, carCircles, normalizeAngle,
@@ -14,9 +14,9 @@ import {
 import { initVehicleAssets, setVehicleEnv } from './car_models.js';
 import { createMarkerSystem } from './markers.js';
 import { createFX } from './fx.js';
-import { GameAudio } from './audio.js?v=2.9.1';
+import { GameAudio } from './audio.js?v=2.9.2';
 import { createUI } from './ui.js';
-import { createDowntown } from './downtown.js?v=2.9.1';
+import { createDowntown } from './downtown.js?v=2.9.2';
 import { createWorldSim, WEATHERS, WEATHER_LIST, SEASONS } from './worldsim.js';
 import { createNpcAI } from './npc_ai.js';
 import { createStorySystem } from './story.js';
@@ -24,12 +24,12 @@ import { createMissionSystem } from './missions.js';
 import { createEconomy } from './economy.js';
 import { createSaveSystem } from './save.js';
 import { createGallery } from './gallery.js';
-import { createBuildingsStrip } from './buildings_strip.js?v=2.9.1';
-import { VantaBuildings } from './buildings_kit.js?v=2.9.1';
+import { createBuildingsStrip } from './buildings_strip.js?v=2.9.2';
+import { VantaBuildings } from './buildings_kit.js?v=2.9.2';
 import { STRIP_SPOTS } from './buildings_strip_data.js';
-import { setGlobalAnisotropy } from './textures.js?v=2.9.1';
-import { createColorGrading } from './color_grading.js?v=2.9.1';
-import { createTerrain } from './terrain.js?v=2.9.1';
+import { setGlobalAnisotropy } from './textures.js?v=2.9.2';
+import { createColorGrading } from './color_grading.js?v=2.9.2';
+import { createTerrain } from './terrain.js?v=2.9.2';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -1506,34 +1506,117 @@ function rayBox2D(ox, oz, dx, dz, minx, maxx, minz, maxz) {
   else { let t1 = (minz - oz) / dz, t2 = (maxz - oz) / dz; if (t1 > t2) { const t = t1; t1 = t2; t2 = t; } tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2); if (tmin > tmax) return null; }
   return tmin;
 }
-function collideCamera(target, desired, lift = 1) {
+// v2.9.2 — camera occlusion now covers every tall solid in the world (old city, DOWNTOWN towers & parking, architecture
+// strip, skyscrapers, landmark podiums), boxes and circles alike. Low street furniture (top below the camera) is ignored.
+const CAM_SOLID_KINDS = new Set(['building', 'garage', 'lifeguard', 'downtown_tower', 'downtown_parking', 'strip_building', 'skyscraper', 'landmark']);
+const CAM_COLLIDE = { pad: 0.45, minBoom: 1.25 };
+function rayCircle2D(ox, oz, dx, dz, cx, cz, r) {
+  const fx = ox - cx, fz = oz - cz;
+  const a = dx * dx + dz * dz; if (a < 1e-9) return null;
+  const b = 2 * (fx * dx + fz * dz), c = fx * fx + fz * fz - r * r;
+  if (c <= 0) return null; // anchor already inside the radius → never fold the camera onto the character
+  const disc = b * b - 4 * a * c; if (disc < 0) return null;
+  const t = (-b - Math.sqrt(disc)) / (2 * a);
+  return t > 0 ? t : null;
+}
+function collideCamera(target, desired, lift = 1, ahead = 0.9) {
   const dx = desired.x - target.x, dz = desired.z - target.z;
+  const len = Math.hypot(dx, dz);
+  if (len < 0.05) return 1;
   let tMin = 1;
+  const pad = CAM_COLLIDE.pad;
+  const lowY = Math.min(target.y, desired.y) + 0.3;
   for (const c of layout.colliders) {
-    if (c.shape !== 'box') continue;
-    if (!(c.kind === 'building' || c.kind === 'garage' || c.kind === 'lifeguard')) continue;
-    const pad = 0.45;
-    if (Math.abs(c.x - target.x) > Math.hypot(dx, dz) + c.hw + 4 || Math.abs(c.z - target.z) > Math.hypot(dx, dz) + c.hd + 4) continue;
-    const t = rayBox2D(target.x, target.z, dx, dz, c.x - c.hw - pad, c.x + c.hw + pad, c.z - c.hd - pad, c.z + c.hd + pad);
-    if (t !== null && t > 0.02 && t < tMin) tMin = t;
+    if (!CAM_SOLID_KINDS.has(c.kind)) continue;
+    if (c.top !== undefined && c.top < lowY) continue;
+    if (c.shape === 'box') {
+      if (Math.abs(c.x - target.x) > len + c.hw + 4 || Math.abs(c.z - target.z) > len + c.hd + 4) continue;
+      const t = rayBox2D(target.x, target.z, dx, dz, c.x - c.hw - pad, c.x + c.hw + pad, c.z - c.hd - pad, c.z + c.hd + pad);
+      if (t !== null && t > 0.02 && t < tMin) tMin = t;
+    } else if (c.shape === 'circle') {
+      if (Math.hypot(c.x - target.x, c.z - target.z) > len + c.r + pad + 2) continue;
+      const t = rayCircle2D(target.x, target.z, dx, dz, c.x, c.z, c.r + pad);
+      if (t !== null && t > 0.02 && t < tMin) tMin = t;
+    }
   }
   if (tMin < 1) {
-    const f = Math.max(0.22, tMin - 0.035);
+    // v2.9.2: stop just in front of the wall (never past it — the old 0.22 floor could push the camera into the wall when
+    // the wall was right behind the player); as the boom shortens the camera also rises over the character so the frame
+    // still shows the whole body instead of blowing up inside it.
+    const f = Math.max(0.04, tMin - 0.035);
     desired.x = target.x + dx * f;
     desired.z = target.z + dz * f;
-    desired.y += (1 - f) * 2.6 * lift; // v2.9.1: lift fades out while looking up so the camera stays low
+    const boom = len * f - ahead;                       // metres behind the character
+    const short = Math.max(0, CAM_COLLIDE.minBoom - boom);
+    desired.y += ((1 - f) * 2.6 + short * 1.6) * lift;
   }
+  return tMin;
 }
 const _desired = new THREE.Vector3(), _lookTarget = new THREE.Vector3(), _camAnchor = new THREE.Vector3();
-// v2.9.1 — SKY LOOK-UP rig. camPitch ≥ neutral is the classic third-person camera (camera rises, looks down).
-// Below neutral the camera sinks toward the street (never under groundY + floorMargin) and the look-at target climbs with
-// pitch, so the view tilts up to the sky (on foot 70° / in a car 56° above the horizon — enough for a 300 m spire).
-const CAM_PITCH = { max: 0.62, footNeutral: 0.22, driveNeutral: 0.24, footMin: -1.18, driveMin: -1.0, footSkyDeg: 70, driveSkyDeg: 56, floorMargin: 0.38 };
+// v2.9.2 — CAMERA PITCH RIG, three clean zones. (v2.9.1 started the look-up rig right AT the neutral pitch 0.22, so the
+// first small upward swipe on the touch screen sank the camera, tilted it up and pushed the character's legs/shoes out of
+// the bottom of the frame — the IMG_0266 "몸이 잘림" report.)
+//   ① pitch ≥ 0.08          : the v2.9 third-person camera, formula unchanged (same boom, height, lookAt → full body + shoes).
+//   ② 0.08 > pitch ≥ -0.40  : FULL-BODY LOOK-UP. The boom backs off (×~1.4) and the camera drops to ~0.6 m so the shoes
+//                             stay inside the frame (≥3° bottom margin) while the view tilts up to ~22°.
+//   ③ pitch < -0.40         : SKY VIEW. The camera glides to eye level just behind the head (on foot) / low behind the car
+//                             and tilts up to 70° (foot) / 56° (car) — the character leaves the frame cleanly.
+const CAM_PITCH = { max: 0.62, footNeutral: 0.22, driveNeutral: 0.24, lookStart: 0.08, skyStart: -0.40, footMin: -1.18, driveMin: -1.0, footSkyDeg: 70, driveSkyDeg: 56, floorMargin: 0.38, bottomMarginDeg: 3 };
 const CAM_DEG = Math.PI / 180;
+// per-mode boom numbers: dist · baseH · pitch slope k · lookY · look-ahead · look-up back-off · low cam height · sky (dist, height) · look-up elevation cap
+const CAM_RIG = [
+  [ // on foot: mode 0 chase / 1 far / 2 close
+    { dist: 4.65, baseH: 2.15, k: 3.4, lookY: 1.36, ahead: 0.9, back: 1.40, lowH: 0.62, skyD: 0.42, skyH: 1.62, eCap: 22 },
+    { dist: 7.2, baseH: 3.7, k: 5.0, lookY: 1.36, ahead: 0.9, back: 1.40, lowH: 0.95, skyD: 0.52, skyH: 1.72, eCap: 22 },
+    { dist: 3.15, baseH: 1.85, k: 3.4, lookY: 1.36, ahead: 0.9, back: 1.42, lowH: 0.78, skyD: 0.36, skyH: 1.52, eCap: 18 },
+  ],
+  [ // driving: mode 0 chase / 1 far
+    { dist: 7.4, baseH: 3.05, k: 3.4, lookY: 1.12, ahead: 3.0, back: 1.42, lowH: 1.15, skyD: 6.2, skyH: 0.9, eCap: 22 },
+    { dist: 11.8, baseH: 5.1, k: 5.0, lookY: 1.12, ahead: 3.0, back: 1.42, lowH: 1.6, skyD: 9.6, skyH: 1.3, eCap: 22 },
+  ],
+];
+function camRig(driving, mode) { const t = CAM_RIG[driving ? 1 : 0]; return t[Math.min(mode, t.length - 1)] || t[0]; }
+// zones ② and ③ — sets _desired / _lookTarget for the on-foot player or the car (cx,cy,cz = orbit point, fx/fz = view heading)
+function placeLookUpCamera(R, pitch, neutral, minP, skyDeg, cx, cy, cz, fx, fz, anchorY, anchorAhead) {
+  const hAtStart = R.baseH + (CAM_PITCH.lookStart - neutral) * R.k;          // height where zone ① hands over to ②
+  const e0 = Math.atan2(R.lookY - hAtStart, R.dist + R.ahead);
+  const D1 = R.dist * R.back;
+  const e1 = Math.min(R.eCap * CAM_DEG, (30 - CAM_PITCH.bottomMarginDeg) * CAM_DEG - Math.atan2(R.lowH, D1));
+  _camAnchor.set(cx, anchorY, cz);
+  if (pitch >= CAM_PITCH.skyStart) {
+    // ② full-body look-up: back off + drop, feet stay in frame
+    const u = clamp((CAM_PITCH.lookStart - pitch) / (CAM_PITCH.lookStart - CAM_PITCH.skyStart), 0, 1);
+    const s = u * u * (3 - 2 * u);
+    const D = lerp(R.dist, D1, s), hRel = lerp(hAtStart, R.lowH, s);
+    let e = lerp(e0, e1, s);
+    _desired.set(cx - fx * D, cy + hRel, cz - fz * D);
+    collideCamera(_camAnchor, _desired, 1 - s, anchorAhead);
+    const gy = groundHeight(_desired.x, _desired.z) + CAM_PITCH.floorMargin;
+    if (_desired.y < gy) _desired.y = gy;
+    // a wall or the floor may have shortened / raised the boom — re-cap the tilt so the shoes never leave the frame
+    const Da = Math.max(0.5, Math.hypot(_desired.x - cx, _desired.z - cz));
+    const Ha = Math.max(0.05, _desired.y - cy);
+    const maxE = (30 - CAM_PITCH.bottomMarginDeg) * CAM_DEG - Math.atan2(Ha, Da);
+    if (e > maxE) e = maxE;
+    _lookTarget.set(cx + fx * R.ahead, _desired.y + Math.tan(e) * (Da + R.ahead), cz + fz * R.ahead);
+  } else {
+    // ③ sky view: glide to eye level behind the head and tilt up to 70° / 56°
+    const v = clamp((CAM_PITCH.skyStart - pitch) / (CAM_PITCH.skyStart - minP), 0, 1);
+    const s = v * v * (3 - 2 * v);
+    const D = lerp(D1, R.skyD, s), hRel = lerp(R.lowH, R.skyH, s), e = lerp(e1, skyDeg * CAM_DEG, s);
+    _desired.set(cx - fx * D, cy + hRel, cz - fz * D);
+    if (D > 1.3) collideCamera(_camAnchor, _desired, 1 - s, anchorAhead);
+    const gy = groundHeight(_desired.x, _desired.z) + CAM_PITCH.floorMargin;
+    if (_desired.y < gy) _desired.y = gy;
+    const Da = Math.max(0.3, Math.hypot(_desired.x - cx, _desired.z - cz));
+    _lookTarget.set(cx + fx * R.ahead, _desired.y + Math.tan(e) * (Da + R.ahead), cz + fz * R.ahead);
+  }
+}
 function camPitchMin() { return state.driving ? CAM_PITCH.driveMin : CAM_PITCH.footMin; }
 function camPitchNeutral() { return state.driving ? CAM_PITCH.driveNeutral : CAM_PITCH.footNeutral; }
+function camPitchZone(p = state.camPitch) { return p >= CAM_PITCH.lookStart ? 'normal' : (p >= CAM_PITCH.skyStart ? 'lookup' : 'sky'); }
 function camLookUpAmount(pitch = state.camPitch) { const n = camPitchNeutral(); return pitch >= n ? 0 : Math.min(1, (n - pitch) / (n - camPitchMin())); }
-function isLookingUp() { const n = camPitchNeutral(); return state.camPitch < n - (n - camPitchMin()) * 0.35; }
+function isLookingUp() { return state.camPitch <= CAM_PITCH.skyStart + 0.02; }
 function setLookUp(on) {
   state.camPitch = clamp(on ? camPitchMin() : camPitchNeutral(), camPitchMin(), CAM_PITCH.max);
   updateLookUpUI();
@@ -1605,51 +1688,36 @@ function updateCamera(dt, snap = false) {
       const tf = fov; camera.fov += (tf - camera.fov) * Math.min(1, dt * 6); camera.updateProjectionMatrix();
       return;
     }
-    const dist = mode === 1 ? 11.8 : 7.4;
-    const baseH = mode === 1 ? 5.1 : 3.05;
+    const R = camRig(true, mode);
+    const dist = R.dist;
+    const baseH = R.baseH;
     const pitch = clamp(state.camPitch, CAM_PITCH.driveMin, CAM_PITCH.max);
-    if (pitch >= CAM_PITCH.driveNeutral) {
+    if (pitch >= CAM_PITCH.lookStart) {
+      // ① v2.9 chase camera — unchanged (neutral 0.24 and everything above)
       const h = baseH + (pitch - CAM_PITCH.driveNeutral) * (mode === 1 ? 5 : 3.4);
       _desired.set(car.x - fx * dist, car.y + h, car.z - fz * dist);
       _lookTarget.set(car.x + Math.sin(car.yaw) * 3.0, car.y + 1.12, car.z + Math.cos(car.yaw) * 3.0);
-      collideCamera(_lookTarget, _desired);
+      collideCamera(_lookTarget, _desired, 1, R.ahead);
     } else {
-      // v2.9.1 sky look-up — chase camera drops to bumper height behind the car and tilts up over the roof
-      const t = (CAM_PITCH.driveNeutral - pitch) / (CAM_PITCH.driveNeutral - CAM_PITCH.driveMin);
-      const lookH = dist + 3.0;
-      const e = lerp(Math.atan2(1.12 - baseH, lookH), CAM_PITCH.driveSkyDeg * CAM_DEG, t);
-      _camAnchor.set(car.x, car.y + 1.1, car.z);
-      _desired.set(car.x - fx * dist, car.y + lerp(baseH, mode === 1 ? 1.5 : 0.85, t), car.z - fz * dist);
-      collideCamera(_camAnchor, _desired, 1 - t);
-      const gy = groundHeight(_desired.x, _desired.z) + CAM_PITCH.floorMargin;
-      if (_desired.y < gy) _desired.y = gy;
-      _lookTarget.set(car.x + fx * 3.0, _desired.y + Math.tan(e) * lookH, car.z + fz * 3.0);
+      placeLookUpCamera(R, pitch, CAM_PITCH.driveNeutral, CAM_PITCH.driveMin, CAM_PITCH.driveSkyDeg, car.x, car.y, car.z, fx, fz, car.y + 1.1, R.ahead);
     }
     fov = 59 + Math.min(10, Math.abs(car.speed) / 35.5 * 8) + (car.boosting ? 6 : 0);
   } else {
     const p = state.player;
     const yaw = state.camYaw;
     const fx = Math.sin(yaw), fz = Math.cos(yaw);
-    const dist = mode === 1 ? 7.2 : (mode === 2 ? 3.15 : 4.65);
-    const baseH = mode === 1 ? 3.7 : (mode === 2 ? 1.85 : 2.15);
+    const R = camRig(false, mode);
+    const dist = R.dist;
+    const baseH = R.baseH;
     const pitch = clamp(state.camPitch, CAM_PITCH.footMin, CAM_PITCH.max);
-    if (pitch >= CAM_PITCH.footNeutral) {
+    if (pitch >= CAM_PITCH.lookStart) {
+      // ① v2.9 third-person camera — identical boom / height / lookAt (pitch 0.08 ~ 0.62: character full body + shoes in frame)
       const h = baseH + (pitch - CAM_PITCH.footNeutral) * (mode === 1 ? 5 : 3.4);
       _desired.set(p.x - fx * dist, p.y + p.yOff * 0.5 + h, p.z - fz * dist);
       _lookTarget.set(p.x + fx * 0.9, p.y + p.yOff + 1.36, p.z + fz * 0.9);
-      collideCamera(_lookTarget, _desired);
+      collideCamera(_lookTarget, _desired, 1, 0.9);
     } else {
-      // v2.9.1 sky look-up — camera sinks to street level behind the player and the look target climbs to the sky
-      const t = (CAM_PITCH.footNeutral - pitch) / (CAM_PITCH.footNeutral - CAM_PITCH.footMin);
-      const lookH = dist + 0.9;
-      const e = lerp(Math.atan2(1.36 - baseH, lookH), CAM_PITCH.footSkyDeg * CAM_DEG, t);
-      const minH = mode === 2 ? 1.25 : (mode === 1 ? 0.8 : 0.55);
-      _camAnchor.set(p.x, p.y + p.yOff + 1.2, p.z);
-      _desired.set(p.x - fx * dist, p.y + p.yOff * 0.5 + lerp(baseH, minH, t), p.z - fz * dist);
-      collideCamera(_camAnchor, _desired, 1 - t);
-      const gy = groundHeight(_desired.x, _desired.z) + CAM_PITCH.floorMargin;
-      if (_desired.y < gy) _desired.y = gy;
-      _lookTarget.set(p.x + fx * 0.9, _desired.y + Math.tan(e) * lookH, p.z + fz * 0.9);
+      placeLookUpCamera(R, pitch, CAM_PITCH.footNeutral, CAM_PITCH.footMin, CAM_PITCH.footSkyDeg, p.x, p.y + p.yOff * 0.5, p.z, fx, fz, p.y + p.yOff + 1.2, 0.9);
     }
     fov = mode === 2 ? 54 : 60;
   }
@@ -2870,7 +2938,7 @@ const debug = {
   // v2.9.1 — sky look-up camera helpers
   lookUp(on = true) { setLookUp(!!on); return { camPitch: +state.camPitch.toFixed(3), lookUp: isLookingUp(), elevDeg: +(Math.asin(clamp(camera.getWorldDirection(new THREE.Vector3()).y, -1, 1)) * 180 / Math.PI).toFixed(1) }; },
   setCamPitch(v) { state.camPitch = clamp(v, camPitchMin(), CAM_PITCH.max); updateLookUpUI(); return state.camPitch; },
-  camPitchInfo() { const d = camera.getWorldDirection(new THREE.Vector3()); return { camPitch: +state.camPitch.toFixed(3), elevDeg: +(Math.asin(clamp(d.y, -1, 1)) * 180 / Math.PI).toFixed(1), lookUp: isLookingUp(), camY: +camera.position.y.toFixed(2), camX: +camera.position.x.toFixed(1), camZ: +camera.position.z.toFixed(1), floorY: +(groundHeight(camera.position.x, camera.position.z) + CAM_PITCH.floorMargin).toFixed(2), driving: !!state.driving, mode: state.cameraMode, limits: [camPitchMin(), CAM_PITCH.max], lookUpAmount: +camLookUpAmount().toFixed(3) }; },
+  camPitchInfo() { const d = camera.getWorldDirection(new THREE.Vector3()); return { camPitch: +state.camPitch.toFixed(3), elevDeg: +(Math.asin(clamp(d.y, -1, 1)) * 180 / Math.PI).toFixed(1), lookUp: isLookingUp(), zone: camPitchZone(), camY: +camera.position.y.toFixed(2), camX: +camera.position.x.toFixed(1), camZ: +camera.position.z.toFixed(1), floorY: +(groundHeight(camera.position.x, camera.position.z) + CAM_PITCH.floorMargin).toFixed(2), driving: !!state.driving, mode: state.cameraMode, limits: [camPitchMin(), CAM_PITCH.max], lookUpAmount: +camLookUpAmount().toFixed(3) }; },
   buildingsInfo() {
     if (!buildingsStrip) return null;
     const info = buildingsStrip.info();

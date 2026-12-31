@@ -1,4 +1,4 @@
-# VANTA v2.9.1 — NOVA CITY 3D Open-World City
+# VANTA v2.9.2 — NOVA CITY 3D Open-World City
 
 Miami / LA sunset beach + expanded **NOVA CITY** downtown skyline open-world driving game. Pure HTML/CSS/JS with vendored Three.js r160 — no build step, served as static files from GitHub Pages.
 
@@ -74,6 +74,17 @@ Live: https://sanghozzang1026.github.io/Hand/vice-city/
 > - 캐시버스팅 `styles.css?v=2.5` / `js/main.js?v=2.5`, 타이틀·매니페스트·토스트 `v2.5` 표기.
 >
 > **v2.5 검증**: `git` 커밋 후 Playwright 재검증 — `auditLayout()` **0 overlaps / 542,086 checks**, QA 요약 18/18 `true`(콘솔·페이지 에러 0, 모바일 `force-landscape` 포함), 드로우콜 LOW 561 / MEDIUM 571 / HIGH 578 / ULTRA 843 (v2.0: 545/555/562/764), 삼각형 ~627k, 텍스처 58(2MB 이하 캔버스 절차 생성·외부 이미지 0). 스크린샷: `downloads/vanta-v25-{title,downtown-day,sunset-city,night-rain,car,npcs}.png`.
+
+## v2.9.2 — 카메라 전신 구도 복구 · 벽 충돌 보정 (hotfix)
+
+> **v2.9.2 — 3인칭 카메라 전신 구도 복구 · 3구간 피치 리그 · 다운타운/스트립/마천루 카메라 벽 충돌** (v2.0~v2.9.1 기능 100% 보존, `auditLayout()` **0 overlaps / 764,191 checks / 1,204 colliders / 건물 168동** 그대로, 콘솔·404 에러 0):
+> - **증상 (사용자 iPhone 스크린샷)**: v2.9.1에서 도보 중 화면이 위로 기울어지며 캐릭터가 허벅지·정강이에서 잘리고, 오른쪽 건물 벽이 화면을 크게 가림.
+> - **원인**: v2.9.1의 스카이 룩업 리그가 **중립 피치(도보 0.22)에서 바로 시작**했다. `pitch < footNeutral`이면 `t=(0.22-pitch)/1.4`로 카메라가 즉시 내려가고(`lerp(2.15, 0.55, t)`) 시선 타깃이 올라가(`e = lerp(-8.1°, 70°, t)`) 캐릭터 발끝이 화면 밖으로 밀려났다. 게다가 드래그 감도가 0.0048 rad/px(전체 캔버스)라 **위로 30~60px만 쓸어도** pitch가 -0.07~0.03이 되어 카메라가 1.8m로 내려가고 +5~10° 기울며 정강이·허벅지가 잘렸다. 벽 쪽은 `collideCamera`가 옛 도시 `building/garage/lifeguard`만 검사해 다운타운 타워(`downtown_tower`)·스트립·마천루·랜드마크는 카메라 충돌이 아예 없었고, 벽에 바짝 붙으면 `f` 하한 0.22가 카메라를 벽 안으로 밀어 넣을 수 있었다.
+> - **수정 (`js/main.js`)** — 피치를 세 구간으로 분리: **① `pitch ≥ 0.08`** = v2.9 3인칭 공식 **그대로**(`h = baseH + (pitch-neutral)*k`, `dist 4.65/7.2/3.15`, `lookAt p.y+1.36`) → 전신·신발까지 프레임 안. **② `0.08 > pitch ≥ -0.40` 전신 룩업** = 카메라 붐을 1.4배 물러나게(`4.65→6.51m`) 하고 높이를 1.67→0.62m로 낮추며 시선을 -3.2°→**+21.6°**까지 올림. 화면 하단 3° 여유를 두고 발끝이 항상 프레임 안에 남도록 `maxE = 27° − atan(camH/boom)`로 고도를 매 프레임 제한(벽·바닥 보정 후에도 재계산). **③ `pitch < -0.40` 하늘 뷰** = 카메라가 머리 바로 뒤(0.42m)·눈높이 1.62m로 활공하며 **70°**까지 기울어 캐릭터가 화면에서 깔끔하게 빠짐(차량은 뒤 6.2m·높이 0.9m에서 **56°**). HUD `↑`·T 키·깊은 드래그는 ③으로, 도보 300px 드래그로 최대까지 도달(감도 0.0048/0.0038 유지). 휠(0.07/notch)·Shift+휠 차량 orbit·`travelToDistrict('landmarks')` 시작 피치 -0.36(이제 ② 구간, 전신+타워가 함께 프레임에) 유지. `isLookingUp()` 기준을 `pitch ≤ -0.38`(하늘 뷰 진입)로 변경, `camPitchInfo()`에 `zone` 추가.
+> - **`collideCamera` 보강**: 충돌 대상에 `downtown_tower · downtown_parking · strip_building · skyscraper · landmark`(박스·원 모두, 원은 `rayCircle2D`) 추가, 카메라보다 낮은 소품(`top < 카메라 y`)은 무시. 벽을 넘지 않고 **벽 앞에서 멈추도록** `f = max(0.04, tMin − 0.035)`(이전 0.22 하한이 벽을 뚫던 경우 제거) + 붐이 1.25m보다 짧아지면 그만큼 위로 솟아(캐릭터 뒤 벽에 바짝 붙어도 캐릭터를 뚫지 않고 위에서 내려다봄).
+> - 캐시버스팅 `?v=2.9.2`(index.html·styles.css·main.js·모든 상대 모듈 쿼리) · 타이틀 `● NOVA CITY · VANTA v2.9.2` · 문서 제목 · manifest v2.9.2.
+>
+> **v2.9.2 검증** (`work/vanta_v292_test.json`, Playwright + SwiftShader): 콘솔 에러 **0** · HTTP 실패 **0** · `auditLayout()` **0 overlaps / 764,191 checks / 1,204 colliders**. 피치 16단계 실측(다운타운 벽 옆): ① 0.62~0.08 camDist 4.65·camH 3.51~1.67·고도 -21.2°~-3.2°(v2.9와 동치), 발끝 NDC y -0.50~-0.52(프레임 안). ② 0.04~-0.40 camDist 4.69→6.51·camH 1.65→0.62·고도 -2.8°→+21.6°, 발끝 NDC -0.52→-0.89(모두 프레임 안, 하단 여유 ≥3°). ③ -0.6→-1.18 고도 29.5°→**70.0°**, camDist 5.51→0.42·camH 0.78→1.62, -0.8 이하 머리 NDC < -1(캐릭터 화면 밖). **IMG_0266 회귀**(터치로 20/40/60/100px 위로 쓸기): pitch 0.124/0.028/-0.068/-0.26, 발끝 NDC -0.516/-0.520/-0.567/-0.778 — 전부 전신 유지(v2.9.1은 -0.1에서 정강이·-0.22에서 허벅지 절단). 벽 충돌: 다운타운 타워 옆 뒤돌아서기 pitch 0.22 → 카메라 y 6.16·타워 밖(inside null), 옛 도시 건물 옆 동일. 룩업 토글 0.22↔-1.18(70°), 차량 56°, 7개 지점 camY ≥ floorY, EAST SIDE→다운타운 도보 (183,0.6)→(236.9,0.6)… 통행·차량 관통·MBS·항공등 수치 v2.9.1과 동일. v2.9 회귀 37/37 통과, v2.9 랜드마크 테스트 20/21(1건은 v2.9.1에서 의도적으로 바꾼 랜드마크 도착 피치 0.05→-0.36 기대값). 스크린샷: `downloads/vanta-v292-normal-mobile.png` · `vanta-v292-near-wall.png` · `vanta-v292-lookup-sky.png` · `vanta-v292-lookup-mid.png` · `vanta-v292-eastside-walk.png`.
 
 ## v2.9.1 — Sky Look-Up · MBS SkyPark underside · distant light cull · EAST SIDE 통행 수정 (hotfix)
 

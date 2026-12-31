@@ -1,6 +1,10 @@
-# VANTA v2.9.1 · NOVA CITY Layout & Overlap Audit (v2.0 layout, re-verified in v2.5 → v2.9.1)
+# VANTA v2.9.2 · NOVA CITY Layout & Overlap Audit (v2.0 layout, re-verified in v2.5 → v2.9.2)
 
 Deterministic layout audit (`auditLayout()` in `js/layout.js`) runs in the browser on every boot and is exposed at `window.__vice.audit`. Machine-readable copies: `work/vanta_v29_test.json` (key `audit`), `work/vanta_v29_regress.json`, `work/vanta_v29_shots.json` (v2.8: `work/vanta_v28_test.json`, `vanta_v28_qa.json`, `vanta_v28_regress.json`).
+
+## v2.9.2 — hotfix re-audit (camera rig / camera collision)
+
+**Result — PASSED (0 overlaps), unchanged numbers**: `passed: true` · `overlaps: 0` · **colliderCount 1,204** · **totalChecks 764,191** · buildings 168 · landmarks 8 (+2 classic skyscrapers) · landmarkColliders 10 · minPedClearance 0.394 m. (`work/vanta_v292_test.json` → `audit`.) v2.9.2 changes only camera math (`updateCamera` three-zone pitch rig, `placeLookUpCamera`) and which existing colliders the camera checks (`collideCamera` now also reads `downtown_tower`, `downtown_parking`, `strip_building`, `skyscraper`, `landmark`, boxes and circles) — no collider was added, removed or resized.
 
 ## v2.9.1 — hotfix re-audit (camera / geometry / bounds)
 

@@ -1,7 +1,7 @@
 {
-  "name": "VANTA v2.9.1 — NOVA CITY 3D 오픈월드",
-  "short_name": "VANTA v2.9.1",
-  "description": "세계 랜드마크 초고층 타워 8종(롯데월드타워·동방명주·타이베이 101·부르즈 할리파·마리나 베이 샌즈·거킨 타워·터닝 토르소·원 WTC)과 VantaBuildings 하늘까지 올려다보는 스카이 룩업 카메라·건축 12종 스트립·fBM 해안 지형·HDRI 하늘·평면반사·컬러 그레이딩을 담은 Three.js 3D 오픈월드 (v2.9.1)",
+  "name": "VANTA v2.9.2 — NOVA CITY 3D 오픈월드",
+  "short_name": "VANTA v2.9.2",
+  "description": "세계 랜드마크 초고층 타워 8종(롯데월드타워·동방명주·타이베이 101·부르즈 할리파·마리나 베이 샌즈·거킨 타워·터닝 토르소·원 WTC)과 VantaBuildings 하늘까지 올려다보는 스카이 룩업 카메라·건축 12종 스트립·fBM 해안 지형·HDRI 하늘·평면반사·컬러 그레이딩을 담은 Three.js 3D 오픈월드 (v2.9.2)",
   "start_url": "./index.html",
   "display": "fullscreen",
   "orientation": "landscape",
