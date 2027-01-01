@@ -1,0 +1,45 @@
+{
+ "source": "OpenStreetMap (names from leisure=park features in raw/buildings.json)",
+ "labels": [
+  {
+   "name": "Battery Park",
+   "x": -3257.02,
+   "y": -8753.87,
+   "osmType": "way",
+   "osmId": 5029111,
+   "areaM2": 88297.2
+  },
+  {
+   "name": "Washington Square Park",
+   "x": -1761.47,
+   "y": -5678.37,
+   "osmType": "way",
+   "osmId": 22899302,
+   "areaM2": 42859.3
+  },
+  {
+   "name": "Madison Square Park",
+   "x": -955.33,
+   "y": -4408.51,
+   "osmType": "way",
+   "osmId": 22899286,
+   "areaM2": 28928.8
+  },
+  {
+   "name": "Bryant Park",
+   "x": -565.17,
+   "y": -3117.43,
+   "osmType": "way",
+   "osmId": 22727025,
+   "areaM2": 23341.9
+  },
+  {
+   "name": "Central Park",
+   "x": 1013.09,
+   "y": 210.77,
+   "osmType": "way",
+   "osmId": 427818536,
+   "areaM2": 3411618.0
+  }
+ ]
+}

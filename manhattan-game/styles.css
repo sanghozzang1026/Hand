@@ -1,0 +1,425 @@
+:root {
+  --bg: #050505;
+  --ink: #f1e9da;
+  --ink-dim: rgba(241, 233, 218, 0.56);
+  --ink-faint: rgba(241, 233, 218, 0.28);
+  --warm: #d9813c;
+  --warm-soft: rgba(217, 129, 60, 0.9);
+  --pad: clamp(14px, 2.2vw, 28px);
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: "Helvetica Neue", "Inter", "Arial", -apple-system, BlinkMacSystemFont, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#scene {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  background: #050505;
+  touch-action: none;
+}
+
+/* ---------- labels (DOM overlay, projected each frame) ---------- */
+#labels {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 3;
+}
+.map-label {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: translate(-50%, -50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55em;
+  padding: 3px 7px 3px 6px;
+  font-size: clamp(9px, 0.98vw, 12px);
+  font-weight: 600;
+  letter-spacing: 0.17em;
+  line-height: 1;
+  text-transform: uppercase;
+  color: rgba(255, 247, 232, 0.94);
+  background: rgba(5, 5, 5, 0.74);
+  border: 1px solid rgba(241, 233, 218, 0.16);
+  border-radius: 2px;
+  box-shadow: 0 1px 8px rgba(0, 0, 0, 0.75);
+  white-space: nowrap;
+  will-change: transform, opacity;
+  opacity: 0;
+}
+.map-label::before {
+  content: "";
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--warm);
+  box-shadow: 0 0 6px rgba(217, 129, 60, 0.8);
+  flex: none;
+}
+
+/* ---------- HUD ---------- */
+#hud {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 4;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: calc(var(--pad) + env(safe-area-inset-top, 0px)) var(--pad) 0;
+  pointer-events: none;
+}
+
+/* Step 2+: bright plaster masses can sit behind the HUD — add a soft top shade */
+body.step2 #hud::before,
+body.step3 #hud::before,
+body.step4 #hud::before,
+body.step5 #hud::before,
+body.step6 #hud::before {
+  content: "";
+  position: absolute;
+  left: 0; right: 0; top: 0;
+  height: calc(120px + env(safe-area-inset-top, 0px));
+  background: linear-gradient(to bottom, rgba(5, 5, 5, 0.8) 0%, rgba(5, 5, 5, 0.42) 55%, rgba(5, 5, 5, 0) 100%);
+  z-index: -1;
+  pointer-events: none;
+}
+body.step2 #credit,
+body.step3 #credit,
+body.step4 #credit,
+body.step5 #credit,
+body.step6 #credit {
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95), 0 0 10px rgba(0, 0, 0, 0.9);
+}
+body.step2 #credit::before,
+body.step3 #credit::before,
+body.step4 #credit::before,
+body.step5 #credit::before,
+body.step6 #credit::before {
+  content: "";
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  height: 84px;
+  background: linear-gradient(to top, rgba(5, 5, 5, 0.85) 0%, rgba(5, 5, 5, 0) 100%);
+  z-index: -1;
+  pointer-events: none;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+  font-size: clamp(10px, 1vw, 13px);
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--ink-dim);
+  padding-top: 2px;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+}
+.brand-mark {
+  width: 7px;
+  height: 7px;
+  background: var(--warm);
+  transform: rotate(45deg);
+  box-shadow: 0 0 10px rgba(217, 129, 60, 0.55);
+}
+.brand-name { color: var(--ink); font-weight: 600; }
+.brand-step { color: var(--ink-faint); }
+
+.counter {
+  text-align: right;
+  min-width: min(46vw, 250px);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+}
+.counter-label {
+  font-size: clamp(8px, 0.8vw, 10px);
+  letter-spacing: 0.28em;
+  color: var(--ink-dim);
+  margin-bottom: 0.35em;
+}
+.counter-value {
+  font-family: "SF Mono", "Menlo", "Consolas", "Roboto Mono", monospace;
+  font-size: clamp(20px, 2.6vw, 32px);
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.counter-total {
+  font-size: 0.46em;
+  color: var(--ink-dim);
+  margin-left: 0.5em;
+  letter-spacing: 0.04em;
+}
+.bar {
+  position: relative;
+  height: 2px;
+  margin: 0.7em 0 0.55em auto;
+  width: 100%;
+  background: rgba(241, 233, 218, 0.14);
+  overflow: hidden;
+}
+#bar-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 1%;
+  background: linear-gradient(90deg, rgba(217, 129, 60, 0.5), var(--warm));
+  box-shadow: 0 0 8px rgba(217, 129, 60, 0.65);
+  will-change: width;
+}
+.counter-sub {
+  font-size: clamp(8px, 0.78vw, 10px);
+  letter-spacing: 0.2em;
+  color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- footer credit ---------- */
+#credit {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 4;
+  padding: 0 var(--pad) calc(10px + env(safe-area-inset-bottom, 0px));
+  text-align: center;
+  font-size: clamp(9px, 0.82vw, 11px);
+  letter-spacing: 0.08em;
+  color: rgba(241, 233, 218, 0.5);
+  pointer-events: none;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
+}
+
+/* ---------- loading / fatal ---------- */
+#loading {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  background: #050505;
+  color: var(--ink-dim);
+  font-size: 11px;
+  letter-spacing: 0.3em;
+  transition: opacity 0.5s ease;
+}
+#loading.done { opacity: 0; pointer-events: none; }
+#loading i {
+  width: 90px;
+  height: 1px;
+  background: rgba(241, 233, 218, 0.16);
+  position: relative;
+  overflow: hidden;
+}
+#loading i::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 40%;
+  background: var(--warm);
+  animation: load-slide 1.2s ease-in-out infinite;
+}
+@keyframes load-slide {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(260%); }
+}
+#fatal[hidden] { display: none; }
+#fatal {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: #050505;
+  color: #f0b48c;
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  text-align: center;
+  white-space: pre-wrap;
+}
+
+/* ---------- performance menu (≡ button + drawer, closed by default) ---------- */
+#menu-toggle {
+  position: fixed;
+  right: calc(var(--pad) * 0.8);
+  bottom: calc(var(--pad) + env(safe-area-inset-bottom, 0px));
+  z-index: 6;
+  width: 34px;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 0 4px;
+  font: 600 18px/1 "Helvetica Neue", Arial, sans-serif;
+  color: rgba(241, 233, 218, 0.72);
+  background: rgba(5, 5, 5, 0.55);
+  border: 1px solid rgba(241, 233, 218, 0.18);
+  border-radius: 6px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+#menu-toggle:hover,
+#menu-toggle:focus-visible,
+#menu-toggle.is-open {
+  color: #f1e9da;
+  background: rgba(18, 18, 20, 0.84);
+  border-color: rgba(241, 233, 218, 0.4);
+  outline: none;
+}
+#menu-panel {
+  position: fixed;
+  right: calc(var(--pad) * 0.8);
+  bottom: calc(var(--pad) + env(safe-area-inset-bottom, 0px) + 44px);
+  z-index: 6;
+  width: min(224px, calc(100vw - 2 * var(--pad)));
+  padding: 11px 12px 10px;
+  background: rgba(8, 9, 12, 0.88);
+  border: 1px solid rgba(241, 233, 218, 0.16);
+  border-radius: 8px;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.65);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  color: var(--ink);
+  font-family: "SF Mono", "Menlo", "Consolas", "Roboto Mono", monospace;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+}
+#menu-panel[hidden] { display: none; }
+.menu-head {
+  font-family: "Helvetica Neue", "Inter", Arial, sans-serif;
+  font-size: 8px;
+  letter-spacing: 0.28em;
+  color: var(--ink-dim);
+  margin-bottom: 8px;
+}
+.menu-grid {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 5px 10px;
+  margin: 0;
+}
+.menu-grid dt {
+  align-self: center;
+  font-size: 9px;
+  letter-spacing: 0.16em;
+  color: rgba(241, 233, 218, 0.44);
+}
+.menu-grid dd {
+  margin: 0;
+  text-align: right;
+  color: #f6efe2;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Step 5 camera flight section inside the ≡ drawer ---------- */
+.menu-flight { margin-top: 10px; padding-top: 9px; border-top: 1px solid rgba(241, 233, 218, 0.14); }
+.menu-flight[hidden] { display: none; }
+.menu-head-sub { margin-bottom: 7px; color: rgba(241, 233, 218, 0.72); }
+.menu-section { display: flex; flex-direction: column; gap: 4px; margin-bottom: 7px; }
+.menu-tag { font-size: 8px; letter-spacing: 0.2em; color: rgba(241, 233, 218, 0.42); font-family: "Helvetica Neue", "Inter", Arial, sans-serif; }
+.menu-btns { display: flex; flex-wrap: wrap; gap: 4px; }
+.menu-btn {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 5px 6px;
+  font: 600 9px/1 "SF Mono", "Menlo", "Consolas", monospace;
+  letter-spacing: 0.05em;
+  color: rgba(241, 233, 218, 0.68);
+  background: rgba(241, 233, 218, 0.055);
+  border: 1px solid rgba(241, 233, 218, 0.16);
+  border-radius: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+.menu-btn:hover, .menu-btn:focus-visible { color: #f6efe2; border-color: rgba(241, 233, 218, 0.4); outline: none; }
+.menu-btn.is-active {
+  color: #0a0a0b;
+  background: var(--warm);
+  border-color: var(--warm);
+  box-shadow: 0 0 10px rgba(217, 129, 60, 0.35);
+}
+.menu-flight-readout { margin-top: 2px; padding-top: 7px; border-top: 1px dashed rgba(241, 233, 218, 0.12); }
+
+/* ---------- Step 6 POST & NYC ENV section inside the ≡ drawer ---------- */
+.menu-step6 { margin-top: 10px; padding-top: 9px; border-top: 1px solid rgba(241, 233, 218, 0.14); }
+.menu-step6[hidden] { display: none; }
+.menu-step6 .menu-section { margin-bottom: 6px; }
+.menu-step6 .menu-btn { padding: 4px 5px; font-size: 8.5px; }
+.menu-step6 .menu-grid dd { font-size: 10px; }
+
+/* ---------- Step 7 INFRASTRUCTURE section inside the ≡ drawer ---------- */
+.menu-step7 { margin-top: 10px; padding-top: 9px; border-top: 1px solid rgba(241, 233, 218, 0.14); }
+.menu-step7[hidden] { display: none; }
+.menu-step7 .menu-section { margin-bottom: 6px; }
+.menu-step7 .menu-btn { padding: 4px 5px; font-size: 8.5px; }
+.menu-step7 .menu-grid dd { font-size: 9.5px; }
+
+@media (max-width: 520px) {
+  .brand-step { display: none; }
+  #credit { padding-left: 48px; padding-right: 48px; }
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  .counter { min-width: 200px; }
+  .counter-value { font-size: 20px; }
+}
+
+
+/* ---- Step 8: touch joystick + jump button (mobile only) ---- */
+#step8-touch { position: fixed; inset: auto 0 0 0; height: 0; z-index: 40; pointer-events: none; }
+.step8 #step8-touch { display: block; }
+#step8-joystick {
+  position: fixed; left: 26px; bottom: 74px; width: 132px; height: 132px; border-radius: 50%;
+  background: radial-gradient(circle at 50% 50%, rgba(255,255,255,0.10), rgba(255,255,255,0.035) 60%, rgba(255,255,255,0.02));
+  border: 1px solid rgba(255,255,255,0.28); pointer-events: auto; touch-action: none;
+  box-shadow: 0 2px 18px rgba(0,0,0,0.45);
+}
+#step8-knob {
+  position: absolute; left: 50%; top: 50%; width: 54px; height: 54px; margin: -27px 0 0 -27px; border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, rgba(255,255,255,0.85), rgba(210,215,225,0.55));
+  box-shadow: 0 2px 10px rgba(0,0,0,0.5); transition: transform 0.05s linear;
+}
+#step8-jump {
+  position: fixed; right: 26px; bottom: 86px; width: 84px; height: 84px; border-radius: 50%;
+  background: rgba(20,22,28,0.72); color: #f4f4f4; border: 1px solid rgba(255,255,255,0.32);
+  font: 600 12px/1 system-ui, sans-serif; letter-spacing: 0.08em; pointer-events: auto; touch-action: none;
+}
+.step8 #menu-panel { max-height: 78vh; overflow-y: auto; }
+
+/* Step 8: hide Step 1 map labels behind the player camera, add 1st-person crosshair */
+.step8 #labels { display: none !important; }
+#step8-crosshair { position: fixed; left: 50%; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; pointer-events: none; z-index: 30; display: none; }
+.step8.pov-first #step8-crosshair { display: block; }
+#step8-crosshair::before, #step8-crosshair::after { content: ''; position: absolute; background: rgba(255,255,255,0.82); box-shadow: 0 0 4px rgba(0,0,0,0.7); }
+#step8-crosshair::before { left: 6px; top: 0; width: 2px; height: 14px; }
+#step8-crosshair::after { left: 0; top: 6px; width: 14px; height: 2px; }

@@ -1,0 +1,364 @@
+{
+  "generator": "scripts/optimize_assets.py",
+  "rigs": [
+    {
+      "source": "assets/player/protagonist.glb",
+      "output": "public/assets/player/protagonist.glb",
+      "beforeBytes": 4164856,
+      "afterBytes": 503448,
+      "ratio": 0.121,
+      "srcSha256": "731048ecbc756582",
+      "textures": [
+        {
+          "index": 0,
+          "kind": "normal",
+          "origSize": [
+            2048,
+            2048
+          ],
+          "newSize": [
+            1024,
+            1024
+          ],
+          "mode": "RGB",
+          "beforeBytes": 2794914,
+          "afterBytes": 119489
+        },
+        {
+          "index": 1,
+          "kind": "base",
+          "origSize": [
+            2048,
+            2048
+          ],
+          "newSize": [
+            1024,
+            1024
+          ],
+          "mode": "RGB",
+          "beforeBytes": 631408,
+          "afterBytes": 129119
+        },
+        {
+          "index": 2,
+          "kind": "orm",
+          "origSize": [
+            2048,
+            2048
+          ],
+          "newSize": [
+            512,
+            512
+          ],
+          "mode": "RGB",
+          "beforeBytes": 511365,
+          "afterBytes": 27673
+        }
+      ],
+      "meshes": 1,
+      "joints": 23,
+      "animations": []
+    },
+    {
+      "source": "assets/player/helios_hero.glb",
+      "output": "public/assets/player/helios_hero.glb",
+      "beforeBytes": 5125936,
+      "afterBytes": 601296,
+      "ratio": 0.117,
+      "srcSha256": "d4812059957cb2b4",
+      "textures": [
+        {
+          "index": 0,
+          "kind": "normal",
+          "origSize": [
+            2048,
+            2048
+          ],
+          "newSize": [
+            1024,
+            1024
+          ],
+          "mode": "RGB",
+          "beforeBytes": 3472761,
+          "afterBytes": 180938
+        },
+        {
+          "index": 1,
+          "kind": "base",
+          "origSize": [
+            2048,
+            2048
+          ],
+          "newSize": [
+            1024,
+            1024
+          ],
+          "mode": "RGB",
+          "beforeBytes": 782006,
+          "afterBytes": 159525
+        },
+        {
+          "index": 2,
+          "kind": "orm",
+          "origSize": [
+            2048,
+            2048
+          ],
+          "newSize": [
+            512,
+            512
+          ],
+          "mode": "RGB",
+          "beforeBytes": 649910,
+          "afterBytes": 39582
+        }
+      ],
+      "meshes": 1,
+      "joints": 41,
+      "animations": []
+    },
+    {
+      "source": "assets/characters/girlfriend.glb",
+      "output": "public/assets/characters/girlfriend.glb",
+      "beforeBytes": 21122068,
+      "afterBytes": 894536,
+      "ratio": 0.042,
+      "srcSha256": "a0a299018a74c964",
+      "textures": [
+        {
+          "index": 0,
+          "kind": "normal",
+          "origSize": [
+            4096,
+            4096
+          ],
+          "newSize": [
+            1024,
+            1024
+          ],
+          "mode": "RGB",
+          "beforeBytes": 1749621,
+          "afterBytes": 204059
+        },
+        {
+          "index": 1,
+          "kind": "base",
+          "origSize": [
+            8192,
+            8192
+          ],
+          "newSize": [
+            1024,
+            1024
+          ],
+          "mode": "RGB",
+          "beforeBytes": 7959036,
+          "afterBytes": 207967
+        },
+        {
+          "index": 2,
+          "kind": "orm",
+          "origSize": [
+            4096,
+            4096
+          ],
+          "newSize": [
+            512,
+            512
+          ],
+          "mode": "RGB",
+          "beforeBytes": 10965195,
+          "afterBytes": 34583
+        }
+      ],
+      "meshes": 1,
+      "joints": 23,
+      "animations": [
+        "idle",
+        "walk"
+      ]
+    },
+    {
+      "source": "assets/npcs/older_man.glb",
+      "output": "public/assets/npcs/older_man.glb",
+      "beforeBytes": 4721516,
+      "afterBytes": 566956,
+      "ratio": 0.12,
+      "srcSha256": "02ac1d00474893d5",
+      "textures": [
+        {
+          "index": 0,
+          "kind": "normal",
+          "origSize": [
+            2048,
+            2048
+          ],
+          "newSize": [
+            1024,
+            1024
+          ],
+          "mode": "RGB",
+          "beforeBytes": 3044849,
+          "afterBytes": 138087
+        },
+        {
+          "index": 1,
+          "kind": "base",
+          "origSize": [
+            2048,
+            2048
+          ],
+          "newSize": [
+            1024,
+            1024
+          ],
+          "mode": "RGB",
+          "beforeBytes": 853810,
+          "afterBytes": 173146
+        },
+        {
+          "index": 2,
+          "kind": "orm",
+          "origSize": [
+            2048,
+            2048
+          ],
+          "newSize": [
+            512,
+            512
+          ],
+          "mode": "RGB",
+          "beforeBytes": 599834,
+          "afterBytes": 32712
+        }
+      ],
+      "meshes": 1,
+      "joints": 41,
+      "animations": []
+    },
+    {
+      "source": "assets/npcs/casual_man.glb",
+      "output": "public/assets/npcs/casual_man.glb",
+      "beforeBytes": 4239888,
+      "afterBytes": 506960,
+      "ratio": 0.12,
+      "srcSha256": "481eae36784c8a8c",
+      "textures": [
+        {
+          "index": 0,
+          "kind": "normal",
+          "origSize": [
+            2048,
+            2048
+          ],
+          "newSize": [
+            1024,
+            1024
+          ],
+          "mode": "RGB",
+          "beforeBytes": 2812432,
+          "afterBytes": 127453
+        },
+        {
+          "index": 1,
+          "kind": "base",
+          "origSize": [
+            2048,
+            2048
+          ],
+          "newSize": [
+            1024,
+            1024
+          ],
+          "mode": "RGB",
+          "beforeBytes": 668278,
+          "afterBytes": 136164
+        },
+        {
+          "index": 2,
+          "kind": "orm",
+          "origSize": [
+            2048,
+            2048
+          ],
+          "newSize": [
+            512,
+            512
+          ],
+          "mode": "RGB",
+          "beforeBytes": 544324,
+          "afterBytes": 28490
+        }
+      ],
+      "meshes": 1,
+      "joints": 41,
+      "animations": []
+    },
+    {
+      "source": "assets/npcs/police_officer.glb",
+      "output": "public/assets/npcs/police_officer.glb",
+      "beforeBytes": 3664460,
+      "afterBytes": 449640,
+      "ratio": 0.123,
+      "srcSha256": "a2e3902b809fda0d",
+      "textures": [
+        {
+          "index": 0,
+          "kind": "normal",
+          "origSize": [
+            2048,
+            2048
+          ],
+          "newSize": [
+            1024,
+            1024
+          ],
+          "mode": "RGB",
+          "beforeBytes": 2346360,
+          "afterBytes": 77539
+        },
+        {
+          "index": 1,
+          "kind": "base",
+          "origSize": [
+            2048,
+            2048
+          ],
+          "newSize": [
+            1024,
+            1024
+          ],
+          "mode": "RGB",
+          "beforeBytes": 566325,
+          "afterBytes": 116626
+        },
+        {
+          "index": 2,
+          "kind": "orm",
+          "origSize": [
+            2048,
+            2048
+          ],
+          "newSize": [
+            512,
+            512
+          ],
+          "mode": "RGB",
+          "beforeBytes": 526594,
+          "afterBytes": 30304
+        }
+      ],
+      "meshes": 1,
+      "joints": 41,
+      "animations": []
+    }
+  ],
+  "totals": {
+    "beforeBytes": 43038724,
+    "afterBytes": 3522836,
+    "beforeMiB": 41.04,
+    "afterMiB": 3.36,
+    "savedMiB": 37.69,
+    "ratio": 0.082
+  }
+}

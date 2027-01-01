@@ -1,0 +1,99 @@
+{
+ "generatedAt": "2027-01-01T11:46:43+0900",
+ "source": {
+  "file": "raw/buildings.json",
+  "bytes": 66505308,
+  "osmBaseTimestamp": "2027-01-01T02:41:06Z",
+  "license": "© OpenStreetMap contributors, ODbL",
+  "query": "area[wikidata=Q11299] ways+relations: building, building:part, leisure=park, natural=water (out geom)"
+ },
+ "projection": {
+  "type": "equirectangular",
+  "lat0": 40.781941200000006,
+  "lon0": -73.9767851,
+  "cosLat0": 0.7572009667598462,
+  "earthRadiusM": 6371000.0,
+  "units": "metres; x=east, y=north"
+ },
+ "bounds": {
+  "buildings": {
+   "minX": -5923.269173248017,
+   "maxX": 5923.269173249213,
+   "minY": -10860.041542116667,
+   "maxY": 10860.041542115878
+  },
+  "all": {
+   "minX": -5923.269173248017,
+   "maxX": 7695.908732752269,
+   "minY": -11320.688764727383,
+   "maxY": 23760.632302578353
+  },
+  "spanMeters": {
+   "x": 11846.53834649723,
+   "y": 21720.083084232545
+  }
+ },
+ "stats": {
+  "rawElements": 61084,
+  "keptTotal": 58711,
+  "keptBuildings": 44585,
+  "keptParts": 14126,
+  "replacedBuildingsWithParts": 2737,
+  "heightSources": {
+   "height_tag": 56088,
+   "levels_x3": 428,
+   "default_9m": 1093
+  },
+  "excluded": {
+   "underground": 8,
+   "nonpositiveHeight": 5,
+   "invalidGeometry": 111,
+   "total": 124,
+   "brokenRings": 0
+  },
+  "skippedNonMultipolygonRelations": {
+   "building": 10,
+   "site": 2,
+   "office": 1
+  },
+  "parks": 429,
+  "water": 172,
+  "parkWaterPolygons": 601,
+  "labels": 5,
+  "rawBytes": 66505308,
+  "buildingsBin": {
+   "bytes": 7479776,
+   "entities": 58711,
+   "polygons": 58718,
+   "rings": 59745,
+   "vertices": 552298
+  },
+  "featuresBin": {
+   "bytes": 234896,
+   "entities": 601,
+   "polygons": 652,
+   "rings": 690,
+   "vertices": 25282
+  },
+  "bakedBinaryBytes": 7714672,
+  "osmAnomalyFix": {
+   "script": "scripts/fix_osm_anomalies.py",
+   "rules": [
+    "R1 restore dropped outline unless ground-reaching parts (minHeight<=1.5 m) cover >= 60% of its footprint",
+    "R2 skip restore when the outline has no explicit height (9 m fallback) and owned parts already form a structure: coverage>=30% and tallest part >= 15 m"
+   ],
+   "thresholds": {
+    "groundTolM": 1.5,
+    "coverageMin": 0.6,
+    "placeholderCoverageMin": 0.3,
+    "placeholderPartMinH": 15.0
+   },
+   "restoredOutlines": 1102,
+   "restoredWithFloatingParts": 342,
+   "restoredDualTagged": 467,
+   "skippedDefaultHeightPlaceholders": 29,
+   "removedEntities": 0,
+   "adjustedEntities": 0
+  }
+ }
+}

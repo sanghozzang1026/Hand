@@ -1,0 +1,593 @@
+{
+ "generator": "scripts/bake_animations.mjs",
+ "fps": 30,
+ "note": "World-delta Mixamo retarget onto r23 (mixamorig* — GLTFLoader strips the colon) and r41 (Tripo) rigs. Local quaternions xyzw per frame + hips local translation xyz.",
+ "rigs": {
+  "r23": {
+   "source": "protagonist.glb",
+   "bones": [
+    "mixamorigHips",
+    "mixamorigSpine",
+    "mixamorigSpine1",
+    "mixamorigSpine2",
+    "mixamorigNeck",
+    "mixamorigHead",
+    "mixamorigLeftShoulder",
+    "mixamorigLeftArm",
+    "mixamorigLeftForeArm",
+    "mixamorigLeftHand",
+    "mixamorigRightShoulder",
+    "mixamorigRightArm",
+    "mixamorigRightForeArm",
+    "mixamorigRightHand",
+    "mixamorigLeftUpLeg",
+    "mixamorigLeftLeg",
+    "mixamorigLeftFoot",
+    "mixamorigLeftToeBase",
+    "mixamorigRightUpLeg",
+    "mixamorigRightLeg",
+    "mixamorigRightFoot",
+    "mixamorigRightToeBase"
+   ],
+   "joints": 22,
+   "restHips": [
+    0.04039476066827774,
+    0.4761905074119568,
+    -0.004535148837145342
+   ]
+  },
+  "r41": {
+   "source": "casual_man.glb",
+   "bones": [
+    "Hip",
+    "Spine01",
+    "Spine02",
+    "NeckTwist01",
+    "NeckTwist02",
+    "Head",
+    "L_Clavicle",
+    "L_Upperarm",
+    "L_Forearm",
+    "L_Hand",
+    "R_Clavicle",
+    "R_Upperarm",
+    "R_Forearm",
+    "R_Hand",
+    "L_Thigh",
+    "L_Calf",
+    "L_Foot",
+    "L_ToeBase",
+    "R_Thigh",
+    "R_Calf",
+    "R_Foot",
+    "R_ToeBase"
+   ],
+   "joints": 40,
+   "restHips": [
+    0.03603710979223251,
+    0.47392287850379944,
+    -0.001093833424334889
+   ]
+  },
+  "girlfriend": {
+   "source": "girlfriend.glb",
+   "sameHierarchyAsR23": true,
+   "embeddedClips": [
+    "idle",
+    "walk"
+   ]
+  }
+ },
+ "clips": {
+  "dive": {
+   "duration": 1.633,
+   "frames": 50,
+   "looping": false,
+   "source": "dive_forward.fbx",
+   "rigs": {
+    "r23": {
+     "qOffset": 0,
+     "tOffset": 4400
+    },
+    "r41": {
+     "qOffset": 4550,
+     "tOffset": 8950
+    }
+   },
+   "frameTimes": "uniform 0..duration"
+  },
+  "fall": {
+   "duration": 0.7,
+   "frames": 22,
+   "looping": true,
+   "source": "falling_idle.fbx",
+   "rigs": {
+    "r23": {
+     "qOffset": 9100,
+     "tOffset": 11036
+    },
+    "r41": {
+     "qOffset": 11102,
+     "tOffset": 13038
+    }
+   },
+   "frameTimes": "uniform 0..duration"
+  },
+  "get_up": {
+   "duration": 2.7,
+   "frames": 82,
+   "looping": false,
+   "source": "getting_up.fbx",
+   "rigs": {
+    "r23": {
+     "qOffset": 13104,
+     "tOffset": 20320
+    },
+    "r41": {
+     "qOffset": 20566,
+     "tOffset": 27782
+    }
+   },
+   "frameTimes": "uniform 0..duration"
+  },
+  "hard_land": {
+   "duration": 2.5,
+   "frames": 76,
+   "looping": false,
+   "source": "hard_landing.fbx",
+   "rigs": {
+    "r23": {
+     "qOffset": 28028,
+     "tOffset": 34716
+    },
+    "r41": {
+     "qOffset": 34944,
+     "tOffset": 41632
+    }
+   },
+   "frameTimes": "uniform 0..duration"
+  },
+  "idle": {
+   "duration": 8.333,
+   "frames": 251,
+   "looping": true,
+   "source": "idle.fbx",
+   "rigs": {
+    "r23": {
+     "qOffset": 41860,
+     "tOffset": 63948
+    },
+    "r41": {
+     "qOffset": 64701,
+     "tOffset": 86789
+    }
+   },
+   "frameTimes": "uniform 0..duration"
+  },
+  "jump_down": {
+   "duration": 2.3,
+   "frames": 70,
+   "looping": false,
+   "source": "jumping_down.fbx",
+   "rigs": {
+    "r23": {
+     "qOffset": 87542,
+     "tOffset": 93702
+    },
+    "r41": {
+     "qOffset": 93912,
+     "tOffset": 100072
+    }
+   },
+   "frameTimes": "uniform 0..duration"
+  },
+  "knocked": {
+   "duration": 2.8,
+   "frames": 85,
+   "looping": false,
+   "source": "knocked_down.fbx",
+   "rigs": {
+    "r23": {
+     "qOffset": 100282,
+     "tOffset": 107762
+    },
+    "r41": {
+     "qOffset": 108017,
+     "tOffset": 115497
+    }
+   },
+   "frameTimes": "uniform 0..duration"
+  },
+  "land": {
+   "duration": 2.1,
+   "frames": 64,
+   "looping": false,
+   "source": "landing.fbx",
+   "rigs": {
+    "r23": {
+     "qOffset": 115752,
+     "tOffset": 121384
+    },
+    "r41": {
+     "qOffset": 121576,
+     "tOffset": 127208
+    }
+   },
+   "frameTimes": "uniform 0..duration"
+  },
+  "cast": {
+   "duration": 4.267,
+   "frames": 129,
+   "looping": false,
+   "source": "magic_cast.fbx",
+   "rigs": {
+    "r23": {
+     "qOffset": 127400,
+     "tOffset": 138752
+    },
+    "r41": {
+     "qOffset": 139139,
+     "tOffset": 150491
+    }
+   },
+   "frameTimes": "uniform 0..duration"
+  },
+  "punch": {
+   "duration": 0.867,
+   "frames": 27,
+   "looping": false,
+   "source": "punching.fbx",
+   "rigs": {
+    "r23": {
+     "qOffset": 150878,
+     "tOffset": 153254
+    },
+    "r41": {
+     "qOffset": 153335,
+     "tOffset": 155711
+    }
+   },
+   "frameTimes": "uniform 0..duration"
+  },
+  "run": {
+   "duration": 0.633,
+   "frames": 20,
+   "looping": true,
+   "source": "running.fbx",
+   "rigs": {
+    "r23": {
+     "qOffset": 155792,
+     "tOffset": 157552
+    },
+    "r41": {
+     "qOffset": 157612,
+     "tOffset": 159372
+    }
+   },
+   "frameTimes": "uniform 0..duration"
+  },
+  "ultimate": {
+   "duration": 4.3,
+   "frames": 130,
+   "looping": false,
+   "source": "ultimate_2h_magic.fbx",
+   "rigs": {
+    "r23": {
+     "qOffset": 159432,
+     "tOffset": 170872
+    },
+    "r41": {
+     "qOffset": 171262,
+     "tOffset": 182702
+    }
+   },
+   "frameTimes": "uniform 0..duration"
+  },
+  "walk": {
+   "duration": 1.033,
+   "frames": 32,
+   "looping": true,
+   "source": "walking.fbx",
+   "rigs": {
+    "r23": {
+     "qOffset": 183092,
+     "tOffset": 185908
+    },
+    "r41": {
+     "qOffset": 186004,
+     "tOffset": 188820
+    }
+   },
+   "frameTimes": "uniform 0..duration"
+  },
+  "walk_turn": {
+   "duration": 1.2,
+   "frames": 37,
+   "looping": true,
+   "source": "walking_left_turn.fbx",
+   "rigs": {
+    "r23": {
+     "qOffset": 188916,
+     "tOffset": 192172
+    },
+    "r41": {
+     "qOffset": 192283,
+     "tOffset": 195539
+    }
+   },
+   "frameTimes": "uniform 0..duration"
+  }
+ },
+ "report": {
+  "files": {
+   "climbing_to_top.fbx": {
+    "key": "climb",
+    "status": "failed",
+    "reason": "Offset is outside the bounds of the DataView"
+   },
+   "dive_forward.fbx": {
+    "key": "dive",
+    "status": "ok",
+    "duration": 1.633,
+    "frames": 50,
+    "restDeltaDeg": 0,
+    "sourceFootStrideCm": 0.6,
+    "hipYRangeCm": [
+     "16.8",
+     "94.1"
+    ],
+    "rootMotionRemovedCm": 361.4,
+    "sourceSpeedMps": 2.21
+   },
+   "dodging.fbx": {
+    "key": "dodge",
+    "status": "failed",
+    "reason": "Offset is outside the bounds of the DataView"
+   },
+   "falling_idle.fbx": {
+    "key": "fall",
+    "status": "ok",
+    "duration": 0.7,
+    "frames": 22,
+    "restDeltaDeg": 0,
+    "sourceFootStrideCm": 0,
+    "hipYRangeCm": [
+     "94.0",
+     "94.1"
+    ],
+    "rootMotionRemovedCm": 0,
+    "sourceSpeedMps": 0
+   },
+   "getting_up.fbx": {
+    "key": "get_up",
+    "status": "ok",
+    "duration": 2.7,
+    "frames": 82,
+    "restDeltaDeg": 0,
+    "sourceFootStrideCm": 0.3,
+    "hipYRangeCm": [
+     "13.4",
+     "99.0"
+    ],
+    "rootMotionRemovedCm": 4.8,
+    "sourceSpeedMps": 0.02
+   },
+   "hard_landing.fbx": {
+    "key": "hard_land",
+    "status": "ok",
+    "duration": 2.5,
+    "frames": 76,
+    "restDeltaDeg": 0,
+    "sourceFootStrideCm": 0.2,
+    "hipYRangeCm": [
+     "47.3",
+     "260.5"
+    ],
+    "rootMotionRemovedCm": 103,
+    "sourceSpeedMps": 0.41
+   },
+   "idle.fbx": {
+    "key": "idle",
+    "status": "ok",
+    "duration": 8.333,
+    "frames": 251,
+    "restDeltaDeg": 0,
+    "sourceFootStrideCm": 0,
+    "hipYRangeCm": [
+     "103.3",
+     "103.5"
+    ],
+    "rootMotionRemovedCm": 0,
+    "sourceSpeedMps": 0
+   },
+   "jump.fbx": {
+    "key": "jump",
+    "status": "failed",
+    "reason": "Offset is outside the bounds of the DataView"
+   },
+   "jumping_down.fbx": {
+    "key": "jump_down",
+    "status": "ok",
+    "duration": 2.3,
+    "frames": 70,
+    "restDeltaDeg": 0,
+    "sourceFootStrideCm": 0.1,
+    "hipYRangeCm": [
+     "42.2",
+     "196.3"
+    ],
+    "rootMotionRemovedCm": 200.9,
+    "sourceSpeedMps": 0.87
+   },
+   "jumping_down_2.fbx": {
+    "key": "jump_down2",
+    "status": "failed",
+    "reason": "Offset is outside the bounds of the DataView"
+   },
+   "knocked_down.fbx": {
+    "key": "knocked",
+    "status": "ok",
+    "duration": 2.8,
+    "frames": 85,
+    "restDeltaDeg": 0,
+    "sourceFootStrideCm": 0.6,
+    "hipYRangeCm": [
+     "13.6",
+     "100.4"
+    ],
+    "rootMotionRemovedCm": 180.3,
+    "sourceSpeedMps": 0.64
+   },
+   "landing.fbx": {
+    "key": "land",
+    "status": "ok",
+    "duration": 2.1,
+    "frames": 64,
+    "restDeltaDeg": 0,
+    "sourceFootStrideCm": 0.1,
+    "hipYRangeCm": [
+     "62.5",
+     "309.8"
+    ],
+    "rootMotionRemovedCm": 9.4,
+    "sourceSpeedMps": 0.04
+   },
+   "magic_cast.fbx": {
+    "key": "cast",
+    "status": "ok",
+    "duration": 4.267,
+    "frames": 129,
+    "restDeltaDeg": 0,
+    "sourceFootStrideCm": 0.4,
+    "hipYRangeCm": [
+     "81.8",
+     "101.4"
+    ],
+    "rootMotionRemovedCm": 0,
+    "sourceSpeedMps": 0
+   },
+   "punching.fbx": {
+    "key": "punch",
+    "status": "ok",
+    "duration": 0.867,
+    "frames": 27,
+    "restDeltaDeg": 0,
+    "sourceFootStrideCm": 0,
+    "hipYRangeCm": [
+     "89.3",
+     "91.4"
+    ],
+    "rootMotionRemovedCm": 0,
+    "sourceSpeedMps": 0
+   },
+   "running.fbx": {
+    "key": "run",
+    "status": "ok",
+    "duration": 0.633,
+    "frames": 20,
+    "restDeltaDeg": 0,
+    "sourceFootStrideCm": 1,
+    "hipYRangeCm": [
+     "92.8",
+     "100.7"
+    ],
+    "rootMotionRemovedCm": 374.8,
+    "sourceSpeedMps": 5.92
+   },
+   "ultimate_2h_magic.fbx": {
+    "key": "ultimate",
+    "status": "ok",
+    "duration": 4.3,
+    "frames": 130,
+    "restDeltaDeg": 0,
+    "sourceFootStrideCm": 0,
+    "hipYRangeCm": [
+     "80.0",
+     "96.7"
+    ],
+    "rootMotionRemovedCm": 0,
+    "sourceSpeedMps": 0
+   },
+   "walking.fbx": {
+    "key": "walk",
+    "status": "ok",
+    "duration": 1.033,
+    "frames": 32,
+    "restDeltaDeg": 0,
+    "sourceFootStrideCm": 0.8,
+    "hipYRangeCm": [
+     "94.9",
+     "102.8"
+    ],
+    "rootMotionRemovedCm": 184.5,
+    "sourceSpeedMps": 1.79
+   },
+   "walking_left_turn.fbx": {
+    "key": "walk_turn",
+    "status": "ok",
+    "duration": 1.2,
+    "frames": 37,
+    "restDeltaDeg": 0,
+    "sourceFootStrideCm": 0.8,
+    "hipYRangeCm": [
+     "95.9",
+     "102.5"
+    ],
+    "rootMotionRemovedCm": 167.6,
+    "sourceSpeedMps": 1.4
+   }
+  },
+  "clips": {},
+  "mismatches": []
+ },
+ "alignment": {
+  "r23": {
+   "mixamorigLeftShoulder": 12.6,
+   "mixamorigLeftArm": 11.1,
+   "mixamorigLeftForeArm": 4.3,
+   "mixamorigRightShoulder": 11.9,
+   "mixamorigRightArm": 10.2,
+   "mixamorigRightForeArm": 0,
+   "mixamorigLeftUpLeg": 8.3,
+   "mixamorigLeftLeg": 0.8,
+   "mixamorigRightUpLeg": 9.2,
+   "mixamorigRightLeg": 0.3
+  },
+  "r41": {
+   "L_Clavicle": 14.8,
+   "L_Upperarm": 27.7,
+   "L_Forearm": 12.2,
+   "R_Clavicle": 16.5,
+   "R_Upperarm": 27,
+   "R_Forearm": 2.1,
+   "L_Thigh": 14,
+   "L_Calf": 1.3,
+   "R_Thigh": 14,
+   "R_Calf": 2.7
+  },
+  "note": "shortest-arc rest-limb-direction alignment applied before the world-delta retarget (degrees per bone)"
+ },
+ "failed": [
+  {
+   "file": "climbing_to_top.fbx",
+   "key": "climb",
+   "reason": "Offset is outside the bounds of the DataView"
+  },
+  {
+   "file": "dodging.fbx",
+   "key": "dodge",
+   "reason": "Offset is outside the bounds of the DataView"
+  },
+  {
+   "file": "jump.fbx",
+   "key": "jump",
+   "reason": "Offset is outside the bounds of the DataView"
+  },
+  {
+   "file": "jumping_down_2.fbx",
+   "key": "jump_down2",
+   "reason": "Offset is outside the bounds of the DataView"
+  }
+ ],
+ "binBytes": 782600
+}

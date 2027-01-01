@@ -1,0 +1,451 @@
+{
+ "meta": {
+  "generatedAt": "2027-01-01T22:44:07+0900",
+  "source": "OpenStreetMap via Overpass API (raw/roads.json, raw/bridges.json, raw/gwb.json, raw/park.json); © OpenStreetMap contributors, ODbL",
+  "projection": {
+   "lat0": 40.781941200000006,
+   "lon0": -73.9767851,
+   "cosLat0": 0.7572009667598462,
+   "earthRadiusM": 6371000.0
+  },
+  "osmBase": "2027-01-01T10:38:21Z",
+  "attribution": "Map data: © OpenStreetMap contributors.",
+  "roads": {
+   "file": "roads.bin",
+   "magic": "MHRD",
+   "version": 1,
+   "bytes": 773464,
+   "ways": 11364,
+   "vertices": 63159,
+   "roadKm": 1120.1,
+   "bridgeWays": 377,
+   "classes": {
+    "secondary": 2266,
+    "residential": 2711,
+    "tertiary": 410,
+    "local": 2708,
+    "link": 577,
+    "motorway": 327,
+    "primary": 2104,
+    "trunk": 261
+   },
+   "intersections": 2697,
+   "signalNodesClustered": 3934,
+   "signalClusterRadiusM": 46.0,
+   "overlapSafeWidthClamp": true,
+   "dropped": {
+    "skip_tunnel": 325,
+    "skip_short": 71,
+    "drop_center_in_building": 487,
+    "drop_too_narrow": 367
+   }
+  },
+  "bridgeCount": 11,
+  "fallbacks": [
+   "Park Avenue Bridge: OSM has no way named 'Park Avenue Bridge'; the bridge is mapped as 'Harlem River Lift Bridge' (man_made=bridge way/576006513) + Metro-North Hudson/Harlem Line railway movable spans (raw/park.json) — those verified OSM coordinates are used.",
+   "George Washington Bridge: the Manhattan-area query only returned the man_made=bridge polygon (way/392759062); the Upper Level roadway ways were fetched separately (raw/gwb.json) for the deck centreline.",
+   "Madison Avenue Bridge: man_made=bridge polygon covers only the 124 m movable span; the named secondary-highway ways span the full bridge and are used for the deck.",
+   "Harlem River water is not part of features.bin (Manhattan-area water polygons); those 6 river bridges are anchored on the OSM bridge footprint / roadway extents + 24 m land abutments."
+  ]
+ },
+ "bridges": [
+  {
+   "id": "brooklyn",
+   "name": "Brooklyn Bridge",
+   "type": "suspension-stone",
+   "center": [
+    -1641.7,
+    -8485.6
+   ],
+   "start": [
+    -2019.5,
+    -8088.2
+   ],
+   "end": [
+    -1263.8,
+    -8883.0
+   ],
+   "headingDeg": -46.44,
+   "length": 1096.7,
+   "width": 26.0,
+   "deckAboveWaterM": 11.0,
+   "towerHeightM": 84.0,
+   "towerPositionsM": [
+    296.1,
+    800.6
+   ],
+   "mainSpanM": 486.0,
+   "promenade": true,
+   "openSpan": "side",
+   "rail": false,
+   "waterSpanM": [
+    194.0,
+    757.0
+   ],
+   "endOrientation": "manhattan-building-cloud",
+   "geomSource": "osm:highway-ways×9 + osm:man_made=bridge way/375157262 + footprint-span + land-anchored +22m",
+   "source": "osm",
+   "note": "Gothic granite towers, 4 main cables, diagonal stays, vertical suspenders, elevated promenade"
+  },
+  {
+   "id": "manhattan",
+   "name": "Manhattan Bridge",
+   "type": "suspension-steel",
+   "center": [
+    -1193.5,
+    -8238.1
+   ],
+   "start": [
+    -1602.4,
+    -7274.2
+   ],
+   "end": [
+    -784.5,
+    -9202.0
+   ],
+   "headingDeg": -67.01,
+   "length": 2094.1,
+   "width": 36.0,
+   "deckAboveWaterM": 12.0,
+   "towerHeightM": 102.0,
+   "towerPositionsM": [
+    793.7,
+    1300.5
+   ],
+   "mainSpanM": 448.0,
+   "promenade": true,
+   "openSpan": "side",
+   "rail": false,
+   "waterSpanM": [
+    843.0,
+    1432.0
+   ],
+   "endOrientation": "manhattan-building-cloud",
+   "geomSource": "osm:highway-ways×11 + roadway-span + land-anchored +22m",
+   "source": "osm",
+   "note": "Tall steel suspension towers, parabolic main cables, blue-toned night illumination"
+  },
+  {
+   "id": "williamsburg",
+   "name": "Williamsburg Bridge",
+   "type": "suspension-steel",
+   "center": [
+    333.1,
+    -7577.9
+   ],
+   "start": [
+    -634.7,
+    -7190.2
+   ],
+   "end": [
+    1300.9,
+    -7965.6
+   ],
+   "headingDeg": -21.83,
+   "length": 2085.1,
+   "width": 36.0,
+   "deckAboveWaterM": 10.0,
+   "towerHeightM": 94.0,
+   "towerPositionsM": [
+    823.6,
+    1261.5
+   ],
+   "mainSpanM": 488.0,
+   "promenade": false,
+   "openSpan": "side",
+   "rail": false,
+   "waterSpanM": [
+    829.0,
+    1404.0
+   ],
+   "endOrientation": "manhattan-building-cloud",
+   "geomSource": "osm:highway-ways×9 + osm:man_made=bridge way/533212910 + footprint-span + land-anchored +22m",
+   "source": "osm",
+   "note": "Industrial steel lattice towers, main cables, mixed suspension/stay cables"
+  },
+  {
+   "id": "queensboro",
+   "name": "Ed Koch Queensboro Bridge",
+   "type": "cantilever-truss",
+   "center": [
+    2133.3,
+    -2935.3
+   ],
+   "start": [
+    1224.7,
+    -2413.9
+   ],
+   "end": [
+    3042.0,
+    -3456.8
+   ],
+   "headingDeg": -29.85,
+   "length": 2095.4,
+   "width": 30.0,
+   "deckAboveWaterM": 14.0,
+   "towerHeightM": 60.0,
+   "towerPositionsM": [
+    293.4,
+    796.2,
+    1299.1,
+    1802.0
+   ],
+   "mainSpanM": 360.0,
+   "promenade": false,
+   "openSpan": "double",
+   "rail": false,
+   "waterSpanM": [
+    369.0,
+    655.0
+   ],
+   "endOrientation": "manhattan-building-cloud",
+   "geomSource": "osm:highway-ways×14 + osm:man_made=bridge way/500906008 + footprint-span + land-anchored +22m",
+   "source": "osm",
+   "note": "Cantilever steel truss — 4 steel pier towers, deep truss over piers tapering mid-span"
+  },
+  {
+   "id": "gwb",
+   "name": "George Washington Bridge",
+   "type": "suspension-steel",
+   "center": [
+    1990.1,
+    7763.8
+   ],
+   "start": [
+    2823.8,
+    7547.9
+   ],
+   "end": [
+    1156.3,
+    7979.8
+   ],
+   "headingDeg": 165.48,
+   "length": 1722.5,
+   "width": 36.0,
+   "deckAboveWaterM": 65.0,
+   "towerHeightM": 184.0,
+   "towerPositionsM": [
+    313.5,
+    1409.0
+   ],
+   "mainSpanM": 1067.0,
+   "promenade": false,
+   "openSpan": "side",
+   "rail": false,
+   "waterSpanM": [
+    317.0,
+    1379.0
+   ],
+   "endOrientation": "manhattan-building-cloud",
+   "geomSource": "osm:highway-ways×18 + osm:man_made=bridge way/392759062 + footprint-span + land-anchored +22m",
+   "source": "osm",
+   "note": "Massive steel double towers (184 m), 4 high main cables, 1,067 m main span, 65 m deck"
+  },
+  {
+   "id": "washington",
+   "name": "Washington Bridge",
+   "type": "steel-arch",
+   "center": [
+    4203.5,
+    7157.8
+   ],
+   "start": [
+    3964.5,
+    7300.3
+   ],
+   "end": [
+    4442.4,
+    7015.3
+   ],
+   "headingDeg": -30.81,
+   "length": 556.4,
+   "width": 26.0,
+   "deckAboveWaterM": 12.0,
+   "towerHeightM": 32.0,
+   "towerPositionsM": [
+    166.9,
+    389.5
+   ],
+   "mainSpanM": 160.0,
+   "promenade": false,
+   "openSpan": "double",
+   "rail": false,
+   "waterSpanM": null,
+   "endOrientation": "manhattan-building-cloud",
+   "geomSource": "osm:highway-ways×7 + osm:man_made=bridge way/393737880 + footprint-span + land-anchored +22m",
+   "source": "osm",
+   "note": "Two steel arch spans with spandrel columns and masonry piers"
+  },
+  {
+   "id": "macombs",
+   "name": "Macombs Dam Bridge",
+   "type": "swing-truss",
+   "center": [
+    3671.9,
+    5138.9
+   ],
+   "start": [
+    3521.7,
+    5124.2
+   ],
+   "end": [
+    3822.0,
+    5153.6
+   ],
+   "headingDeg": 5.58,
+   "length": 301.7,
+   "width": 24.0,
+   "deckAboveWaterM": 7.0,
+   "towerHeightM": 18.0,
+   "towerPositionsM": [
+    150.8
+   ],
+   "mainSpanM": 128.0,
+   "promenade": false,
+   "openSpan": "double",
+   "rail": false,
+   "waterSpanM": null,
+   "endOrientation": "island-centroid",
+   "geomSource": "osm:highway-ways×1 + osm:man_made=bridge way/395345273 + footprint-span + land-anchored +22m",
+   "source": "osm",
+   "note": "Steel swing-span truss with central pivot pier and operator house"
+  },
+  {
+   "id": "thirdave",
+   "name": "Third Avenue Bridge",
+   "type": "swing-arch",
+   "center": [
+    3701.2,
+    2834.5
+   ],
+   "start": [
+    3564.6,
+    2757.3
+   ],
+   "end": [
+    3837.7,
+    2911.7
+   ],
+   "headingDeg": 29.48,
+   "length": 313.7,
+   "width": 24.0,
+   "deckAboveWaterM": 8.0,
+   "towerHeightM": 24.0,
+   "towerPositionsM": [
+    156.9
+   ],
+   "mainSpanM": 110.0,
+   "promenade": false,
+   "openSpan": "double",
+   "rail": false,
+   "waterSpanM": null,
+   "endOrientation": "island-centroid",
+   "geomSource": "osm:highway-ways×2 + osm:man_made=bridge way/576005611 + footprint-span + land-anchored +22m",
+   "source": "osm",
+   "note": "Steel swing bridge — twin arched truss leaves on a central pier"
+  },
+  {
+   "id": "willis",
+   "name": "Willis Avenue Bridge",
+   "type": "swing-truss",
+   "center": [
+    4030.5,
+    2397.4
+   ],
+   "start": [
+    3918.7,
+    2322.5
+   ],
+   "end": [
+    4142.3,
+    2472.4
+   ],
+   "headingDeg": 33.85,
+   "length": 269.2,
+   "width": 24.0,
+   "deckAboveWaterM": 7.0,
+   "towerHeightM": 18.0,
+   "towerPositionsM": [
+    134.6
+   ],
+   "mainSpanM": 110.0,
+   "promenade": false,
+   "openSpan": "double",
+   "rail": false,
+   "waterSpanM": null,
+   "endOrientation": "island-centroid",
+   "geomSource": "osm:highway-ways×3 + osm:man_made=bridge way/576005107 + footprint-span + land-anchored +22m",
+   "source": "osm",
+   "note": "Modern steel swing-span truss with central pier"
+  },
+  {
+   "id": "madison",
+   "name": "Madison Avenue Bridge",
+   "type": "swing-truss",
+   "center": [
+    3554.7,
+    3514.6
+   ],
+   "start": [
+    3399.5,
+    3376.1
+   ],
+   "end": [
+    3710.0,
+    3653.2
+   ],
+   "headingDeg": 41.74,
+   "length": 416.2,
+   "width": 24.0,
+   "deckAboveWaterM": 7.0,
+   "towerHeightM": 18.0,
+   "towerPositionsM": [
+    208.1
+   ],
+   "mainSpanM": 92.0,
+   "promenade": false,
+   "openSpan": "double",
+   "rail": false,
+   "waterSpanM": null,
+   "endOrientation": "island-centroid",
+   "geomSource": "osm:highway-ways×8 + osm:man_made=bridge way/576006514 + roadway-span + land-anchored +22m",
+   "source": "osm",
+   "note": "Steel swing-span truss with central pivot pier"
+  },
+  {
+   "id": "parkave",
+   "name": "Park Avenue Bridge",
+   "type": "vertical-lift-rail",
+   "center": [
+    3650.0,
+    3248.2
+   ],
+   "start": [
+    3555.8,
+    3197.3
+   ],
+   "end": [
+    3744.1,
+    3299.2
+   ],
+   "headingDeg": 28.41,
+   "length": 214.2,
+   "width": 18.0,
+   "deckAboveWaterM": 9.0,
+   "towerHeightM": 42.0,
+   "towerPositionsM": [
+    90.0,
+    124.2
+   ],
+   "mainSpanM": 106.0,
+   "promenade": false,
+   "openSpan": "double",
+   "rail": true,
+   "waterSpanM": null,
+   "endOrientation": "island-centroid",
+   "geomSource": "osm:man_made=bridge way/576006513 + footprint-span + land-anchored +22m",
+   "source": "osm",
+   "note": "Metro-North Harlem Line vertical-lift bridge (OSM: Harlem River Lift Bridge) — twin steel lift towers + counterweight span"
+  }
+ ]
+}

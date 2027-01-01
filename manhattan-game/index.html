@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="dark" />
+  <title>MANHATTAN — Step 8 · Population &amp; Player</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <canvas id="scene" aria-label="Manhattan 3D city built from OpenStreetMap building footprints"></canvas>
+
+  <div id="labels" aria-hidden="true"></div>
+
+  <header id="hud">
+    <div class="brand">
+      <span class="brand-mark"></span>
+      <span class="brand-name">MANHATTAN</span>
+      <span class="brand-step" id="brand-step">STEP 8 · POPULATION &amp; PLAYER</span>
+    </div>
+
+    <div class="counter" role="status" aria-live="off">
+      <div class="counter-label" id="counter-label">BUILDINGS LIT</div>
+      <div class="counter-value"><span id="count">0</span><span class="counter-total">/ <span id="total">0</span></span></div>
+      <div class="bar"><div id="bar-fill"></div></div>
+      <div class="counter-sub"><span id="sub-prefix">LIT FRONT</span> <span id="drawn-val">0.00</span> · SOUTH → NORTH</div>
+    </div>
+  </header>
+
+  <footer id="credit">Map data: © OpenStreetMap contributors</footer>
+
+  <button id="menu-toggle" type="button" aria-label="Performance menu" aria-controls="menu-panel" aria-expanded="false" title="Performance">≡</button>
+  <aside id="menu-panel" hidden aria-label="Performance">
+    <div class="menu-head">PERFORMANCE</div>
+    <dl class="menu-grid">
+      <dt>STEP</dt><dd id="menu-step">—</dd>
+      <dt>FPS</dt><dd id="menu-fps">—</dd>
+      <dt>FRAME</dt><dd id="menu-frame">—</dd>
+      <dt>RENDER</dt><dd id="menu-render">—</dd>
+      <dt>DRAW CALLS</dt><dd id="menu-draws">—</dd>
+    </dl>
+    <div id="menu-flight" class="menu-flight" hidden>
+      <div class="menu-head menu-head-sub">CAMERA FLIGHT</div>
+      <div class="menu-section">
+        <span class="menu-tag">MODE</span>
+        <div class="menu-btns">
+          <button type="button" class="menu-btn" data-flight-mode="play" title="Play the flight loop">Play</button>
+          <button type="button" class="menu-btn" data-flight-mode="paused" title="Pause on the current frame">Pause</button>
+          <button type="button" class="menu-btn" data-flight-mode="free" title="Release the camera (cameraRig3d presets)">Free Orbit</button>
+        </div>
+      </div>
+      <div class="menu-section">
+        <span class="menu-tag">ROUTE</span>
+        <div class="menu-btns">
+          <button type="button" class="menu-btn" data-flight-route="avenue" title="5th Ave canyon — Central Park → ESB → Flatiron">Avenue</button>
+          <button type="button" class="menu-btn" data-flight-route="waterfront" title="Hudson River low arc toward One WTC">Waterfront</button>
+          <button type="button" class="menu-btn" data-flight-route="park" title="Skimming Central Park's L-system trees toward Midtown">Park</button>
+        </div>
+      </div>
+      <div class="menu-section">
+        <span class="menu-tag">MOTION BLUR</span>
+        <div class="menu-btns">
+          <button type="button" class="menu-btn" data-flight-blur="on" title="Multi-sample shutter accumulation">On</button>
+          <button type="button" class="menu-btn" data-flight-blur="off" title="Single-sample render">Off</button>
+        </div>
+      </div>
+      <dl class="menu-grid menu-flight-readout">
+        <dt>FLIGHT</dt><dd id="menu-flight-t">—</dd>
+        <dt>BANK</dt><dd id="menu-flight-bank">—</dd>
+        <dt>BLUR</dt><dd id="menu-flight-blur">—</dd>
+      </dl>
+    </div>
+    <div id="menu-step6" class="menu-step6" hidden>
+      <div class="menu-head menu-head-sub">POST &amp; NYC ENV</div>
+      <div class="menu-section">
+        <span class="menu-tag">POST FX</span>
+        <div class="menu-btns">
+          <button type="button" class="menu-btn" data-post-toggle="bloom" data-post-val="on" title="Low-strength UnrealBloomPass on HDR emissives">Bloom On</button>
+          <button type="button" class="menu-btn" data-post-toggle="bloom" data-post-val="off" title="Bloom off">Off</button>
+        </div>
+        <div class="menu-btns">
+          <button type="button" class="menu-btn" data-post-toggle="grade" data-post-val="on" title="ACES + split-tone + vignette">Grade On</button>
+          <button type="button" class="menu-btn" data-post-toggle="grade" data-post-val="off" title="Neutral ACES output (no split-tone / vignette)">Off</button>
+        </div>
+        <div class="menu-btns">
+          <button type="button" class="menu-btn" data-post-toggle="ao" data-post-val="on" title="High-spec screen-space post AO (costly — off by default)">AO On</button>
+          <button type="button" class="menu-btn" data-post-toggle="ao" data-post-val="off" title="Default: baked / shader AO only">Off</button>
+        </div>
+      </div>
+      <div class="menu-section">
+        <span class="menu-tag">ENV MODE</span>
+        <div class="menu-btns">
+          <button type="button" class="menu-btn" data-env-mode="night" title="Step 4/5 clear-night baseline">Night</button>
+          <button type="button" class="menu-btn" data-env-mode="live" title="Live America/New_York time + Open-Meteo weather">Live NYC</button>
+          <button type="button" class="menu-btn" data-env-mode="day" title="Preview: clear daytime, 2K sunflowers_puresky HDRI">Day</button>
+          <button type="button" class="menu-btn" data-env-mode="sunset" title="Preview: golden hour, 2K industrial_sunset_puresky HDRI">Sunset</button>
+        </div>
+      </div>
+      <div class="menu-section">
+        <span class="menu-tag">WEATHER PREVIEW</span>
+        <div class="menu-btns">
+          <button type="button" class="menu-btn" data-env-weather="clear" title="Clear">Clear</button>
+          <button type="button" class="menu-btn" data-env-weather="cloudy" title="Cloudy">Cloudy</button>
+          <button type="button" class="menu-btn" data-env-weather="fog" title="Fog">Fog</button>
+          <button type="button" class="menu-btn" data-env-weather="rain" title="Rain streaks + dense fog + wet ripples">Rain</button>
+          <button type="button" class="menu-btn" data-env-weather="snow" title="Snow flakes">Snow</button>
+        </div>
+      </div>
+      <dl class="menu-grid menu-flight-readout">
+        <dt>POST</dt><dd id="menu-post-state">—</dd>
+        <dt>NYC</dt><dd id="menu-env-readout">—</dd>
+        <dt>STATUS</dt><dd id="menu-env-status">—</dd>
+      </dl>
+    </div>
+    <div id="menu-step7" class="menu-step7" hidden>
+      <div class="menu-head menu-head-sub">INFRASTRUCTURE</div>
+      <div class="menu-section">
+        <span class="menu-tag">JUMP TO</span>
+        <div class="menu-btns">
+          <button type="button" class="menu-btn" data-infra-shot="brooklyn" title="Brooklyn Bridge — Gothic stone towers at night">Brooklyn Bridge</button>
+          <button type="button" class="menu-btn" data-infra-shot="gwb" title="George Washington Bridge — 184 m steel towers over the Hudson">GWB</button>
+          <button type="button" class="menu-btn" data-infra-shot="intersection" title="Signalised OSM intersection — traffic lights, WALK signals, crosswalks, props">Intersection</button>
+          <button type="button" class="menu-btn" data-infra-shot="aerial" title="Aerial view — real OSM road grid, Broadway diagonal & bridges">Aerial</button>
+        </div>
+      </div>
+      <dl class="menu-grid menu-flight-readout">
+        <dt>NETWORK</dt><dd id="menu-infra-state">—</dd>
+        <dt>SIGNALS</dt><dd id="menu-infra-phase">—</dd>
+      </dl>
+    </div>
+    <div id="menu-step8" class="menu-step8" hidden>
+      <div class="menu-head menu-head-sub">POPULATION &amp; PLAYER</div>
+      <div class="menu-section">
+        <span class="menu-tag">CAMERA MODE</span>
+        <div class="menu-btns">
+          <button type="button" class="menu-btn" data-p8-cam="free" title="Free flight / preset cameras (Step 5–7)">Free Flight</button>
+          <button type="button" class="menu-btn" data-p8-cam="player" title="Play as Julian Hayes — WASD / arrows / joystick · Shift run · Space jump · V toggle view">Player</button>
+        </div>
+      </div>
+      <div class="menu-section">
+        <span class="menu-tag">VIEW</span>
+        <div class="menu-btns">
+          <button type="button" class="menu-btn" data-p8-pov="first" title="1인칭 — first-person eye-level view (V)">1인칭</button>
+          <button type="button" class="menu-btn" data-p8-pov="third" title="3인칭 — third-person follow camera (V)">3인칭</button>
+        </div>
+      </div>
+      <div class="menu-section">
+        <span class="menu-tag">SUIT</span>
+        <div class="menu-btns">
+          <button type="button" class="menu-btn" data-p8-suit="julian" title="Julian Hayes — civilian streetwear (protagonist.glb)">Julian</button>
+          <button type="button" class="menu-btn" data-p8-suit="helios" title="HELIOS suit — armored hero rig (helios_hero.glb)">HELIOS</button>
+        </div>
+      </div>
+      <dl class="menu-grid menu-flight-readout">
+        <dt>PLAYER</dt><dd id="menu-p8-state">—</dd>
+        <dt>CROWD</dt><dd id="menu-p8-crowd">—</dd>
+      </dl>
+    </div>
+  </aside>
+
+  <div id="loading"><span>LOADING MAP DATA</span><i></i></div>
+  <div id="fatal" hidden></div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
