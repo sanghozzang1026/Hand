@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="MANHATTAN" />
-  <title>MANHATTAN — Step 8 · Population &amp; Player</title>
+  <title>MANHATTAN — Step 9 · AI &amp; Minds</title>
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="apple-touch-icon" href="./icon-180.png" />
   <link rel="icon" type="image/png" href="./icon-192.png" />
@@ -24,7 +24,7 @@
     <div class="brand">
       <span class="brand-mark"></span>
       <span class="brand-name">MANHATTAN</span>
-      <span class="brand-step" id="brand-step">STEP 8 · POPULATION &amp; PLAYER</span>
+      <span class="brand-step" id="brand-step">STEP 9 · AI &amp; MINDS</span>
     </div>
 
     <div class="counter" role="status" aria-live="off">
@@ -163,6 +163,36 @@
         <dt>PLAYER</dt><dd id="menu-p8-state">—</dd>
         <dt>CROWD</dt><dd id="menu-p8-crowd">—</dd>
       </dl>
+    </div>
+    <div id="menu-step9" class="menu-step9" hidden>
+      <div class="menu-head menu-head-sub">STEP 9 · AI &amp; MINDS</div>
+      <dl class="menu-grid menu-flight-readout">
+        <dt>BRAINS</dt><dd id="menu-s9-brains">—</dd>
+        <dt>MEMORY</dt><dd id="menu-s9-memory">—</dd>
+        <dt>RELATIONS</dt><dd id="menu-s9-relations">—</dd>
+      </dl>
+      <div class="s9-insp">
+        <div class="s9-insp-head">
+          <span class="s9-insp-tag">CITIZEN INSPECTOR</span>
+          <span class="s9-insp-nav">
+            <button type="button" class="menu-btn s9-nav" id="menu-s9-prev" title="이전 시민">◀</button>
+            <button type="button" class="menu-btn s9-nav" id="menu-s9-next" title="다음 시민">▶</button>
+          </span>
+        </div>
+        <div class="s9-insp-name" id="menu-s9-name">—</div>
+        <div class="s9-insp-sub" id="menu-s9-sub">—</div>
+        <div class="s9-insp-line" id="menu-s9-activity">—</div>
+        <div class="s9-insp-mood" id="menu-s9-mood">—</div>
+        <div class="s9-bars" id="menu-s9-bars"></div>
+        <div class="s9-emotions" id="menu-s9-emotions">—</div>
+        <div class="s9-mem-title">RECENT MEMORIES <span id="menu-s9-memcount"></span></div>
+        <ul class="s9-mem" id="menu-s9-mems"></ul>
+        <div class="s9-mem-title">RELATIONS</div>
+        <ul class="s9-rel" id="menu-s9-rels"></ul>
+        <div class="menu-btns s9-insp-actions">
+          <button type="button" class="menu-btn" id="menu-s9-reset">기억 초기화</button>
+        </div>
+      </div>
     </div>
   </aside>
 

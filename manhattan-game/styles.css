@@ -529,3 +529,123 @@ body.step6 #credit::before {
   padding: 12px 14px; border-radius: 10px; cursor: pointer; -webkit-tap-highlight-color: transparent;
 }
 .rotate-btn.primary { background: var(--warm); border-color: var(--warm); color: #140c06; }
+
+/* ==========================================================================
+   STEP 9 — AI & MINDS (talk prompt, corner dialogue panel, menu inspector)
+   ========================================================================== */
+.step8-bubble.is-step9 {
+  white-space: normal; max-width: min(320px, 76vw); line-height: 1.3;
+  border-color: rgba(255, 196, 120, 0.55);
+}
+.step8-bubble.is-step9::after { border-color: rgba(255, 196, 120, 0.55) !important; }
+
+/* ---- proximity talk prompt (non-blocking, bottom-centre) ---- */
+#step9-ui { position: fixed; inset: 0; z-index: 38; pointer-events: none; font-family: "Helvetica Neue", "Apple SD Gothic Neo", "Inter", system-ui, sans-serif; }
+#step9-prompt {
+  position: fixed; left: 50%; bottom: calc(46px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
+  display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px 8px 9px; pointer-events: auto;
+  background: rgba(11, 12, 17, 0.86); color: #fdf7ea; border: 1px solid rgba(255, 196, 120, 0.55); border-radius: 999px;
+  font: 700 13px/1 "Helvetica Neue", "Apple SD Gothic Neo", system-ui, sans-serif; letter-spacing: 0.02em;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.55); cursor: pointer; -webkit-tap-highlight-color: transparent;
+  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+}
+#step9-prompt[hidden] { display: none; }
+#step9-prompt:active { transform: translateX(-50%) scale(0.97); }
+.s9-prompt-key {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 24px; padding: 0 5px;
+  border-radius: 6px; background: var(--warm, #d9813c); color: #140c06; font: 800 12px/1 "SF Mono", Menlo, monospace;
+}
+
+/* ---- dialog open: hide joystick/jump so the corner panel never collides on phones ---- */
+body.s9-dialog-open #step8-touch { opacity: 0; pointer-events: none; }
+
+/* ---- corner dialogue panel ---- */
+#step9-dialog {
+  position: fixed; left: calc(18px + env(safe-area-inset-left, 0px)); bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  width: min(430px, calc(100vw - 36px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)));
+  max-height: min(62vh, 360px); overflow: hidden; pointer-events: auto;
+  padding: 13px 15px 12px; border-radius: 16px;
+  background: linear-gradient(160deg, rgba(14, 16, 22, 0.93), rgba(8, 9, 13, 0.95));
+  border: 1px solid rgba(255, 196, 120, 0.42);
+  box-shadow: 0 14px 44px rgba(0, 0, 0, 0.62), 0 0 0 1px rgba(0, 0, 0, 0.45), 0 0 26px rgba(217, 129, 60, 0.12);
+  color: #fdf7ea; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+}
+#step9-dialog[hidden] { display: none; }
+#step9-dialog.s9-pop { animation: s9pop 0.22s ease-out; }
+@keyframes s9pop { 0% { transform: translateY(8px) scale(0.985); opacity: 0.6; } 100% { transform: none; opacity: 1; } }
+.s9-d-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.s9-d-name { font-size: 17px; font-weight: 800; letter-spacing: 0.01em; color: #fff8ec; }
+.s9-d-job { margin-top: 3px; font-size: 11px; color: rgba(253, 247, 234, 0.68); letter-spacing: 0.02em; }
+.s9-d-mood {
+  flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px; border-radius: 999px;
+  background: rgba(253, 247, 234, 0.08); border: 1px solid rgba(253, 247, 234, 0.18);
+  font-size: 10.5px; font-weight: 700; letter-spacing: 0.02em; white-space: nowrap;
+}
+.s9-d-mood i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; box-shadow: 0 0 8px currentColor; }
+.s9-d-line { margin-top: 10px; font-size: 15px; font-weight: 700; line-height: 1.42; color: #fff6e6; word-break: keep-all; overflow-wrap: anywhere; }
+.s9-d-line-en { margin-top: 3px; font-size: 11.5px; line-height: 1.4; color: rgba(253, 247, 234, 0.62); font-style: italic; }
+.s9-d-meta { display: flex; flex-wrap: wrap; gap: 5px 12px; margin-top: 9px; font-size: 10px; color: rgba(253, 247, 234, 0.6); letter-spacing: 0.02em; }
+.s9-d-metric b { color: #ffd9a8; font-weight: 700; }
+.s9-d-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 11px; }
+.s9-chip {
+  appearance: none; -webkit-appearance: none; padding: 7px 11px; border-radius: 9px; cursor: pointer;
+  background: rgba(255, 196, 120, 0.12); border: 1px solid rgba(255, 196, 120, 0.4); color: #ffe6c4;
+  font: 700 11.5px/1 "Helvetica Neue", "Apple SD Gothic Neo", system-ui, sans-serif; letter-spacing: 0.02em;
+  -webkit-tap-highlight-color: transparent; transition: background 0.12s ease, transform 0.08s ease;
+}
+.s9-chip:hover, .s9-chip:focus-visible { background: rgba(255, 196, 120, 0.24); outline: none; }
+.s9-chip:active { transform: scale(0.96); }
+.s9-chip-close { margin-left: auto; background: rgba(253, 247, 234, 0.06); border-color: rgba(253, 247, 234, 0.22); color: rgba(253, 247, 234, 0.78); }
+
+/* ---- ≡ menu STEP 9 · AI & MINDS inspector ---- */
+.menu-step9 { margin-top: 10px; padding-top: 9px; border-top: 1px solid rgba(241, 233, 218, 0.14); }
+.menu-step9[hidden] { display: none; }
+.menu-step9 .menu-grid dd { font-size: 9.5px; }
+.s9-insp { margin-top: 8px; padding-top: 8px; border-top: 1px dashed rgba(241, 233, 218, 0.14); }
+.s9-insp-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 5px; }
+.s9-insp-tag { font-size: 8px; letter-spacing: 0.2em; color: rgba(255, 196, 120, 0.78); font-family: "Helvetica Neue", Inter, Arial, sans-serif; }
+.s9-insp-nav { display: inline-flex; gap: 3px; }
+.menu-btn.s9-nav { padding: 3px 6px; font-size: 8px; flex: 0 0 auto; }
+.s9-insp-name { font-size: 13px; font-weight: 800; color: #fff6e6; letter-spacing: 0.01em; font-family: "Helvetica Neue", "Apple SD Gothic Neo", system-ui, sans-serif; }
+.s9-insp-sub { margin-top: 2px; font-size: 9.5px; line-height: 1.35; color: rgba(241, 233, 218, 0.68); font-family: "Helvetica Neue", "Apple SD Gothic Neo", system-ui, sans-serif; }
+.s9-insp-line { margin-top: 4px; font-size: 10px; color: #ffd9a8; font-family: "Helvetica Neue", "Apple SD Gothic Neo", system-ui, sans-serif; }
+.s9-insp-mood { display: flex; align-items: center; gap: 5px; margin-top: 4px; font-size: 9px; color: rgba(241, 233, 218, 0.78); flex-wrap: wrap; font-family: "Helvetica Neue", "Apple SD Gothic Neo", system-ui, sans-serif; }
+.s9-insp-mood i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+.s9-insp-mood b { color: #ffd9a8; }
+.s9-bars { margin-top: 7px; display: flex; flex-direction: column; gap: 3px; }
+.s9-bar-row { display: grid; grid-template-columns: 84px 1fr 28px; align-items: center; gap: 5px; font-size: 8px; letter-spacing: 0.04em; color: rgba(241, 233, 218, 0.7); }
+.s9-bar-row em { font-style: normal; color: rgba(241, 233, 218, 0.42); font-size: 7.5px; }
+.s9-bar-track { height: 5px; border-radius: 3px; background: rgba(241, 233, 218, 0.1); overflow: hidden; }
+.s9-bar-track i { display: block; height: 100%; border-radius: 3px; background: linear-gradient(90deg, #d9813c, #ffd28a); transition: width 0.18s ease; }
+.s9-bar-row b { text-align: right; font-weight: 600; color: #f6efe2; font-variant-numeric: tabular-nums; }
+.s9-emotions { margin-top: 5px; font-size: 8px; line-height: 1.45; color: rgba(241, 233, 218, 0.55); font-family: "SF Mono", Menlo, monospace; }
+.s9-mem-title { margin-top: 8px; font-size: 8px; letter-spacing: 0.18em; color: rgba(241, 233, 218, 0.48); font-family: "Helvetica Neue", Inter, Arial, sans-serif; }
+.s9-mem-title span { float: right; letter-spacing: 0.05em; color: rgba(255, 196, 120, 0.7); }
+.s9-mem, .s9-rel { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.s9-mem li, .s9-rel li { display: flex; gap: 5px; align-items: baseline; font-size: 9px; line-height: 1.3; color: rgba(241, 233, 218, 0.82); font-family: "Helvetica Neue", "Apple SD Gothic Neo", system-ui, sans-serif; }
+.s9-mem-type { flex: 0 0 auto; padding: 1px 4px; border-radius: 3px; font-size: 7px; letter-spacing: 0.06em; text-transform: uppercase; background: rgba(241, 233, 218, 0.12); color: rgba(241, 233, 218, 0.7); font-family: "SF Mono", Menlo, monospace; }
+.s9-mem-type.t-bump { background: rgba(255, 107, 74, 0.24); color: #ffb39e; }
+.s9-mem-type.t-talk { background: rgba(126, 214, 126, 0.2); color: #b8ecb8; }
+.s9-mem-type.t-met { background: rgba(122, 167, 199, 0.22); color: #bfe0f4; }
+.s9-mem-text { flex: 1 1 auto; overflow-wrap: anywhere; }
+.s9-mem-text em { font-style: normal; color: rgba(255, 196, 120, 0.8); }
+.s9-empty { color: rgba(241, 233, 218, 0.4); }
+.s9-insp-actions { margin-top: 8px; }
+#menu-s9-reset { color: #ffb39e; border-color: rgba(255, 107, 74, 0.4); }
+#menu-s9-reset:hover { background: rgba(255, 107, 74, 0.16); color: #ffd9cf; }
+
+@media (orientation: landscape) {
+  #step9-dialog { bottom: calc(16px + env(safe-area-inset-bottom, 0px)); max-height: calc(100vh - 130px - env(safe-area-inset-top, 0px)); }
+  #step9-prompt { bottom: calc(30px + env(safe-area-inset-bottom, 0px)); }
+}
+@media (orientation: landscape) and (max-height: 430px) {
+  #step9-dialog { width: min(390px, 44vw); padding: 9px 11px 9px; }
+  .s9-d-name { font-size: 14px; }
+  .s9-d-line { font-size: 12.5px; margin-top: 6px; }
+  .s9-d-line-en { font-size: 10px; }
+  .s9-d-chips { margin-top: 7px; }
+  .s9-chip { padding: 6px 8px; font-size: 10px; }
+  #step9-prompt { bottom: calc(16px + env(safe-area-inset-bottom, 0px)); padding: 6px 11px 6px 7px; font-size: 11px; }
+}
+/* wider inspector panel when Step 9 section is attached */
+body.step9 #menu-panel { width: min(300px, calc(100vw - 2 * var(--pad))); }
