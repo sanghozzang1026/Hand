@@ -4,7 +4,15 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
   <meta name="color-scheme" content="dark" />
+  <meta name="theme-color" content="#050505" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="MANHATTAN" />
   <title>MANHATTAN — Step 8 · Population &amp; Player</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="./icon-180.png" />
+  <link rel="icon" type="image/png" href="./icon-192.png" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
@@ -157,6 +165,18 @@
       </dl>
     </div>
   </aside>
+
+  <div id="rotate-hint" role="dialog" aria-label="Rotate to landscape" hidden>
+    <div class="rotate-card">
+      <div class="rotate-phone" aria-hidden="true"><i></i></div>
+      <div class="rotate-title">가로로 돌려 주세요 <span aria-hidden="true">🔄</span></div>
+      <div class="rotate-sub">LANDSCAPE MODE · 옆으로 돌리면 맨해튼이 넓게 보여요</div>
+      <div class="rotate-actions">
+        <button type="button" id="rotate-try" class="rotate-btn primary">가로 모드로 전환</button>
+        <button type="button" id="rotate-dismiss" class="rotate-btn">세로로 계속 보기</button>
+      </div>
+    </div>
+  </div>
 
   <div id="loading"><span>LOADING MAP DATA</span><i></i></div>
   <div id="fatal" hidden></div>
