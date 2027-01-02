@@ -1,0 +1,348 @@
+{
+ "generatedAt": "2027-01-02T07:23:20.118Z",
+ "note": "Step 12 subway GLBs: original mesh preserved 100% (byte-exact vertices/indices, no decimation); only PBR textures re-encoded to JPEG (baseColor 1024²/512² · ORM 256² · normal 512²/256²) with mip-mapped REPEAT sampler. All 3 materials are single-primitive alphaMode=OPAQUE — the train windows are painted dark glass in the baseColor texture, NOT see-through; add a separate cab glass plane / interior cab mesh for the motorman.",
+ "sources": {
+  "dir": "assets/subway/",
+  "note": "CC0 subway GLB assets received by the user (glTF v2 · mesh=1 · mat=1 · tex=3 · 2048² JPEG)"
+ },
+ "models": {
+  "trainCar": {
+   "id": "silver-subway-train-car",
+   "role": "trainCar",
+   "source": "assets/subway/silver-subway-train-car.glb",
+   "file": "./assets/subway/silver-subway-train-car.glb",
+   "srcKB": 2054.9,
+   "kb": 996.8,
+   "bytes": 1020716,
+   "tris": 19910,
+   "verts": 19116,
+   "srcTris": 19910,
+   "srcVerts": 19116,
+   "meshPreservedByteExact": true,
+   "textures": {
+    "baseColor": {
+     "size": [
+      1024,
+      1024
+     ],
+     "format": "jpeg",
+     "kb": 136.7,
+     "srcKb": 373.6
+    },
+    "orm": {
+     "size": [
+      256,
+      256
+     ],
+     "format": "jpeg",
+     "kb": 13.3,
+     "srcKb": 477.8
+    },
+    "normal": {
+     "size": [
+      512,
+      512
+     ],
+     "format": "jpeg",
+     "kb": 14.1,
+     "srcKb": 370.9
+    }
+   },
+   "bboxRaw": {
+    "min": [
+     -0.29844,
+     -0.37659,
+     -0.95311
+    ],
+    "max": [
+     0.29905,
+     0.375,
+     0.94607
+    ],
+    "size": [
+     0.59749,
+     0.75159,
+     1.89918
+    ]
+   },
+   "origin": {
+    "centered": true,
+    "minY": -0.37659,
+    "baseOffsetY": 0.37659,
+    "note": "model origin is at mid-height; add scale × baseOffsetY to mesh.position.y to put the model base on the ground"
+   },
+   "recommendedScale": 5.021,
+   "scaledSizeM": [
+    3,
+    3.774,
+    9.536
+   ],
+   "groundOffsetY": 1.891,
+   "windowOpaque": {
+    "alphaMode": "OPAQUE",
+    "baseColorFactor": [
+     1,
+     1,
+     1,
+     1
+    ],
+    "baseColorHasAlphaChannel": false,
+    "textureMime": "image/jpeg",
+    "primitiveCount": 1,
+    "materialCount": 1,
+    "doubleSided": false,
+    "transmissionExtension": false,
+    "glassTexelFractionOfTexture": 0.4161,
+    "darkTextureAreaFraction": 0.3831,
+    "darkLowSatSurfaceAreaFraction": 0.3805,
+    "surfaceAreaM2Raw": 5.8373,
+    "textureSize": [
+     1024,
+     1024
+    ],
+    "frontFacingRaw": {
+     "count": 2007,
+     "xMin": -0.297,
+     "xMax": 0.2976,
+     "yMin": -0.3678,
+     "yMax": 0.3729,
+     "zMax": 0.9461
+    },
+    "frontFacingScaled": {
+     "widthM": 2.99,
+     "heightM": 3.72,
+     "centerYAboveBaseM": 1.9,
+     "zFrontFromOriginM": 4.75
+    }
+   },
+   "notes": "NYC silver subway car (red stripe). Scale uniformly to 3.00 m body width → 3.00 × 3.77 × 9.54 m per car; origin is centred (min.y = −0.377 raw → add scale × 0.3766 to mesh.position.y). Lead cab = +Z end (destination-sign box above the left windscreen); the −Z end is a plain cab. Both ends have three dark painted windscreens (opaque — no transparent material/alpha: add a separate transparent glass plane or interior cab mesh for the motorman)."
+  },
+  "turnstile": {
+   "id": "subway-turnstile",
+   "role": "turnstile",
+   "source": "assets/subway/subway-turnstile.glb",
+   "file": "./assets/subway/subway-turnstile.glb",
+   "srcKB": 1393.4,
+   "kb": 639.9,
+   "bytes": 655208,
+   "tris": 19306,
+   "verts": 12219,
+   "srcTris": 19306,
+   "srcVerts": 12219,
+   "meshPreservedByteExact": true,
+   "textures": {
+    "baseColor": {
+     "size": [
+      512,
+      512
+     ],
+     "format": "jpeg",
+     "kb": 21.5,
+     "srcKb": 206.4
+    },
+    "orm": {
+     "size": [
+      256,
+      256
+     ],
+     "format": "jpeg",
+     "kb": 5.9,
+     "srcKb": 274.4
+    },
+    "normal": {
+     "size": [
+      256,
+      256
+     ],
+     "format": "jpeg",
+     "kb": 2.4,
+     "srcKb": 302.7
+    }
+   },
+   "bboxRaw": {
+    "min": [
+     -0.94988,
+     -0.83422,
+     -0.2988
+    ],
+    "max": [
+     0.95008,
+     0.84264,
+     0.29614
+    ],
+    "size": [
+     1.89996,
+     1.67686,
+     0.59494
+    ]
+   },
+   "origin": {
+    "centered": true,
+    "minY": -0.83422,
+    "baseOffsetY": 0.83422,
+    "note": "model origin is at mid-height; add scale × baseOffsetY to mesh.position.y to put the model base on the ground"
+   },
+   "recommendedScale": 0.62,
+   "scaledSizeM": [
+    1.178,
+    1.04,
+    0.369
+   ],
+   "groundOffsetY": 0.517,
+   "windowOpaque": {
+    "alphaMode": "OPAQUE",
+    "baseColorFactor": [
+     1,
+     1,
+     1,
+     1
+    ],
+    "baseColorHasAlphaChannel": false,
+    "textureMime": "image/jpeg",
+    "primitiveCount": 1,
+    "materialCount": 1,
+    "doubleSided": false,
+    "transmissionExtension": false,
+    "glassTexelFractionOfTexture": 0.0279,
+    "darkTextureAreaFraction": 0.0334,
+    "darkLowSatSurfaceAreaFraction": 0.0328,
+    "surfaceAreaM2Raw": 5.1734,
+    "textureSize": [
+     512,
+     512
+    ],
+    "frontFacingRaw": {
+     "count": 2048,
+     "xMin": -0.2922,
+     "xMax": 0.2923,
+     "yMin": -0.8334,
+     "yMax": 0.8414,
+     "zMax": 0.2961
+    },
+    "frontFacingScaled": {
+     "widthM": 0.36,
+     "heightM": 1.04,
+     "centerYAboveBaseM": 0.52,
+     "zFrontFromOriginM": 0.18
+    }
+   },
+   "notes": "Station fare turnstile (tripod) cabinet. Raw 1.90 wide incl. arms × 1.68 high × 0.59 deep; at ×0.62 → 1.18 m arm span × 1.04 m cabinet height × 0.37 m deep (arm tips ≈ 0.60 m above the base = waist height, matches a real NYC turnstile). Origin centred at mid-height (min.y = −0.834 raw)."
+  },
+  "stationEntrance": {
+   "id": "subway-station-entrance",
+   "role": "stationEntrance",
+   "source": "assets/subway/subway-station-entrance.glb",
+   "file": "./assets/subway/subway-station-entrance.glb",
+   "srcKB": 2773.7,
+   "kb": 1236,
+   "bytes": 1265644,
+   "tris": 19866,
+   "verts": 27209,
+   "srcTris": 19866,
+   "srcVerts": 27209,
+   "meshPreservedByteExact": true,
+   "textures": {
+    "baseColor": {
+     "size": [
+      1024,
+      1024
+     ],
+     "format": "jpeg",
+     "kb": 134.3,
+     "srcKb": 555.5
+    },
+    "orm": {
+     "size": [
+      256,
+      256
+     ],
+     "format": "jpeg",
+     "kb": 11.8,
+     "srcKb": 768.3
+    },
+    "normal": {
+     "size": [
+      512,
+      512
+     ],
+     "format": "jpeg",
+     "kb": 4.8,
+     "srcKb": 365
+    }
+   },
+   "bboxRaw": {
+    "min": [
+     -0.94691,
+     -0.86248,
+     -0.69997
+    ],
+    "max": [
+     0.94948,
+     0.87113,
+     0.69622
+    ],
+    "size": [
+     1.89639,
+     1.73361,
+     1.39619
+    ]
+   },
+   "origin": {
+    "centered": true,
+    "minY": -0.86248,
+    "baseOffsetY": 0.86248,
+    "note": "model origin is at mid-height; add scale × baseOffsetY to mesh.position.y to put the model base on the ground"
+   },
+   "recommendedScale": 1.05,
+   "scaledSizeM": [
+    1.991,
+    1.82,
+    1.466
+   ],
+   "groundOffsetY": 0.906,
+   "windowOpaque": {
+    "alphaMode": "OPAQUE",
+    "baseColorFactor": [
+     1,
+     1,
+     1,
+     1
+    ],
+    "baseColorHasAlphaChannel": false,
+    "textureMime": "image/jpeg",
+    "primitiveCount": 1,
+    "materialCount": 1,
+    "doubleSided": false,
+    "transmissionExtension": false,
+    "glassTexelFractionOfTexture": 0.0014,
+    "darkTextureAreaFraction": 0.0022,
+    "darkLowSatSurfaceAreaFraction": 0.0009,
+    "surfaceAreaM2Raw": 15.1943,
+    "textureSize": [
+     1024,
+     1024
+    ],
+    "frontFacingRaw": {
+     "count": 1161,
+     "xMin": -0.9433,
+     "xMax": 0.9427,
+     "yMin": -0.8612,
+     "yMax": 0.7906,
+     "zMax": 0.6962
+    },
+    "frontFacingScaled": {
+     "widthM": 1.98,
+     "heightM": 1.73,
+     "centerYAboveBaseM": 0.87,
+     "zFrontFromOriginM": 0.73
+    }
+   },
+   "notes": "Green cast-iron NYC subway entrance enclosure with globe lamps + stair well (1.90 × 1.73 × 1.40 raw). Origin centred at mid-height (min.y = −0.862 raw)."
+  }
+ },
+ "totals": {
+  "srcKB": 6222,
+  "kb": 2872.7,
+  "savedPct": 53.8
+ }
+}

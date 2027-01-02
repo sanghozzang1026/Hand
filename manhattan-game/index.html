@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="MANHATTAN" />
-  <title>MANHATTAN — Step 11 · Vehicles &amp; Signals</title>
+  <title>MANHATTAN — Step 12 · Hero &amp; Subway</title>
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="apple-touch-icon" href="./icon-180.png" />
   <link rel="icon" type="image/png" href="./icon-192.png" />
@@ -24,7 +24,7 @@
     <div class="brand">
       <span class="brand-mark"></span>
       <span class="brand-name">MANHATTAN</span>
-      <span class="brand-step" id="brand-step">STEP 11 · VEHICLES &amp; SIGNALS</span>
+      <span class="brand-step" id="brand-step">STEP 12 · HERO &amp; SUBWAY</span>
     </div>
 
     <div class="counter" role="status" aria-live="off">
@@ -232,6 +232,52 @@
         <dt>BENCHES</dt><dd id="menu-s10-benches">—</dd>
         <dt>LIGHTS</dt><dd id="menu-s10-lights">—</dd>
         <dt>AUDIT</dt><dd id="menu-s10-audit">—</dd>
+      </dl>
+    </div>
+    <div id="menu-step12" class="menu-step12" hidden>
+      <div class="menu-head menu-head-sub">STEP 12 · HERO &amp; SUBWAY</div>
+      <div class="menu-section">
+        <span class="menu-tag">SUIT · 변신 (T)</span>
+        <div class="menu-btns">
+          <button type="button" class="menu-btn" data-s12-suit="julian" title="Julian Hayes — 평상복 (protagonist.glb)">Julian</button>
+          <button type="button" class="menu-btn" data-s12-suit="helios" title="HELIOS 슈트 — 41본 히어로 리그 (helios_hero.glb)">HELIOS</button>
+          <button type="button" class="menu-btn" data-s12-act="toggleSuit" title="Julian ↔ HELIOS 변신 (T)">변신</button>
+        </div>
+      </div>
+      <div class="menu-section">
+        <span class="menu-tag">HERO ABILITIES</span>
+        <div class="menu-btns">
+          <button type="button" class="menu-btn" data-s12-act="fly" title="비행 / 착지 (F) — 건물 옥상 충돌 반영">비행/착지</button>
+          <button type="button" class="menu-btn" data-s12-act="dash" title="대시 (Q) — 도보 24 m/s · 비행 55 m/s">대시</button>
+          <button type="button" class="menu-btn" data-s12-act="shield" title="에너지 실드 (G) — 4초 · 쿨다운 8초">실드</button>
+          <button type="button" class="menu-btn" data-s12-act="rescue" title="근처 구조 요청 해결 (R)">구조</button>
+        </div>
+      </div>
+      <div class="menu-section">
+        <span class="menu-tag">빠른 이동 · 웨스트 빌리지(집) &amp; 핵심 6역</span>
+        <div class="menu-btns s12-travel">
+          <button type="button" class="menu-btn" data-s12-travel="west-village" title="웨스트 빌리지 · W 4 St–Wash Sq 입구 앞 (주인공 집 근처)">웨스트 빌리지</button>
+          <button type="button" class="menu-btn" data-s12-travel="w-4-st-wash-sq" title="W 4 St–Wash Sq 승강장으로 이동">W 4 St</button>
+          <button type="button" class="menu-btn" data-s12-travel="times-sq-42-st" title="Times Sq–42 St 승강장">Times Sq</button>
+          <button type="button" class="menu-btn" data-s12-travel="grand-central-42-st" title="Grand Central–42 St 승강장">Grand Central</button>
+          <button type="button" class="menu-btn" data-s12-travel="union-sq-14-st" title="Union Sq–14 St 승강장">Union Sq</button>
+          <button type="button" class="menu-btn" data-s12-travel="penn-station-34-st" title="Penn Station–34 St 승강장">Penn Station</button>
+          <button type="button" class="menu-btn" data-s12-travel="fulton-st" title="Fulton St 승강장">Fulton St</button>
+        </div>
+      </div>
+      <div class="menu-section">
+        <span class="menu-tag">SUBWAY · 지하철</span>
+        <div class="menu-btns">
+          <button type="button" class="menu-btn" data-s12-act="enter" id="menu-s12-sub-act" title="입구 앞에서 지하철 진입 (E) · 승강장에서 열차 탑승/지상으로 · 열차에서 하차 (E/X)">지하철 진입</button>
+        </div>
+      </div>
+      <dl class="menu-grid menu-flight-readout">
+        <dt>HERO</dt><dd id="menu-s12-hero">—</dd>
+        <dt>EVENT</dt><dd id="menu-s12-event">—</dd>
+        <dt>TRUST</dt><dd id="menu-s12-rep">—</dd>
+        <dt>SUBWAY</dt><dd id="menu-s12-subway">—</dd>
+        <dt>TRAIN</dt><dd id="menu-s12-train">—</dd>
+        <dt>AUDIT</dt><dd id="menu-s12-audit">—</dd>
       </dl>
     </div>
   </aside>
