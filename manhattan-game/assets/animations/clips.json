@@ -79,6 +79,74 @@
   }
  },
  "clips": {
+  "fall_land": {
+   "duration": 1.067,
+   "frames": 33,
+   "looping": false,
+   "source": "Falling To Landing.fbx",
+   "rigs": {
+    "r23": {
+     "qOffset": 0,
+     "tOffset": 2904
+    },
+    "r41": {
+     "qOffset": 3003,
+     "tOffset": 5907
+    }
+   },
+   "frameTimes": "uniform 0..duration"
+  },
+  "fly": {
+   "duration": 2.633,
+   "frames": 80,
+   "looping": true,
+   "source": "Flying.fbx",
+   "rigs": {
+    "r23": {
+     "qOffset": 6006,
+     "tOffset": 13046
+    },
+    "r41": {
+     "qOffset": 13286,
+     "tOffset": 20326
+    }
+   },
+   "frameTimes": "uniform 0..duration"
+  },
+  "hard_land2": {
+   "duration": 2.5,
+   "frames": 76,
+   "looping": false,
+   "source": "Hard Landing.fbx",
+   "rigs": {
+    "r23": {
+     "qOffset": 20566,
+     "tOffset": 27254
+    },
+    "r41": {
+     "qOffset": 27482,
+     "tOffset": 34170
+    }
+   },
+   "frameTimes": "uniform 0..duration"
+  },
+  "swing_land": {
+   "duration": 1.867,
+   "frames": 57,
+   "looping": false,
+   "source": "Swing To Land.fbx",
+   "rigs": {
+    "r23": {
+     "qOffset": 34398,
+     "tOffset": 39414
+    },
+    "r41": {
+     "qOffset": 39585,
+     "tOffset": 44601
+    }
+   },
+   "frameTimes": "uniform 0..duration"
+  },
   "dive": {
    "duration": 1.633,
    "frames": 50,
@@ -86,12 +154,12 @@
    "source": "dive_forward.fbx",
    "rigs": {
     "r23": {
-     "qOffset": 0,
-     "tOffset": 4400
+     "qOffset": 44772,
+     "tOffset": 49172
     },
     "r41": {
-     "qOffset": 4550,
-     "tOffset": 8950
+     "qOffset": 49322,
+     "tOffset": 53722
     }
    },
    "frameTimes": "uniform 0..duration"
@@ -103,12 +171,12 @@
    "source": "falling_idle.fbx",
    "rigs": {
     "r23": {
-     "qOffset": 9100,
-     "tOffset": 11036
+     "qOffset": 53872,
+     "tOffset": 55808
     },
     "r41": {
-     "qOffset": 11102,
-     "tOffset": 13038
+     "qOffset": 55874,
+     "tOffset": 57810
     }
    },
    "frameTimes": "uniform 0..duration"
@@ -120,12 +188,12 @@
    "source": "getting_up.fbx",
    "rigs": {
     "r23": {
-     "qOffset": 13104,
-     "tOffset": 20320
+     "qOffset": 57876,
+     "tOffset": 65092
     },
     "r41": {
-     "qOffset": 20566,
-     "tOffset": 27782
+     "qOffset": 65338,
+     "tOffset": 72554
     }
    },
    "frameTimes": "uniform 0..duration"
@@ -137,12 +205,12 @@
    "source": "hard_landing.fbx",
    "rigs": {
     "r23": {
-     "qOffset": 28028,
-     "tOffset": 34716
+     "qOffset": 72800,
+     "tOffset": 79488
     },
     "r41": {
-     "qOffset": 34944,
-     "tOffset": 41632
+     "qOffset": 79716,
+     "tOffset": 86404
     }
    },
    "frameTimes": "uniform 0..duration"
@@ -154,12 +222,12 @@
    "source": "idle.fbx",
    "rigs": {
     "r23": {
-     "qOffset": 41860,
-     "tOffset": 63948
+     "qOffset": 86632,
+     "tOffset": 108720
     },
     "r41": {
-     "qOffset": 64701,
-     "tOffset": 86789
+     "qOffset": 109473,
+     "tOffset": 131561
     }
    },
    "frameTimes": "uniform 0..duration"
@@ -171,12 +239,12 @@
    "source": "jumping_down.fbx",
    "rigs": {
     "r23": {
-     "qOffset": 87542,
-     "tOffset": 93702
+     "qOffset": 132314,
+     "tOffset": 138474
     },
     "r41": {
-     "qOffset": 93912,
-     "tOffset": 100072
+     "qOffset": 138684,
+     "tOffset": 144844
     }
    },
    "frameTimes": "uniform 0..duration"
@@ -188,12 +256,12 @@
    "source": "knocked_down.fbx",
    "rigs": {
     "r23": {
-     "qOffset": 100282,
-     "tOffset": 107762
+     "qOffset": 145054,
+     "tOffset": 152534
     },
     "r41": {
-     "qOffset": 108017,
-     "tOffset": 115497
+     "qOffset": 152789,
+     "tOffset": 160269
     }
    },
    "frameTimes": "uniform 0..duration"
@@ -205,12 +273,12 @@
    "source": "landing.fbx",
    "rigs": {
     "r23": {
-     "qOffset": 115752,
-     "tOffset": 121384
+     "qOffset": 160524,
+     "tOffset": 166156
     },
     "r41": {
-     "qOffset": 121576,
-     "tOffset": 127208
+     "qOffset": 166348,
+     "tOffset": 171980
     }
    },
    "frameTimes": "uniform 0..duration"
@@ -222,12 +290,12 @@
    "source": "magic_cast.fbx",
    "rigs": {
     "r23": {
-     "qOffset": 127400,
-     "tOffset": 138752
+     "qOffset": 172172,
+     "tOffset": 183524
     },
     "r41": {
-     "qOffset": 139139,
-     "tOffset": 150491
+     "qOffset": 183911,
+     "tOffset": 195263
     }
    },
    "frameTimes": "uniform 0..duration"
@@ -239,12 +307,12 @@
    "source": "punching.fbx",
    "rigs": {
     "r23": {
-     "qOffset": 150878,
-     "tOffset": 153254
+     "qOffset": 195650,
+     "tOffset": 198026
     },
     "r41": {
-     "qOffset": 153335,
-     "tOffset": 155711
+     "qOffset": 198107,
+     "tOffset": 200483
     }
    },
    "frameTimes": "uniform 0..duration"
@@ -256,12 +324,12 @@
    "source": "running.fbx",
    "rigs": {
     "r23": {
-     "qOffset": 155792,
-     "tOffset": 157552
+     "qOffset": 200564,
+     "tOffset": 202324
     },
     "r41": {
-     "qOffset": 157612,
-     "tOffset": 159372
+     "qOffset": 202384,
+     "tOffset": 204144
     }
    },
    "frameTimes": "uniform 0..duration"
@@ -273,12 +341,12 @@
    "source": "ultimate_2h_magic.fbx",
    "rigs": {
     "r23": {
-     "qOffset": 159432,
-     "tOffset": 170872
+     "qOffset": 204204,
+     "tOffset": 215644
     },
     "r41": {
-     "qOffset": 171262,
-     "tOffset": 182702
+     "qOffset": 216034,
+     "tOffset": 227474
     }
    },
    "frameTimes": "uniform 0..duration"
@@ -290,12 +358,12 @@
    "source": "walking.fbx",
    "rigs": {
     "r23": {
-     "qOffset": 183092,
-     "tOffset": 185908
+     "qOffset": 227864,
+     "tOffset": 230680
     },
     "r41": {
-     "qOffset": 186004,
-     "tOffset": 188820
+     "qOffset": 230776,
+     "tOffset": 233592
     }
    },
    "frameTimes": "uniform 0..duration"
@@ -307,12 +375,12 @@
    "source": "walking_left_turn.fbx",
    "rigs": {
     "r23": {
-     "qOffset": 188916,
-     "tOffset": 192172
+     "qOffset": 233688,
+     "tOffset": 236944
     },
     "r41": {
-     "qOffset": 192283,
-     "tOffset": 195539
+     "qOffset": 237055,
+     "tOffset": 240311
     }
    },
    "frameTimes": "uniform 0..duration"
@@ -320,6 +388,67 @@
  },
  "report": {
   "files": {
+   "Falling To Landing.fbx": {
+    "key": "fall_land",
+    "status": "ok",
+    "duration": 1.067,
+    "frames": 33,
+    "restDeltaDeg": 0,
+    "sourceFootStrideCm": 0.2,
+    "hipYRangeCm": [
+     "61.4",
+     "155.0"
+    ],
+    "rootMotionRemovedCm": 9.4,
+    "sourceSpeedMps": 0.09
+   },
+   "Flying.fbx": {
+    "key": "fly",
+    "status": "ok",
+    "duration": 2.633,
+    "frames": 80,
+    "restDeltaDeg": 0,
+    "sourceFootStrideCm": 0,
+    "hipYRangeCm": [
+     "96.8",
+     "97.9"
+    ],
+    "rootMotionRemovedCm": 2070.9,
+    "sourceSpeedMps": 7.86
+   },
+   "Hard Landing.fbx": {
+    "key": "hard_land2",
+    "status": "ok",
+    "duration": 2.5,
+    "frames": 76,
+    "restDeltaDeg": 0,
+    "sourceFootStrideCm": 0.2,
+    "hipYRangeCm": [
+     "47.3",
+     "260.5"
+    ],
+    "rootMotionRemovedCm": 103,
+    "sourceSpeedMps": 0.41
+   },
+   "Landing.fbx": {
+    "key": "land_upload",
+    "status": "failed",
+    "reason": "Offset is outside the bounds of the DataView"
+   },
+   "Swing To Land.fbx": {
+    "key": "swing_land",
+    "status": "ok",
+    "duration": 1.867,
+    "frames": 57,
+    "restDeltaDeg": 0,
+    "sourceFootStrideCm": 0.5,
+    "hipYRangeCm": [
+     "41.3",
+     "269.0"
+    ],
+    "rootMotionRemovedCm": 494.7,
+    "sourceSpeedMps": 2.65
+   },
    "climbing_to_top.fbx": {
     "key": "climb",
     "status": "failed",
@@ -330,7 +459,7 @@
     "status": "ok",
     "duration": 1.633,
     "frames": 50,
-    "restDeltaDeg": 0,
+    "restDeltaDeg": 1.11,
     "sourceFootStrideCm": 0.6,
     "hipYRangeCm": [
      "16.8",
@@ -349,7 +478,7 @@
     "status": "ok",
     "duration": 0.7,
     "frames": 22,
-    "restDeltaDeg": 0,
+    "restDeltaDeg": 1.11,
     "sourceFootStrideCm": 0,
     "hipYRangeCm": [
      "94.0",
@@ -363,7 +492,7 @@
     "status": "ok",
     "duration": 2.7,
     "frames": 82,
-    "restDeltaDeg": 0,
+    "restDeltaDeg": 1.11,
     "sourceFootStrideCm": 0.3,
     "hipYRangeCm": [
      "13.4",
@@ -377,7 +506,7 @@
     "status": "ok",
     "duration": 2.5,
     "frames": 76,
-    "restDeltaDeg": 0,
+    "restDeltaDeg": 1.11,
     "sourceFootStrideCm": 0.2,
     "hipYRangeCm": [
      "47.3",
@@ -391,7 +520,7 @@
     "status": "ok",
     "duration": 8.333,
     "frames": 251,
-    "restDeltaDeg": 0,
+    "restDeltaDeg": 1.11,
     "sourceFootStrideCm": 0,
     "hipYRangeCm": [
      "103.3",
@@ -410,7 +539,7 @@
     "status": "ok",
     "duration": 2.3,
     "frames": 70,
-    "restDeltaDeg": 0,
+    "restDeltaDeg": 1.11,
     "sourceFootStrideCm": 0.1,
     "hipYRangeCm": [
      "42.2",
@@ -429,7 +558,7 @@
     "status": "ok",
     "duration": 2.8,
     "frames": 85,
-    "restDeltaDeg": 0,
+    "restDeltaDeg": 1.11,
     "sourceFootStrideCm": 0.6,
     "hipYRangeCm": [
      "13.6",
@@ -443,7 +572,7 @@
     "status": "ok",
     "duration": 2.1,
     "frames": 64,
-    "restDeltaDeg": 0,
+    "restDeltaDeg": 1.11,
     "sourceFootStrideCm": 0.1,
     "hipYRangeCm": [
      "62.5",
@@ -457,7 +586,7 @@
     "status": "ok",
     "duration": 4.267,
     "frames": 129,
-    "restDeltaDeg": 0,
+    "restDeltaDeg": 1.11,
     "sourceFootStrideCm": 0.4,
     "hipYRangeCm": [
      "81.8",
@@ -471,7 +600,7 @@
     "status": "ok",
     "duration": 0.867,
     "frames": 27,
-    "restDeltaDeg": 0,
+    "restDeltaDeg": 1.11,
     "sourceFootStrideCm": 0,
     "hipYRangeCm": [
      "89.3",
@@ -485,7 +614,7 @@
     "status": "ok",
     "duration": 0.633,
     "frames": 20,
-    "restDeltaDeg": 0,
+    "restDeltaDeg": 1.11,
     "sourceFootStrideCm": 1,
     "hipYRangeCm": [
      "92.8",
@@ -499,7 +628,7 @@
     "status": "ok",
     "duration": 4.3,
     "frames": 130,
-    "restDeltaDeg": 0,
+    "restDeltaDeg": 1.11,
     "sourceFootStrideCm": 0,
     "hipYRangeCm": [
      "80.0",
@@ -513,7 +642,7 @@
     "status": "ok",
     "duration": 1.033,
     "frames": 32,
-    "restDeltaDeg": 0,
+    "restDeltaDeg": 1.11,
     "sourceFootStrideCm": 0.8,
     "hipYRangeCm": [
      "94.9",
@@ -527,7 +656,7 @@
     "status": "ok",
     "duration": 1.2,
     "frames": 37,
-    "restDeltaDeg": 0,
+    "restDeltaDeg": 1.11,
     "sourceFootStrideCm": 0.8,
     "hipYRangeCm": [
      "95.9",
@@ -569,6 +698,11 @@
  },
  "failed": [
   {
+   "file": "Landing.fbx",
+   "key": "land_upload",
+   "reason": "Offset is outside the bounds of the DataView"
+  },
+  {
    "file": "climbing_to_top.fbx",
    "key": "climb",
    "reason": "Offset is outside the bounds of the DataView"
@@ -589,5 +723,5 @@
    "reason": "Offset is outside the bounds of the DataView"
   }
  ],
- "binBytes": 782600
+ "binBytes": 961688
 }
