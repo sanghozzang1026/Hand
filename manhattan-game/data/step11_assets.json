@@ -1,0 +1,333 @@
+{
+ "generatedAt": "2027-01-02T04:55:55.203Z",
+ "note": "Step 11 vehicle GLBs keep the original mesh 100% (no decimation) with 1024/256/512 px JPEG textures; props use meshoptimizer simplifyWithAttributes + 512 px JPEG. Colour variants are standalone 512 px base-colour JPEGs.",
+ "vehicles": [
+  {
+   "id": "yellow-taxi-cab",
+   "file": "./assets/vehicles/yellow-taxi-cab.glb",
+   "tris": 18858,
+   "kb": 840.6,
+   "rawBBox": [
+    0.8284,
+    0.7099,
+    1.8967
+   ],
+   "variants": null
+  },
+  {
+   "id": "yellow-taxi-van",
+   "file": "./assets/vehicles/yellow-taxi-van.glb",
+   "tris": 19984,
+   "kb": 774.1,
+   "rawBBox": [
+    0.9086,
+    0.8069,
+    1.8997
+   ],
+   "variants": null
+  },
+  {
+   "id": "black-and-white-police-car",
+   "file": "./assets/vehicles/black-and-white-police-car.glb",
+   "tris": 19778,
+   "kb": 797.8,
+   "rawBBox": [
+    0.786,
+    0.6246,
+    1.8916
+   ],
+   "variants": null
+  },
+  {
+   "id": "box-ambulance-truck",
+   "file": "./assets/vehicles/box-ambulance-truck.glb",
+   "tris": 19864,
+   "kb": 944,
+   "rawBBox": [
+    0.7337,
+    0.8883,
+    1.904
+   ],
+   "variants": null
+  },
+  {
+   "id": "coach-tour-bus",
+   "file": "./assets/vehicles/coach-tour-bus.glb",
+   "tris": 19642,
+   "kb": 617.2,
+   "rawBBox": [
+    0.4595,
+    0.6674,
+    1.9121
+   ],
+   "variants": null
+  },
+  {
+   "id": "yellow-school-bus",
+   "file": "./assets/vehicles/yellow-school-bus.glb",
+   "tris": 19632,
+   "kb": 1014.6,
+   "rawBBox": [
+    0.5718,
+    0.7153,
+    1.8965
+   ],
+   "variants": null
+  },
+  {
+   "id": "fuel-tanker-truck",
+   "file": "./assets/vehicles/fuel-tanker-truck.glb",
+   "tris": 19712,
+   "kb": 834.1,
+   "rawBBox": [
+    0.4687,
+    0.5675,
+    1.8994
+   ],
+   "variants": null
+  },
+  {
+   "id": "black-car",
+   "file": "./assets/vehicles/black-car.glb",
+   "tris": 19940,
+   "kb": 752.7,
+   "rawBBox": [
+    0.8496,
+    0.5962,
+    1.8952
+   ],
+   "variants": null
+  },
+  {
+   "id": "white-electric-car",
+   "file": "./assets/vehicles/white-electric-car.glb",
+   "tris": 18812,
+   "kb": 620.1,
+   "rawBBox": [
+    0.8088,
+    0.5727,
+    1.8924
+   ],
+   "variants": [
+    "white",
+    "silver",
+    "slate",
+    "navy",
+    "dgreen",
+    "burgundy",
+    "black"
+   ]
+  },
+  {
+   "id": "black-electric-suv",
+   "file": "./assets/vehicles/black-electric-suv.glb",
+   "tris": 19152,
+   "kb": 612.7,
+   "rawBBox": [
+    0.8198,
+    0.6586,
+    1.8974
+   ],
+   "variants": [
+    "black",
+    "white",
+    "silver",
+    "slate",
+    "navy",
+    "dgreen",
+    "burgundy"
+   ]
+  },
+  {
+   "id": "black-electric-pickup-truck",
+   "file": "./assets/vehicles/black-electric-pickup-truck.glb",
+   "tris": 19788,
+   "kb": 724.2,
+   "rawBBox": [
+    0.7909,
+    0.6468,
+    1.9026
+   ],
+   "variants": null
+  },
+  {
+   "id": "blue-pickup-truck",
+   "file": "./assets/vehicles/blue-pickup-truck.glb",
+   "tris": 18960,
+   "kb": 839.8,
+   "rawBBox": [
+    0.8152,
+    0.775,
+    1.9115
+   ],
+   "variants": [
+    "blue",
+    "silver",
+    "white",
+    "slate",
+    "navy",
+    "dgreen",
+    "burgundy",
+    "black"
+   ]
+  },
+  {
+   "id": "overland-4x4-with-rooftop-tent",
+   "file": "./assets/vehicles/overland-4x4-with-rooftop-tent.glb",
+   "tris": 19584,
+   "kb": 902.6,
+   "rawBBox": [
+    0.8237,
+    1.1335,
+    1.8866
+   ],
+   "variants": [
+    "khaki",
+    "silver",
+    "navy",
+    "dgreen",
+    "burgundy"
+   ]
+  },
+  {
+   "id": "electric-convertible",
+   "file": "./assets/vehicles/electric-convertible.glb",
+   "tris": 18796,
+   "kb": 810.2,
+   "rawBBox": [
+    0.9265,
+    0.6148,
+    1.9052
+   ],
+   "variants": null
+  },
+  {
+   "id": "white-stretch-limousine",
+   "file": "./assets/vehicles/white-stretch-limousine.glb",
+   "tris": 19270,
+   "kb": 676.4,
+   "rawBBox": [
+    0.5218,
+    0.386,
+    1.895
+   ],
+   "variants": null
+  },
+  {
+   "id": "black-sports-car",
+   "file": "./assets/vehicles/black-sports-car.glb",
+   "tris": 19556,
+   "kb": 836.1,
+   "rawBBox": [
+    0.9052,
+    0.5395,
+    1.8881
+   ],
+   "variants": null
+  },
+  {
+   "id": "white-sports-car",
+   "file": "./assets/vehicles/white-sports-car.glb",
+   "tris": 19986,
+   "kb": 791.1,
+   "rawBBox": [
+    0.9189,
+    0.5456,
+    1.8996
+   ],
+   "variants": null
+  },
+  {
+   "id": "gold-sports-car",
+   "file": "./assets/vehicles/gold-sports-car.glb",
+   "tris": 19974,
+   "kb": 851.9,
+   "rawBBox": [
+    0.9102,
+    0.5388,
+    1.9007
+   ],
+   "variants": null
+  },
+  {
+   "id": "yellow-sports-car",
+   "file": "./assets/vehicles/yellow-sports-car.glb",
+   "tris": 18376,
+   "kb": 786.5,
+   "rawBBox": [
+    0.9413,
+    0.5156,
+    1.8881
+   ],
+   "variants": null
+  },
+  {
+   "id": "gullwing-door-supercar",
+   "file": "./assets/vehicles/gullwing-door-supercar.glb",
+   "tris": 19706,
+   "kb": 812.9,
+   "rawBBox": [
+    1.2656,
+    0.9802,
+    1.909
+   ],
+   "variants": null
+  },
+  {
+   "id": "widebody-supercar",
+   "file": "./assets/vehicles/widebody-supercar.glb",
+   "tris": 18608,
+   "kb": 729.7,
+   "rawBBox": [
+    1.1844,
+    0.5652,
+    1.9054
+   ],
+   "variants": null
+  }
+ ],
+ "props": [
+  {
+   "id": "nyc_traffic_signal_gantry",
+   "file": "./assets/props/nyc_traffic_signal_gantry.glb",
+   "tris": 4588,
+   "kb": 260.9,
+   "nodeScale": 1.5007
+  },
+  {
+   "id": "three-lamp-traffic-light",
+   "file": "./assets/props/three-lamp-traffic-light.glb",
+   "tris": 5200,
+   "kb": 274.4,
+   "nodeScale": 1
+  },
+  {
+   "id": "pedestrian-crossing-signal",
+   "file": "./assets/props/pedestrian-crossing-signal.glb",
+   "tris": 5200,
+   "kb": 259.7,
+   "nodeScale": 1
+  },
+  {
+   "id": "nyc_sign_stop",
+   "file": "./assets/props/nyc_sign_stop.glb",
+   "tris": 5352,
+   "kb": 267,
+   "nodeScale": 2.101
+  },
+  {
+   "id": "nyc_sign_yield",
+   "file": "./assets/props/nyc_sign_yield.glb",
+   "tris": 4607,
+   "kb": 229.3,
+   "nodeScale": 1.5007
+  },
+  {
+   "id": "nyc_sign_one_way",
+   "file": "./assets/props/nyc_sign_one_way.glb",
+   "tris": 2737,
+   "kb": 180.6,
+   "nodeScale": 2.5012
+  }
+ ]
+}

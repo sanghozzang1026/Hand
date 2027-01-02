@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="MANHATTAN" />
-  <title>MANHATTAN — Step 10 · Street Lights &amp; Benches</title>
+  <title>MANHATTAN — Step 11 · Vehicles &amp; Signals</title>
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="apple-touch-icon" href="./icon-180.png" />
   <link rel="icon" type="image/png" href="./icon-192.png" />
@@ -24,7 +24,7 @@
     <div class="brand">
       <span class="brand-mark"></span>
       <span class="brand-name">MANHATTAN</span>
-      <span class="brand-step" id="brand-step">STEP 10 · STREET LIGHTS &amp; BENCHES</span>
+      <span class="brand-step" id="brand-step">STEP 11 · VEHICLES &amp; SIGNALS</span>
     </div>
 
     <div class="counter" role="status" aria-live="off">
@@ -193,6 +193,28 @@
           <button type="button" class="menu-btn" id="menu-s9-reset">기억 초기화</button>
         </div>
       </div>
+    </div>
+    <div id="menu-step11" class="menu-step11" hidden>
+      <div class="menu-head menu-head-sub">STEP 11 · VEHICLES &amp; SIGNALS</div>
+      <div class="menu-section">
+        <span class="menu-tag">소환 · 탑승 (21종)</span>
+        <div class="menu-btns s11-list" id="menu-s11-list"></div>
+      </div>
+      <div class="menu-section">
+        <span class="menu-tag">DRIVE</span>
+        <div class="menu-btns">
+          <button type="button" class="menu-btn" data-s11-act="board" title="가장 가까운 차량에 탑승 (E)">탑승</button>
+          <button type="button" class="menu-btn" data-s11-act="exit" title="하차 (E)">하차</button>
+          <button type="button" class="menu-btn" data-s11-act="view" title="3인칭 ↔ 1인칭 콕핏 (V)">시점</button>
+          <button type="button" class="menu-btn" data-s11-act="horn" title="경적 (H)">경적</button>
+        </div>
+      </div>
+      <dl class="menu-grid menu-flight-readout">
+        <dt>VEHICLES</dt><dd id="menu-s11-vehicles">—</dd>
+        <dt>RIDING</dt><dd id="menu-s11-riding">—</dd>
+        <dt>SIGNAL</dt><dd id="menu-s11-signal">—</dd>
+        <dt>AUDIT</dt><dd id="menu-s11-audit">—</dd>
+      </dl>
     </div>
     <div id="menu-step10" class="menu-step10" hidden>
       <div class="menu-head menu-head-sub">STEP 10 · STREET LIGHTS &amp; BENCHES</div>
