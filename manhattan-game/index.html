@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="MANHATTAN" />
-  <title>MANHATTAN — Step 9 · AI &amp; Minds</title>
+  <title>MANHATTAN — Step 10 · Street Lights &amp; Benches</title>
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="apple-touch-icon" href="./icon-180.png" />
   <link rel="icon" type="image/png" href="./icon-192.png" />
@@ -24,7 +24,7 @@
     <div class="brand">
       <span class="brand-mark"></span>
       <span class="brand-name">MANHATTAN</span>
-      <span class="brand-step" id="brand-step">STEP 9 · AI &amp; MINDS</span>
+      <span class="brand-step" id="brand-step">STEP 10 · STREET LIGHTS &amp; BENCHES</span>
     </div>
 
     <div class="counter" role="status" aria-live="off">
@@ -193,6 +193,23 @@
           <button type="button" class="menu-btn" id="menu-s9-reset">기억 초기화</button>
         </div>
       </div>
+    </div>
+    <div id="menu-step10" class="menu-step10" hidden>
+      <div class="menu-head menu-head-sub">STEP 10 · STREET LIGHTS &amp; BENCHES</div>
+      <div class="menu-section">
+        <span class="menu-tag">LIGHTING</span>
+        <div class="menu-btns">
+          <button type="button" class="menu-btn" data-s10-light="auto" title="Auto: clear day OFF · sunset/bluehour/night ON · overcast day dimmed ON">Auto</button>
+          <button type="button" class="menu-btn" data-s10-light="on" title="Force street lights ON">On</button>
+          <button type="button" class="menu-btn" data-s10-light="off" title="Force street lights OFF">Off</button>
+        </div>
+      </div>
+      <dl class="menu-grid menu-flight-readout">
+        <dt>LAMPS</dt><dd id="menu-s10-counts">—</dd>
+        <dt>BENCHES</dt><dd id="menu-s10-benches">—</dd>
+        <dt>LIGHTS</dt><dd id="menu-s10-lights">—</dd>
+        <dt>AUDIT</dt><dd id="menu-s10-audit">—</dd>
+      </dl>
     </div>
   </aside>
 
