@@ -691,29 +691,29 @@ body.step11-touch #step11-hud { bottom: calc(78px + env(safe-area-inset-bottom, 
 #step11-cockpit { display: none; }
 #step11-cockpit.is-on { display: block; position: fixed; inset: 0; z-index: 39; pointer-events: none; overflow: hidden; }
 #step11-cockpit .s11c-frame { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-#step11-cockpit .s11c-wheel { position: absolute; left: 1.6%; bottom: -3.2%; width: 20vw; min-width: 230px; max-width: 440px; aspect-ratio: 1 / 1; filter: drop-shadow(0 10px 24px rgba(0,0,0,.65)); }
+#step11-cockpit .s11c-wheel { position: absolute; left: 43%; bottom: -26vh; width: min(55.5vh, 70vw); aspect-ratio: 1 / 1; transform: translateX(-50%); filter: drop-shadow(0 10px 24px rgba(0,0,0,.65)); z-index: 1; }
 #step11-cockpit .s11c-wheel svg { width: 100%; height: 100%; display: block; overflow: visible; }
 #step11-cockpit .s11c-wheel svg g { transform-origin: 0 0; transition: transform 60ms linear; }
-#step11-cockpit .s11c-cluster { position: absolute; left: 24.5%; bottom: 2.4%; width: 36vw; max-width: 760px; height: 19.5vh; min-height: 132px; display: flex; align-items: center; justify-content: space-between; gap: 1.2vw; padding: 0.6vh 1.4vw; border-radius: 16px;
-  background: linear-gradient(180deg, rgba(10,12,15,.90), rgba(4,5,7,.94)); border: 1px solid rgba(255,255,255,.10); box-shadow: 0 8px 26px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.06); box-sizing: border-box; }
-#step11-cockpit .s11c-gauge { height: 100%; aspect-ratio: 1 / 1; flex: 0 0 auto; overflow: visible; }
+#step11-cockpit .s11c-cluster { position: absolute; left: 43%; bottom: 3.2%; transform: translateX(-50%); width: 19vw; max-width: 384px; height: 15vh; min-height: 118px; display: flex; align-items: center; justify-content: space-between; gap: 0; padding: 0; z-index: 2; }
+#step11-cockpit .s11c-gauge { height: 80%; aspect-ratio: 1 / 1; flex: 0 0 auto; overflow: visible; filter: drop-shadow(0 4px 10px rgba(0,0,0,.75)); }
 #step11-cockpit .s11c-gauge-label { font: 600 7px system-ui, sans-serif; fill: rgba(210,220,232,.55); letter-spacing: .5px; }
 #step11-cockpit .s11c-gauge-num { font: 700 13px system-ui, sans-serif; fill: #eef3f8; }
 #step11-cockpit .s11c-tick { font: 600 6.5px system-ui, sans-serif; fill: rgba(220,228,238,.7); }
-#step11-cockpit .s11c-digital { flex: 1 1 auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.5vh; min-width: 0; }
-#step11-cockpit .s11c-speed-row { display: flex; align-items: baseline; gap: 6px; color: #f3f7fb; }
-#step11-cockpit #s11c-kmh { font: 800 4.4vh/1 system-ui, sans-serif; letter-spacing: 1px; text-shadow: 0 0 18px rgba(92,200,255,.35); }
-#step11-cockpit .s11c-kmh-u { font: 600 1.5vh system-ui, sans-serif; color: rgba(200,215,230,.7); }
-#step11-cockpit .s11c-gears { display: flex; gap: 8px; }
-#step11-cockpit .s11c-gears span { font: 700 1.55vh/1 system-ui, sans-serif; color: rgba(160,175,190,.38); padding: 3px 7px; border-radius: 6px; }
+#step11-cockpit .s11c-digital { flex: 1 1 auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.15vh; min-width: 0; align-self: center; height: 78%; max-height: 134px; padding: 0.2vh 0.2vw; border-radius: 11px;
+  background: linear-gradient(180deg, rgba(12,15,19,.94), rgba(4,5,7,.96)); border: 1px solid rgba(255,255,255,.12); box-shadow: 0 6px 16px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.07); box-sizing: border-box; }
+#step11-cockpit .s11c-speed-row { display: flex; align-items: baseline; justify-content: center; gap: 4px; color: #f3f7fb; }
+#step11-cockpit #s11c-kmh { font: 800 3.9vh/1 system-ui, sans-serif; letter-spacing: 0.5px; text-shadow: 0 0 18px rgba(92,200,255,.35); }
+#step11-cockpit .s11c-kmh-u { font: 600 1.0vh system-ui, sans-serif; letter-spacing: .8px; color: rgba(200,215,230,.7); line-height: 1; margin-top: -0.25vh; }
+#step11-cockpit .s11c-gears { display: flex; gap: 1px; margin-top: 0.25vh; }
+#step11-cockpit .s11c-gears span { font: 700 1.1vh/1 system-ui, sans-serif; color: rgba(160,175,190,.38); padding: 2px 2.5px; border-radius: 4px; }
 #step11-cockpit .s11c-gears span.is-on { color: #0b0e12; background: #66e0ff; box-shadow: 0 0 14px rgba(102,224,255,.55); }
-#step11-cockpit .s11c-sub { font: 600 1.25vh system-ui, sans-serif; color: rgba(190,205,220,.62); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-#step11-cockpit .s11c-screen { position: absolute; right: 7.4%; bottom: 3.4%; width: 21vw; max-width: 430px; height: 17.5vh; min-height: 120px; border-radius: 12px; overflow: hidden; border: 1px solid rgba(255,255,255,.14); box-shadow: 0 8px 24px rgba(0,0,0,.6); background: #0b1118; box-sizing: border-box; }
+#step11-cockpit .s11c-sub { font: 600 0.95vh system-ui, sans-serif; color: rgba(190,205,220,.62); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+#step11-cockpit .s11c-screen { position: absolute; right: 7.4%; bottom: 3.4%; width: 21vw; max-width: 430px; height: 17.5vh; min-height: 120px; border-radius: 12px; overflow: hidden; border: 1px solid rgba(255,255,255,.14); box-shadow: 0 8px 24px rgba(0,0,0,.6); background: #0b1118; box-sizing: border-box; z-index: 3; }
 #step11-cockpit .s11c-screen canvas { width: 100%; height: 100%; display: block; }
 #step11-cockpit .s11c-screen-tag { position: absolute; left: 8px; top: 6px; font: 700 11px/1 system-ui, sans-serif; letter-spacing: 1.2px; color: rgba(180,225,255,.85); text-shadow: 0 1px 3px rgba(0,0,0,.8); }
 body.step11-cockpit #step11-hud { display: none !important; }
 @media (orientation: portrait) {
-  #step11-cockpit .s11c-cluster { left: 22%; width: 52vw; }
+  #step11-cockpit .s11c-cluster { left: 43%; width: 44vw; max-width: 44vw; }
   #step11-cockpit .s11c-screen { right: 2%; width: 20vw; }
-  #step11-cockpit .s11c-wheel { width: 26vw; }
+  #step11-cockpit .s11c-wheel { width: min(55.5vh, 80vw); }
 }
