@@ -793,8 +793,29 @@ body.step12-touch.step12-flying #step12-hero-ui .s12-flight { display: block; }
 #step12-hero-ui .s12-fly-lr { position: absolute; left: calc(14px + env(safe-area-inset-left, 0px)); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); display: flex; gap: 10px; }
 #step12-hero-ui .s12-fly-ud { position: absolute; right: calc(14px + env(safe-area-inset-right, 0px)); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column-reverse; gap: 8px; }
 #step12-hero-ui .s12-fly-lr button, #step12-hero-ui .s12-fly-ud button { min-width: 62px; min-height: 52px; font-size: 16px; }
-#step12-hero-ui .s12-fly-mid { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(30px + env(safe-area-inset-bottom, 0px)); }
+#step12-hero-ui .s12-fly-mid { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(26px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; align-items: center; gap: 8px; }
 #step12-hero-ui .s12-fly-mid button { min-width: 92px; min-height: 40px; font-size: 13px; }
+#step12-hero-ui .s12-fly-acts { display: flex; gap: 10px; }
+#step12-hero-ui .s12-fly-acts button { min-width: 74px; min-height: 38px; font-size: 13px; }
+#step12-hero-ui .s12-fly-acts button.is-on { background: rgba(120, 200, 255, 0.55); border-color: rgba(200, 238, 255, 0.95); box-shadow: 0 0 14px rgba(120, 200, 255, 0.5); }
+
+/* ---------- Step 12 HELIOS flight VFX: screen-edge radial speed lines (one CSS layer, GPU-cheap on phones) ---------- */
+#step12-speedlines {
+  position: fixed; inset: -6%; z-index: 33; pointer-events: none; opacity: 0;
+  background: repeating-conic-gradient(from 0deg at 50% 50%,
+      rgba(190, 232, 255, 0) 0deg 5.2deg,
+      rgba(205, 240, 255, 0.44) 5.58deg 5.72deg,
+      rgba(190, 232, 255, 0) 5.92deg 12deg);
+  -webkit-mask-image: radial-gradient(ellipse 62% 58% at 50% 50%, transparent 48%, rgba(0, 0, 0, 0.5) 72%, #000 96%);
+  mask-image: radial-gradient(ellipse 62% 58% at 50% 50%, transparent 48%, rgba(0, 0, 0, 0.5) 72%, #000 96%);
+  mix-blend-mode: screen; will-change: opacity, transform; animation: step12-sl-spin 0.55s linear infinite;
+}
+@keyframes step12-sl-spin { from { transform: rotate(0deg) scale(1.04); } to { transform: rotate(12deg) scale(1.04); } }
+/* phone landscape: keep the touch hero pill compact so it never covers the MANHATTAN STEP 12 title */
+@media (orientation: landscape) and (max-height: 430px) {
+  body.step12-touch #step12-hero-hud { top: calc(6px + env(safe-area-inset-top, 0px)); max-width: 30vw; font-size: 9.5px; padding: 3px 8px; letter-spacing: -0.01em; }
+  body.step12-touch #step12-subway-hud { max-width: 30vw; font-size: 9.5px; }
+}
 
 /* subway controls */
 #step12-subway-ui #s12-enter { display: none; }
