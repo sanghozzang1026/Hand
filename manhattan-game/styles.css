@@ -793,11 +793,33 @@ body.step12-touch.step12-flying #step12-hero-ui .s12-flight { display: block; }
 #step12-hero-ui .s12-fly-lr { position: absolute; left: calc(14px + env(safe-area-inset-left, 0px)); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); display: flex; gap: 10px; }
 #step12-hero-ui .s12-fly-ud { position: absolute; right: calc(14px + env(safe-area-inset-right, 0px)); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column-reverse; gap: 8px; }
 #step12-hero-ui .s12-fly-lr button, #step12-hero-ui .s12-fly-ud button { min-width: 62px; min-height: 52px; font-size: 16px; }
-#step12-hero-ui .s12-fly-mid { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(26px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; align-items: center; gap: 8px; }
-#step12-hero-ui .s12-fly-mid button { min-width: 92px; min-height: 40px; font-size: 13px; }
-#step12-hero-ui .s12-fly-acts { display: flex; gap: 10px; }
-#step12-hero-ui .s12-fly-acts button { min-width: 74px; min-height: 38px; font-size: 13px; }
-#step12-hero-ui .s12-fly-acts button.is-on { background: rgba(120, 200, 255, 0.55); border-color: rgba(200, 238, 255, 0.95); box-shadow: 0 0 14px rgba(120, 200, 255, 0.5); }
+/* HELIOS flight pad — three translucent circular glass icon buttons: BOOST / SHIELD / LAND (mockup 2027-01-02) */
+#step12-hero-ui .s12-fly-mid { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(20px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; align-items: center; }
+#step12-hero-ui .s12-fly-acts { display: flex; align-items: flex-start; gap: 15px; }
+#step12-hero-ui .s12-fly-acts .s12-orb { position: relative; display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 0; margin: 0; min-width: 0; min-height: 0; background: transparent; border: 0; border-radius: 0; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; color: #eaf9ff; font: 800 9.5px/1 "Helvetica Neue", "Apple SD Gothic Neo", system-ui, sans-serif; letter-spacing: 0.14em; -webkit-tap-highlight-color: transparent; }
+#step12-hero-ui .s12-orb-boost { --rim: #22d3ee; --glow: rgba(34, 211, 238, 0.55); --lbl: #67e8f9; --ic: #d9fbff; }
+#step12-hero-ui .s12-orb-shield { --rim: #60a5fa; --glow: rgba(96, 165, 250, 0.58); --lbl: #93c5fd; --ic: #dbeafe; }
+#step12-hero-ui .s12-orb-land { --rim: #ffffff; --glow: rgba(255, 255, 255, 0.42); --lbl: #ffffff; --ic: #ffffff; }
+#step12-hero-ui .s12-orb .s12-orb-ic { position: relative; width: 62px; height: 62px; border-radius: 50%; display: flex; align-items: center; justify-content: center; box-sizing: border-box; color: var(--ic);
+  background: radial-gradient(circle at 32% 26%, rgba(255, 255, 255, 0.26), rgba(150, 200, 235, 0.11) 40%, rgba(6, 12, 20, 0.60) 80%);
+  border: 2px solid var(--rim);
+  box-shadow: 0 0 15px var(--glow), 0 0 3px var(--rim), inset 0 0 14px rgba(180, 225, 255, 0.10), 0 5px 16px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(8px) saturate(1.2); -webkit-backdrop-filter: blur(8px) saturate(1.2);
+  transition: transform 0.1s ease, box-shadow 0.16s ease, background 0.16s ease; }
+#step12-hero-ui .s12-orb .s12-orb-ic svg { width: 30px; height: 30px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 0 5px var(--glow)); }
+#step12-hero-ui .s12-orb .s12-orb-label { color: var(--lbl); text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85); white-space: nowrap; }
+#step12-hero-ui .s12-orb .s12-orb-cd { position: absolute; inset: -2px; border-radius: 50%; pointer-events: none; opacity: 0; background: conic-gradient(rgba(3, 7, 12, 0.76) calc(var(--cd, 0) * 360deg), transparent 0); transition: opacity 0.15s ease; }
+#step12-hero-ui .s12-orb.is-cd .s12-orb-cd { opacity: 1; }
+#step12-hero-ui .s12-orb.is-cd .s12-orb-ic svg { opacity: 0.55; }
+#step12-hero-ui .s12-orb .s12-orb-num { display: none; position: absolute; right: -7px; top: -4px; min-width: 20px; padding: 3px 4px; border-radius: 10px; background: rgba(5, 10, 16, 0.88); border: 1px solid var(--rim); color: var(--lbl); font: 800 9px/1 "Helvetica Neue", system-ui, sans-serif; letter-spacing: 0; text-align: center; box-shadow: 0 0 8px var(--glow); }
+#step12-hero-ui .s12-orb.is-on .s12-orb-ic { transform: scale(1.06); background: radial-gradient(circle at 32% 26%, rgba(255, 255, 255, 0.45), var(--glow) 58%, rgba(6, 12, 20, 0.5) 100%); box-shadow: 0 0 26px var(--rim), 0 0 8px var(--rim), inset 0 0 20px var(--glow); }
+#step12-hero-ui .s12-orb.is-on .s12-orb-label { color: #fff; text-shadow: 0 0 10px var(--rim); }
+#step12-hero-ui .s12-orb.is-down .s12-orb-ic { transform: scale(0.93); filter: brightness(1.25); }
+@media (orientation: landscape) and (max-height: 430px) {
+  #step12-hero-ui .s12-fly-acts { gap: 13px; }
+  #step12-hero-ui .s12-orb .s12-orb-ic { width: 58px; height: 58px; }
+  #step12-hero-ui .s12-orb .s12-orb-ic svg { width: 27px; height: 27px; }
+}
 
 /* ---------- Step 12 HELIOS flight VFX: screen-edge radial speed lines (one CSS layer, GPU-cheap on phones) ---------- */
 #step12-speedlines {

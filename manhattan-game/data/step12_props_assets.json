@@ -1,0 +1,511 @@
+{
+ "generatedAt": "2027-01-02T13:34:04.314Z",
+ "note": "Step 12.3 Mint subway/street prop GLBs: original mesh preserved 100% (byte-exact vertices/indices); PBR textures re-encoded to JPEG (baseColor 512² · ORM 128² · normal 256²). Subway props are lazy-loaded on the first station entry (boot texture delta 0); the traffic cone is boot-loaded for distance-pooled instancing on the 9 construction zones.",
+ "sources": {
+  "note": "CC0 Mint GLB props received by the user (glTF v2 · mesh=1 · mat=1 · tex=3 · 2048² JPEG)"
+ },
+ "models": {
+  "platformBench": {
+   "id": "railway-platform-bench",
+   "role": "platformBench",
+   "source": "assets/subway/railway-platform-bench.glb",
+   "file": "./assets/subway/railway-platform-bench.glb",
+   "srcKB": 1670,
+   "kb": 822.1,
+   "bytes": 841796,
+   "tris": 19484,
+   "verts": 17350,
+   "meshPreservedByteExact": true,
+   "textures": {
+    "baseColor": {
+     "size": [
+      512,
+      512
+     ],
+     "format": "jpeg",
+     "kb": 45.3,
+     "srcKb": 318
+    },
+    "orm": {
+     "size": [
+      128,
+      128
+     ],
+     "format": "jpeg",
+     "kb": 2.9,
+     "srcKb": 356.2
+    },
+    "normal": {
+     "size": [
+      256,
+      256
+     ],
+     "format": "jpeg",
+     "kb": 1.4,
+     "srcKb": 223.3
+    }
+   },
+   "bboxRaw": {
+    "min": [
+     -0.95137,
+     -0.59465,
+     -0.50214
+    ],
+    "max": [
+     0.95227,
+     0.59041,
+     0.50731
+    ],
+    "size": [
+     1.90364,
+     1.18506,
+     1.00944
+    ]
+   },
+   "origin": {
+    "centered": true,
+    "minY": -0.59465,
+    "note": "in-game: geometry cloned → translated (-cx, -minY, -cz) so base = y 0 and centred on x/z → uniformly scaled"
+   },
+   "scale": 0.78,
+   "scaledSizeM": [
+    1.485,
+    0.924,
+    0.787
+   ],
+   "groundOffsetY": 0.464,
+   "notes": "Platform bench (orange seat slats, teal cast frame). Raw 1.904 × 1.185 × 1.009 m (length × height × depth) → ×0.78 = 1.485 × 0.924 × 0.787 m; length along local X."
+  },
+  "seatingRow": {
+   "id": "airport-seating-row",
+   "role": "seatingRow",
+   "source": "assets/subway/airport-seating-row.glb",
+   "file": "./assets/subway/airport-seating-row.glb",
+   "srcKB": 1529.5,
+   "kb": 746.6,
+   "bytes": 764564,
+   "tris": 19636,
+   "verts": 15031,
+   "meshPreservedByteExact": true,
+   "textures": {
+    "baseColor": {
+     "size": [
+      512,
+      512
+     ],
+     "format": "jpeg",
+     "kb": 36.2,
+     "srcKb": 229.2
+    },
+    "orm": {
+     "size": [
+      128,
+      128
+     ],
+     "format": "jpeg",
+     "kb": 5.8,
+     "srcKb": 331.2
+    },
+    "normal": {
+     "size": [
+      256,
+      256
+     ],
+     "format": "jpeg",
+     "kb": 2.9,
+     "srcKb": 267.4
+    }
+   },
+   "bboxRaw": {
+    "min": [
+     -0.95019,
+     -0.39222,
+     -0.27106
+    ],
+    "max": [
+     0.95139,
+     0.39448,
+     0.27195
+    ],
+    "size": [
+     1.90158,
+     0.7867,
+     0.54301
+    ]
+   },
+   "origin": {
+    "centered": true,
+    "minY": -0.39222,
+    "note": "in-game: geometry cloned → translated (-cx, -minY, -cz) so base = y 0 and centred on x/z → uniformly scaled"
+   },
+   "scale": 1,
+   "scaledSizeM": [
+    1.902,
+    0.787,
+    0.543
+   ],
+   "groundOffsetY": 0.392,
+   "notes": "Beam seating row (3-seat waiting area bench). Raw 1.902 × 0.787 × 0.543 m → ×1.0 = 1.902 × 0.787 × 0.543 m; length along local X."
+  },
+  "ticketMachine": {
+   "id": "ticket-vending-machine",
+   "role": "ticketMachine",
+   "source": "assets/subway/ticket-vending-machine.glb",
+   "file": "./assets/subway/ticket-vending-machine.glb",
+   "srcKB": 1192.8,
+   "kb": 653.5,
+   "bytes": 669204,
+   "tris": 19142,
+   "verts": 12784,
+   "meshPreservedByteExact": true,
+   "textures": {
+    "baseColor": {
+     "size": [
+      512,
+      512
+     ],
+     "format": "jpeg",
+     "kb": 23.4,
+     "srcKb": 179.5
+    },
+    "orm": {
+     "size": [
+      128,
+      128
+     ],
+     "format": "jpeg",
+     "kb": 3,
+     "srcKb": 237.5
+    },
+    "normal": {
+     "size": [
+      256,
+      256
+     ],
+     "format": "jpeg",
+     "kb": 1.4,
+     "srcKb": 150
+    }
+   },
+   "bboxRaw": {
+    "min": [
+     -0.45194,
+     -0.94689,
+     -0.51751
+    ],
+    "max": [
+     0.45351,
+     0.9569,
+     0.42994
+    ],
+    "size": [
+     0.90545,
+     1.90379,
+     0.94746
+    ]
+   },
+   "origin": {
+    "centered": true,
+    "minY": -0.94689,
+    "note": "in-game: geometry cloned → translated (-cx, -minY, -cz) so base = y 0 and centred on x/z → uniformly scaled"
+   },
+   "scale": 0.95,
+   "scaledSizeM": [
+    0.86,
+    1.809,
+    0.9
+   ],
+   "groundOffsetY": 0.9,
+   "notes": "MTA ticket vending machine (blue panels). Raw 0.905 × 1.904 × 0.947 m → ×0.95 = 0.860 × 1.809 × 0.900 m."
+  },
+  "atm": {
+   "id": "atm-machine",
+   "role": "atm",
+   "source": "assets/subway/atm-machine.glb",
+   "file": "./assets/subway/atm-machine.glb",
+   "srcKB": 1137.4,
+   "kb": 650,
+   "bytes": 665608,
+   "tris": 18696,
+   "verts": 12847,
+   "meshPreservedByteExact": true,
+   "textures": {
+    "baseColor": {
+     "size": [
+      512,
+      512
+     ],
+     "format": "jpeg",
+     "kb": 24.5,
+     "srcKb": 181.3
+    },
+    "orm": {
+     "size": [
+      128,
+      128
+     ],
+     "format": "jpeg",
+     "kb": 1.8,
+     "srcKb": 185.6
+    },
+    "normal": {
+     "size": [
+      256,
+      256
+     ],
+     "format": "jpeg",
+     "kb": 1.2,
+     "srcKb": 148
+    }
+   },
+   "bboxRaw": {
+    "min": [
+     -0.39635,
+     -0.95135,
+     -0.41281
+    ],
+    "max": [
+     0.39621,
+     0.9405,
+     0.41303
+    ],
+    "size": [
+     0.79257,
+     1.89186,
+     0.82584
+    ]
+   },
+   "origin": {
+    "centered": true,
+    "minY": -0.95135,
+    "note": "in-game: geometry cloned → translated (-cx, -minY, -cz) so base = y 0 and centred on x/z → uniformly scaled"
+   },
+   "scale": 0.95,
+   "scaledSizeM": [
+    0.753,
+    1.797,
+    0.785
+   ],
+   "groundOffsetY": 0.904,
+   "notes": "Platform ATM (grey cabinet). Raw 0.793 × 1.892 × 0.826 m → ×0.95 = 0.753 × 1.797 × 0.785 m."
+  },
+  "vendingMachine": {
+   "id": "outdoor-vending-machine",
+   "role": "vendingMachine",
+   "source": "assets/subway/outdoor-vending-machine.glb",
+   "file": "./assets/subway/outdoor-vending-machine.glb",
+   "srcKB": 1337.8,
+   "kb": 734.7,
+   "bytes": 752380,
+   "tris": 19850,
+   "verts": 15054,
+   "meshPreservedByteExact": true,
+   "textures": {
+    "baseColor": {
+     "size": [
+      512,
+      512
+     ],
+     "format": "jpeg",
+     "kb": 26.7,
+     "srcKb": 228.1
+    },
+    "orm": {
+     "size": [
+      128,
+      128
+     ],
+     "format": "jpeg",
+     "kb": 1.9,
+     "srcKb": 258
+    },
+    "normal": {
+     "size": [
+      256,
+      256
+     ],
+     "format": "jpeg",
+     "kb": 1.2,
+     "srcKb": 146.7
+    }
+   },
+   "bboxRaw": {
+    "min": [
+     -0.54507,
+     -0.94968,
+     -0.52843
+    ],
+    "max": [
+     0.55174,
+     0.95769,
+     0.52012
+    ],
+    "size": [
+     1.09681,
+     1.90736,
+     1.04854
+    ]
+   },
+   "origin": {
+    "centered": true,
+    "minY": -0.94968,
+    "note": "in-game: geometry cloned → translated (-cx, -minY, -cz) so base = y 0 and centred on x/z → uniformly scaled"
+   },
+   "scale": 0.9,
+   "scaledSizeM": [
+    0.987,
+    1.717,
+    0.944
+   ],
+   "groundOffsetY": 0.855,
+   "notes": "Red vending machine. Raw 1.097 × 1.907 × 1.049 m → ×0.90 = 0.987 × 1.716 × 0.944 m."
+  },
+  "kiosk": {
+   "id": "self-service-touchscreen-kiosk",
+   "role": "kiosk",
+   "source": "assets/subway/self-service-touchscreen-kiosk.glb",
+   "file": "./assets/subway/self-service-touchscreen-kiosk.glb",
+   "srcKB": 1095,
+   "kb": 591.7,
+   "bytes": 605868,
+   "tris": 18676,
+   "verts": 11219,
+   "meshPreservedByteExact": true,
+   "textures": {
+    "baseColor": {
+     "size": [
+      512,
+      512
+     ],
+     "format": "jpeg",
+     "kb": 17.6,
+     "srcKb": 118.2
+    },
+    "orm": {
+     "size": [
+      128,
+      128
+     ],
+     "format": "jpeg",
+     "kb": 1.6,
+     "srcKb": 171.1
+    },
+    "normal": {
+     "size": [
+      256,
+      256
+     ],
+     "format": "jpeg",
+     "kb": 1,
+     "srcKb": 234.4
+    }
+   },
+   "bboxRaw": {
+    "min": [
+     -0.39742,
+     -0.95958,
+     -0.32029
+    ],
+    "max": [
+     0.39729,
+     0.95071,
+     0.3225
+    ],
+    "size": [
+     0.79472,
+     1.9103,
+     0.64278
+    ]
+   },
+   "origin": {
+    "centered": true,
+    "minY": -0.95958,
+    "note": "in-game: geometry cloned → translated (-cx, -minY, -cz) so base = y 0 and centred on x/z → uniformly scaled"
+   },
+   "scale": 0.95,
+   "scaledSizeM": [
+    0.755,
+    1.815,
+    0.611
+   ],
+   "groundOffsetY": 0.912,
+   "notes": "White self-service touch-screen kiosk. Raw 0.795 × 1.910 × 0.643 m → ×0.95 = 0.755 × 1.815 × 0.611 m."
+  },
+  "trafficCone": {
+   "id": "orange-traffic-cone",
+   "role": "trafficCone",
+   "source": "assets/street_props/orange-traffic-cone.glb",
+   "file": "./assets/street_props/orange-traffic-cone.glb",
+   "srcKB": 1109,
+   "kb": 605.7,
+   "bytes": 620264,
+   "tris": 19368,
+   "verts": 11267,
+   "meshPreservedByteExact": true,
+   "textures": {
+    "baseColor": {
+     "size": [
+      512,
+      512
+     ],
+     "format": "jpeg",
+     "kb": 20.9,
+     "srcKb": 176.8
+    },
+    "orm": {
+     "size": [
+      128,
+      128
+     ],
+     "format": "jpeg",
+     "kb": 2.3,
+     "srcKb": 186.4
+    },
+    "normal": {
+     "size": [
+      256,
+      256
+     ],
+     "format": "jpeg",
+     "kb": 1.5,
+     "srcKb": 164.8
+    }
+   },
+   "bboxRaw": {
+    "min": [
+     -0.63566,
+     -0.94573,
+     -0.63007
+    ],
+    "max": [
+     0.63574,
+     0.94526,
+     0.63049
+    ],
+    "size": [
+     1.2714,
+     1.891,
+     1.26056
+    ]
+   },
+   "origin": {
+    "centered": true,
+    "minY": -0.94573,
+    "note": "in-game: geometry cloned → translated (-cx, -minY, -cz) so base = y 0 and centred on x/z → uniformly scaled"
+   },
+   "scale": 0.36,
+   "scaledSizeM": [
+    0.458,
+    0.681,
+    0.454
+   ],
+   "groundOffsetY": 0.34,
+   "notes": "Orange traffic cone. Raw 1.271 × 1.891 × 1.261 m (normalised sculpt) → ×0.36 = 0.458 × 0.681 × 0.454 m (28-inch cone height class)."
+  }
+ },
+ "totals": {
+  "srcKB": 9071.5,
+  "kb": 4804.3,
+  "savedPct": 47
+ }
+}
